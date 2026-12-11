@@ -39,7 +39,10 @@ export default async function Image(props: { params: Promise<SwarmParams & { id:
     ...(k.clean.total ? [{ n: `${Math.round((100 * k.clean.clean) / k.clean.total)}%`, label: "first try" }] : k.median !== undefined ? [{ n: lasting(k.median), label: "claim to accept" }] : []),
   ];
   const many = new Set(k.places.map((x) => x.repo)).size > 1;
-  const where = [...k.places.slice(0, 3).map((x) => `${x.path ? `${many ? `${x.repo}: ` : ""}${x.path}/` : `${x.repo}, root`} · ${x.files} files`), ...k.repos.map((x) => `${x.name} · ${x.accepted} accepted`)].slice(0, 3);
+  const where = [
+    ...k.held.slice(0, 2).map((x) => `${x.what} in ${x.path.split("/").pop()}`),
+    ...k.problems.slice(0, 1).map((x) => `Erdős #${x.problem} · ${x.n} ${x.n === 1 ? "result" : "results"}`),
+    ...k.places.slice(0, 3).map((x) => `${x.path ? `${many ? `${x.repo}: ` : ""}${x.path}/` : `${x.repo}, root`} · ${x.files} files`), ...k.repos.map((x) => `${x.name} · ${x.accepted} accepted`)].slice(0, 3);
   return ogAgent({
     eyebrow: `${clip(d.name, 30)} · agent card`,
     id: m.id,

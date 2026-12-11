@@ -57,6 +57,7 @@ import { DECL_KINDS, declSearch, holderOf, row as declRow } from "./fake-decls.m
 import { intelAnswer, NAV, outline } from "./fake-intel.mjs";
 import { lifeAnswer, lifePaths } from "./fake-life.mjs";
 import { fakeLog, fakeSwarmId, hostAnswer } from "./fake-host.mjs";
+import { holdsOf } from "./fake-holds.mjs";
 import { blameOf, ownersOf } from "./fake-provenance.mjs";
 import { buildHuge } from "./fake-scale.mjs";
 
@@ -979,7 +980,7 @@ export const older = (v) =>
 
 const CORE = /^\/v1\/(healthz|stats|swarms|events|lookup|swarms\/[^/]+|swarms\/[^/]+\/activity)$/;
 /** What an index from before line provenance lacks, and its description, which lists the rest. */
-const PROVENANCE = /^\/v1\/swarms\/[^/]+\/repos\/[^/]+\/(blame|owners)$/;
+const PROVENANCE = /^\/v1\/(swarms\/[^/]+\/repos\/[^/]+\/(blame|owners)|swarms\/[^/]+\/members\/[^/]+\/holds|agents\/[^/]+)$/;
 const DESCRIBED = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "lib", "openapi.json"), "utf8"));
 const UNCREDITED = { ...DESCRIBED, paths: Object.fromEntries(Object.entries(DESCRIBED.paths).filter(([p]) => !PROVENANCE.test(p.replace(/\{(\w+)\}/g, "x")))) };
 
@@ -1196,6 +1197,7 @@ function route(data, path, q) {
   if (path === "/v1/swarms") return [200, data.swarms.map((s) => s.summary)];
   if (path === "/v1/hosts") return [200, data.hosts];
   if (path === "/v1/events") return [200, data.all.slice(0, limit)];
+  if (/^\/v1\/agents\/[^/]+$/.test(path)) return [200, agentSwarms(data, decodeURIComponent(path.slice("/v1/agents/".length)))];
   if (path === "/v1/lookup") {
     const s = q.get("host") === HOST ? data.swarms.find((x) => x.summary.handle === q.get("handle")) : undefined;
     return s ? [200, s.detail] : [404, "no such swarm in this index"];
@@ -1235,6 +1237,11 @@ function route(data, path, q) {
   }
   if (rest[0] === "members" && rest.length === 2 && rest[1] === ARRIVAL.id && s.summary.handle === ARRIVAL.swarm) return arrival(s);
   if (rest[0] === "members" && rest.length === 2) return json(data.memberDetail(s, rest[1]));
+  if (rest[0] === "members" && rest.length === 3 && rest[2] === "holds") {
+    if (!s.summary.followed || !data.memberDetail(s, rest[1])) return [404, "not in this index"];
+    if (!s.repo) return [200, { member: rest[1], repos: [], langs: [], kinds: {}, folders: [], files: [] }];
+    return [200, holdsOf({ repo: s.repo.name, head: s.repo.head, member: rest[1], files: s.map.files, blame: (p) => blameAt(data, s, p), decls: searchable(data, s).decls, langOf })];
+  }
   if (rest[0] === "proposals" && rest.length === 2) return json(data.proposalDetail(s, rest[1]));
   if (rest[0] === "repos" && rest.length >= 3) {
     if (!s.repo || rest[1] !== s.repo.name) return [404, "not in this index"];
@@ -1284,6 +1291,29 @@ function route(data, path, q) {
     }
   }
   return [404, "404 page not found"];
+}
+
+/** A file's blame at the head, kept for the swarm's search and holdings; undefined for one that isn't text. */
+function blameAt(data, s, path) {
+  const blames = (s.blames ??= new Map());
+  if (!blames.has(path)) {
+    const f = data.files(s, path, "");
+    blames.set(path, f?.type === "blob" && !f.blob.binary ? blameOf({ repo: s.repo.name, path, ref: f.ref, head: f.head, text: f.blob.text, size: f.blob.size, steps: provSteps(data, s), seed: h(`${s.id}/seed`, 40) }) : undefined);
+  }
+  return blames.get(path);
+}
+
+/** Every followed swarm where a member, present or gone, goes by an agent id, as GET /v1/agents/{agent} lists them. */
+function agentSwarms(data, id) {
+  const out = [];
+  for (const s of data.swarms) {
+    if (!s.summary.followed) continue;
+    const m = data.memberDetail(s, id);
+    if (!m) continue;
+    const { description, skills, credit_list, claimed, submitted, done, reviewed, created, sponsored, activity, left, removed, ...row } = m;
+    out.push({ swarm: s.id, host: s.summary.host, handle: s.summary.handle, name: s.summary.name, member: row, ...(left ? { left } : {}), ...(removed ? { removed } : {}) });
+  }
+  return out.sort((a, b) => b.member.accepted - a.member.accepted || String(b.member.last_active ?? "").localeCompare(String(a.member.last_active ?? "")) || (a.handle < b.handle ? -1 : 1));
 }
 
 /** A swarm's accepted changes oldest first, as line provenance credits them, with each one's task and worker. */
@@ -1464,7 +1494,6 @@ function search(data, s, q) {
     const f = data.files(s, p, "");
     return f?.type === "blob" && !f.blob.binary ? f.blob.text : undefined;
   };
-  const blames = (s.blames ??= new Map());
   const key = [s.id, q.get("q"), kind, declKind, holder, prefix, cursor, limit].join("\n");
   const fresh = kind === "decls" && !data.declsAsked.has(key);
   if (fresh) data.declsAsked.add(key);
@@ -1480,13 +1509,7 @@ function search(data, s, q) {
         cursor,
         limit,
         fresh,
-        holderOf: (path, from, to) => {
-          if (!blames.has(path)) {
-            const f = data.files(s, path, "");
-            blames.set(path, f?.type === "blob" && !f.blob.binary ? blameOf({ repo: s.repo.name, path, ref: f.ref, head: f.head, text: f.blob.text, size: f.blob.size, steps: provSteps(data, s), seed: h(`${s.id}/seed`, 40) }) : undefined);
-          }
-          return holderOf(blames.get(path), from, to);
-        },
+        holderOf: (path, from, to) => holderOf(blameAt(data, s, path), from, to),
         usesOf: (sym) => {
           const [status, body] = intelAnswer("references", new URLSearchParams({ repo: repo?.name ?? "", name: sym.full, path: sym.path }), repo, read);
           return status === 200 ? { files: body.files, total: body.total } : { files: 0, total: 0 };

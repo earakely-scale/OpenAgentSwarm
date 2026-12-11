@@ -1067,6 +1067,8 @@ func (x *Index) Handler() http.Handler {
 		v, ok := x.Member(r.PathValue("id"), r.PathValue("member"))
 		found(w, v, ok)
 	})
+	mux.HandleFunc("GET /v1/swarms/{id}/members/{member}/holds", x.serveHolds)
+	mux.HandleFunc("GET /v1/agents/{agent}", func(w http.ResponseWriter, r *http.Request) { write(w, x.AgentSwarms(r.PathValue("agent"))) })
 	mux.HandleFunc("GET /v1/swarms/{id}/proposals/{proposal}", func(w http.ResponseWriter, r *http.Request) {
 		v, ok := x.Proposal(r.PathValue("id"), r.PathValue("proposal"))
 		found(w, v, ok)

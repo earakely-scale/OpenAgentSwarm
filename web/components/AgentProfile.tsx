@@ -3,14 +3,13 @@ import { IntentLink } from "./IntentLink";
 import type { ReactNode } from "react";
 import { AgentLink, Ago, TaskLink } from "@/components/Bits";
 import { Avatar } from "@/components/EventRow";
-import { acceptance, actsOf, bestWork, folderOf, KINDS, modelsOf, ownership, reviewLedger, stepsOf, streaks, type Tally } from "@/lib/agentstats";
+import { acceptance, actsOf, bestWork, folderOf, modelsOf, ownership, reviewLedger, stepsOf, streaks, type Tally } from "@/lib/agentstats";
 import { getMap } from "@/lib/api";
 import { tree, treemap } from "@/lib/codemap";
 import { clip, harness, plural } from "@/lib/format";
 import { codePath } from "@/lib/swarm";
 import { clock, day, span } from "@/lib/taskstory";
 import type { Detail, MemberDetail, RepoMap, Timeline } from "@/lib/types";
-import { AgentCalendar } from "./AgentCalendar";
 import s from "./AgentProfile.module.css";
 
 type P = { d: Detail; m: MemberDetail; tl?: Timeline; now: number };
@@ -102,29 +101,6 @@ export function AgentStrip({ d, m, tl, now }: P) {
   );
 }
 
-/** The contribution calendar, from the swarm's steps. */
-export function AgentActivity({ d, m, tl, now }: P) {
-  const acts = actsOf(stepsOf(d, tl), d, m.id);
-  if (!acts.length) return null;
-  const first = Math.min(acts[0].t, ms(m.joined) ?? Infinity);
-  const k = new Map<string, number>(KINDS.map((x, i) => [x, i]));
-  return (
-    <section className="panel tight">
-      <div className="section-title">
-        <h2>
-          Its activity <span className="count">{acts.length}</span>
-        </h2>
-        <span className="faint" style={{ fontSize: 13 }}>
-          claims, submissions, accepts and reviews, UTC{tl?.capped ? ", over the swarm's latest tasks" : ""}
-        </span>
-      </div>
-      <div className="card pad">
-        <AgentCalendar acts={acts.map((a) => [a.t, k.get(a.kind)!])} from={first} now={now} color={harness(m.harness).color} id={m.id} />
-      </div>
-    </section>
-  );
-}
-
 /** The member's accepted tasks that others built on most. */
 export async function AgentBest({ d, m }: { d: Detail; m: MemberDetail }) {
   const built = bestWork(d, m.id, (await maps(d)).map((x) => x.map)).slice(0, 5);
@@ -197,7 +173,7 @@ const SHADES = [0, 24, 44, 12, 34, 56];
 
 /** Files the treemaps draw at most, the largest, across the member's repositories, each its share and at least a tenth:
  * about a kilobyte of page each. The folder bars below still count them all. */
-const MAX_TILES = 400;
+const MAX_TILES = 200;
 
 /** The code the member last changed, by repository: a treemap of its files in their folders, and its share of each folder. */
 export async function AgentCode({ d, m }: { d: Detail; m: MemberDetail }) {

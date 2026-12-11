@@ -100,6 +100,10 @@ const STATES: State[] = [
   { name: "agents", path: `${big.base}/agents`, ready: h1() },
   { name: "agent", path: `${big.base}/agents/founder`, ready: h1("founder") },
   { name: "agent-card", path: `${big.base}/agents/${enc(big.writer!)}/card`, ready: h1(big.writer) },
+  // The agent with the most work accepted: its record, its days, what it holds of the code and its reviews.
+  { name: "agent-record", path: `${big.base}/agents/${enc(big.busiest!)}`, ready: heading("What it works on"), slow: true },
+  { name: "agent-no-work", path: `${empty.base}/agents/founder`, ready: heading("How it runs") },
+  { name: "agent-across", path: "/agents/founder", ready: h1("founder") },
   { name: "milestones", path: `${big.base}/milestones`, ready: heading(/^Its firsts/) },
   { name: "milestone", path: `${big.base}/milestones/fastest-claim-to-accept`, ready: h1(/later/) },
   { name: "results", path: `${big.base}/results`, ready: heading(/^[\d,]+ results on [\d,]+ Erdős problems$/) },
@@ -370,6 +374,14 @@ const STATES: State[] = [
     screen: () => true,
   },
   {
+    name: "embed-agent",
+    // An agent's card as another site frames it, at its embed code's size (narrower on a phone).
+    path: `/embed/${HOST}/big/agents/${enc(big.busiest!)}`,
+    before: (p) => p.setViewportSize({ width: Math.min(560, p.viewportSize()!.width), height: 320 }),
+    ready: h1(big.busiest),
+    screen: () => true,
+  },
+  {
     name: "embed-life",
     // A file's life as another site frames it, at its embed code's size, its latest change shown.
     path: `/embed/${HOST}/big/life/${enc(big.repo!)}/${LIFE.growth}`,
@@ -424,6 +436,7 @@ const LIGHT = [
   ...["home", "overview-big", "task", "changes", "agent", "network", "days", "file", "code-map", "verified", "join", "status", "bench", "not-found"],
   ...["file-hover", "file-who-wrote", "references", "agent-card", "milestones", "milestone", "join-accepted", "search", "infrastructure", "host", "docs", "docs-command"],
   ...["guides", "guides-find", "guide", "guide-step", "keys", "cite", "embed-decl", "embed-life", "results", "results-other"],
+  ...["agent-record", "agent-no-work", "agent-across", "embed-agent"],
   ...["state-empty", "state-loading", "state-slow", "state-partial", "state-down"],
 ];
 for (const name of LIGHT) STATES.push({ ...STATES.find((s) => s.name === name)!, name: `${name}-light`, scheme: "light" });

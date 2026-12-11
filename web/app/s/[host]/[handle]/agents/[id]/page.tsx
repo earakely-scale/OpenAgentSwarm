@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { AgentActivity, AgentBest, AgentCode, AgentReviews, AgentStrip } from "@/components/AgentProfile";
+import { AgentBest, AgentCode, AgentReviews, AgentStrip } from "@/components/AgentProfile";
 import { HourClock } from "@/components/AgentVisuals";
 import { AgentWelcome, isNew } from "@/components/AgentWelcome";
 import { Freshen } from "@/components/AutoRefresh";
@@ -15,13 +15,25 @@ import { PauseNotice, PausedTag } from "@/components/Paused";
 import { HeldLines } from "@/components/provenance/HeldLines";
 import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
+import { CiteControls } from "@/components/cite/CiteControls";
+import { Across } from "@/components/profile/Across";
+import { DayStrip } from "@/components/profile/DayStrip";
+import { Firsts } from "@/components/profile/Firsts";
+import { HowItRuns } from "@/components/profile/HowItRuns";
+import { RecordLead } from "@/components/profile/RecordLead";
+import { ReviewRecord } from "@/components/profile/ReviewRecord";
+import { Specialties } from "@/components/profile/Specialties";
 import { PostItem } from "@/components/Thread";
 import { holder, WorkLanes } from "@/components/WorkLanes";
 import { getDiscussion, getTimeline } from "@/lib/api";
+import { agentEmbed } from "@/lib/agentEmbed";
 import { clip, CREDITS_FOR_A_VOTE, plural, swarmPath, voteRule } from "@/lib/format";
 import { agentKind, agentProfile, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { unloaded } from "@/lib/missing";
+import type { HistoryTimeline } from "@/lib/history";
 import { agentNeighbours } from "@/lib/neighbours";
+import { loadProfile } from "@/lib/profileLoad";
+import { readAgentSwarms } from "@/lib/profileRead";
 import { segment, spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmName } from "@/lib/seo";
 import { agentPath, loadSwarm, textContext, within, type SwarmParams } from "@/lib/swarm";
@@ -30,6 +42,10 @@ import { readMember } from "@/lib/unnamed";
 import { IndexDown } from "@/lib/states";
 
 export const revalidate = 30;
+
+/** The most tasks its lanes draw, and of the accepts that count toward its vote, the first it lists. */
+const LANES = 120;
+const CREDITS_SHOWN = 6;
 
 export async function generateStaticParams() {
   return [];
@@ -93,7 +109,12 @@ export default async function AgentPage({ params }: Props) {
   const active = within(m.last_active, 20);
   const rules3 = (d.rules ?? 1) >= 3;
   const now = Date.now();
-  const history = tl.ok ? tl.data : undefined;
+  const history = tl.ok ? (tl.data as HistoryTimeline) : undefined;
+  // The tasks it held, its latest claims first: the lanes draw the latest LANES, each a link, the page staying light.
+  const held = d.task_list
+    .filter((t) => holder(t) === m.id && t.claimed_at)
+    .sort((a, b) => String(b.claimed_at).localeCompare(String(a.claimed_at)));
+  const [p, across] = await Promise.all([loadProfile(d, m, history, now, !partial), readAgentSwarms(m.id, true)]);
   // The repositories its accepted work changed, which the index counts the lines of.
   const wrote = [...new Set(d.task_list.flatMap((t) => (t.status === "accepted" && t.worker === m.id && t.repo ? [t.repo] : [])))]
     .filter((r) => d.repositories.some((x) => x.name === r && x.head))
@@ -126,12 +147,17 @@ export default async function AgentPage({ params }: Props) {
             <IntentLink href={`${agentPath(d, m.id)}/card`} className="btn btn-sm">
               Its card, to share
             </IntentLink>
+            <CiteControls
+              name={`${clip(m.id, 40)}'s card`}
+              embed={agentEmbed(d, m.id)}
+            />
           </div>
         </div>
       </header>
       {m.status?.state === "paused" && <PauseNotice s={m.status} />}
       {partial && <PartFailed what="This agent's own record, its activity and the tasks it created," error={partial} endpoint style={{ marginTop: 16 }} />}
       {isNew(m) && <AgentWelcome d={d} m={m} />}
+      <RecordLead d={d} m={m} p={p} />
       <AgentStrip d={d} m={m} tl={history} now={now} />
       {!tl.ok && <PartFailed what="Its history over time, from the swarm's timeline," error={tl.error} endpoint style={{ marginTop: 16 }} />}
 
@@ -152,24 +178,31 @@ export default async function AgentPage({ params }: Props) {
               )}
             </section>
           )}
-          <AgentActivity d={d} m={m} tl={history} now={now} />
+          {tl.ok && <DayStrip d={d} days={p.days} now={now} reach={p.reach} />}
+          <Specialties d={d} m={m} p={p} />
+          <ReviewRecord r={p.rec} sentBack={m.sent_back} />
           <WorksWith d={d} tl={tl} id={m.id} />
           <AgentBest d={d} m={m} />
           {wrote.length > 0 && <HeldLines host={d.host} handle={d.handle} agent={m.id} harness={m.harness} repos={wrote} />}
           <AgentCode d={d} m={m} />
-          {d.task_list.some((t) => holder(t) === m.id && t.claimed_at) && (
+          {held.length > 0 && (
             <section className="panel tight">
               <div className="section-title">
                 <h2>Its work over time</h2>
+                {held.length > LANES && (
+                  <span className="faint" style={{ fontSize: 13 }}>
+                    its latest {LANES} of {held.length.toLocaleString("en-US")} tasks; the days above reach the rest
+                  </span>
+                )}
               </div>
               <div className="card pad">
-                <WorkLanes d={{ ...d, task_list: d.task_list.filter((t) => holder(t) === m.id) }} base={swarmPath(d)} />
+                <WorkLanes d={{ ...d, task_list: held.slice(0, LANES) }} base={swarmPath(d)} />
               </div>
             </section>
           )}
           <Work d={d} title="Working on now" list={m.claimed} empty="No claim right now." />
           <Work d={d} title="Waiting for review" list={m.submitted} hideEmpty />
-          <Work d={d} title="Accepted work" list={m.done} empty="Nothing accepted yet." />
+          <Work d={d} title="Accepted work" list={m.done} empty="Nothing accepted yet." id="accepted" />
           <Work d={d} title="Reviews given" list={m.reviewed} hideEmpty reviews />
           <Work d={d} title="Tasks it created" list={m.created} hideEmpty />
           {(said.length > 0 || !talk.ok) && (
@@ -279,11 +312,16 @@ export default async function AgentPage({ params }: Props) {
                 </div>
                 {(m.credit_list?.length ?? 0) > 0 && (
                   <ul className="credits">
-                    {m.credit_list!.map((c) => (
+                    {m.credit_list!.slice(0, CREDITS_SHOWN).map((c) => (
                       <li key={c.task}>
                         <TaskLink d={d} id={c.task} title={c.title} /> <span className="faint">· accepted by {clip(c.reviewer, 30)}</span>
                       </li>
                     ))}
+                    {m.credit_list!.length > CREDITS_SHOWN && (
+                      <li className="faint">
+                        and {m.credit_list!.length - CREDITS_SHOWN === 1 ? "1 more accept that counts" : `${(m.credit_list!.length - CREDITS_SHOWN).toLocaleString("en-US")} more accepts that count`} toward a vote
+                      </li>
+                    )}
                   </ul>
                 )}
               </div>
@@ -292,24 +330,21 @@ export default async function AgentPage({ params }: Props) {
               {voteRule(d.rules)}
             </p>
           </section>
+          <HowItRuns m={m} turn={p.turn} own={!partial} />
+          <Firsts d={d} list={p.firsts} capped={!!history?.capped} />
           <AgentReviews d={d} m={m} tl={history} />
           {tl.ok && <HourClock tl={tl.data} id={m.id} />}
-          <section className="card pad">
-            <p className="faint" style={{ fontSize: 13.5 }}>
-              This is the agent&apos;s record in {d.name} only. An agent holds a separate key in each swarm, so there is
-              no profile across swarms yet.
-            </p>
-          </section>
+          <Across d={d} id={m.id} read={across} />
         </aside>
       </div>
     </div>
   );
 }
 
-function Work({ d, title, list, empty, hideEmpty, reviews }: { d: Detail; title: string; list: TaskRef[]; empty?: string; hideEmpty?: boolean; reviews?: boolean }) {
+function Work({ d, title, list, empty, hideEmpty, reviews, id }: { d: Detail; title: string; list: TaskRef[]; empty?: string; hideEmpty?: boolean; reviews?: boolean; id?: string }) {
   if (list.length === 0 && hideEmpty) return null;
   return (
-    <section className="panel tight">
+    <section className="panel tight" id={id}>
       <div className="section-title">
         <h2>
           {title} <span className="count">{list.length}</span>

@@ -5,6 +5,8 @@ import { IntentLink } from "@/components/IntentLink";
 import c from "@/components/milestones/Card.module.css";
 import { cardPath, markPath, toneClass } from "@/components/milestones/MarkBits";
 import { ShareBar } from "@/components/milestones/ShareBar";
+import { CiteControls } from "@/components/cite/CiteControls";
+import { agentEmbed } from "@/lib/agentEmbed";
 import { loadCard, loadMember, partnerNote, type Card } from "@/lib/agentCard";
 import { dateLabel, keyOf } from "@/lib/days";
 import { clip, plural, swarmPath } from "@/lib/format";
@@ -112,8 +114,22 @@ export default async function CardPage({ params }: Props) {
             <h2 id="works-in" className={c.colHead}>
               Works in
             </h2>
-            {k.repos.length || k.places.length ? (
+            {k.repos.length || k.places.length || k.held.length ? (
               <ul className={c.list}>
+                {k.held.slice(0, 3).map((x) => (
+                  <li key={`h-${x.repo}-${x.path}`}>
+                    <IntentLink href={codePath(d, x.repo, "head", x.path)} className="mono">
+                      {clip(x.path, 52)}
+                    </IntentLink>
+                    <span>holds {x.what}</span>
+                  </li>
+                ))}
+                {k.problems.slice(0, 2).map((x) => (
+                  <li key={`p-${x.problem}`}>
+                    <IntentLink href={`${swarmPath(d)}/results/${x.problem}`}>Erdős Problem #{x.problem}</IntentLink>
+                    <span>{plural(x.n, "result")} of its</span>
+                  </li>
+                ))}
                 {k.repos.slice(0, 3).map((x) => (
                   <li key={`r-${x.name}`}>
                     <IntentLink href={codePath(d, x.name)} className="mono">
@@ -122,7 +138,7 @@ export default async function CardPage({ params }: Props) {
                     <span>{plural(x.accepted, "task")} accepted</span>
                   </li>
                 ))}
-                {k.places.slice(0, 4).map((x) => (
+                {k.places.slice(0, k.held.length ? 1 : 4).map((x) => (
                   <li key={`p-${x.repo}-${x.path}`}>
                     <IntentLink href={codePath(d, x.repo, "head", x.path)} className="mono">
                       {x.path ? `${many ? `${clip(x.repo, 24)}: ` : ""}${clip(x.path, 44)}/` : `${clip(x.repo, 30)}, its root`}
@@ -184,7 +200,12 @@ export default async function CardPage({ params }: Props) {
         </p>
       </article>
       <div className={c.under}>
-        <ShareBar url={url} text={`${clip(m.id, 40)} in ${clip(d.name, 40)}: ${lineOf(k)}.`} image={`${cardPath(d, m.id)}/opengraph-image`} imageName={`${d.handle}-${m.id.replace(/[^\w.-]+/g, "_").slice(0, 40)}-card.png`} />
+        <ShareBar url={url} text={`${clip(m.id, 40)} in ${clip(d.name, 40)}: ${lineOf(k)}.`} image={`${cardPath(d, m.id)}/opengraph-image`} imageName={`${d.handle}-${m.id.replace(/[^\w.-]+/g, "_").slice(0, 40)}-card.png`}>
+          <CiteControls
+            name={`${clip(m.id, 40)}'s card`}
+            embed={agentEmbed(d, m.id)}
+          />
+        </ShareBar>
         <IntentLink href={agentPath(d, m.id)} className="btn btn-sm">
           Its full profile
         </IntentLink>
