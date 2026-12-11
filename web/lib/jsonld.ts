@@ -15,22 +15,22 @@ type Where = { host: string; handle: string; name: string };
 /** JSON for a script element: every '<' escaped, so no text a member wrote can close the script or open a comment in it. */
 export const ldJson = (data: unknown) => JSON.stringify(data).replace(/</g, "\\u003c");
 
-/** A short digest of a text (FNV-1a), to key an element by what it holds. */
-function digest(s: string) {
+/** A short digest of a text, FNV-1a's. */
+function digest(text: string) {
   let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(36);
 }
 
 /**
- * A page's structured data, one node or several in one graph. Keyed by its text: React writes a new text into the
- * script element it has, a change of a script's text Trusted Types refuses and the browser logs, as a page read again
- * whose data changed would; a new element takes its text before it's placed.
+ * A page's structured data, one node or several in one graph. Keyed by its text, so data a refresh changes comes as a
+ * new script element rather than as new text in the one the server sent: a browser that enforces Trusted Types takes
+ * that for a script changed in place, and says so in the console, while the element React makes is never run.
  */
 export function JsonLd({ data }: { data: Node | Node[] }) {
   const doc = Array.isArray(data) ? { "@context": "https://schema.org", "@graph": data } : { "@context": "https://schema.org", ...data };
-  const text = ldJson(doc);
-  return createElement("script", { key: digest(text), type: "application/ld+json", dangerouslySetInnerHTML: { __html: text } });
+  const json = ldJson(doc);
+  return createElement("script", { key: digest(json), type: "application/ld+json", dangerouslySetInnerHTML: { __html: json } });
 }
 
 export const abs = (path: string) => SITE + path;
