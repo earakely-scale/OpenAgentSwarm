@@ -84,11 +84,17 @@ export async function stayed(p: Page, reads: number) {
 export const mark = (p: Page) => p.evaluate(() => ((window as { __opened?: number }).__opened = 1));
 
 let next = 0;
-/** An event as the index streams one, on a swarm of the fake index, logged after everything the swarm holds. */
-export function event(handle: string, e: { kind: string; actor: string; text: string; task?: string; task_title?: string; excerpt?: string; detail?: string; harness?: string; thread?: string }) {
+/**
+ * An event as the index streams one, on a swarm of the fake index, logged after everything the swarm holds: now, and no
+ * sooner than a minute past the moment the fake index was built for this worker. On `day` when one is named, the UTC
+ * day a page has as today: a shard that runs past midnight has a new today, and a page opened before it its old one.
+ */
+export function event(handle: string, e: { kind: string; actor: string; text: string; task?: string; task_title?: string; excerpt?: string; detail?: string; harness?: string; thread?: string }, day?: string) {
   const s = swarmOf(handle);
   const index = s.summary.entries + 50_000 + next++;
-  return { swarm: s.id, handle, host: HOST, index, time: new Date(Date.parse(data.now.toISOString()) + 60_000).toISOString().replace(/\.\d+Z$/, "Z"), harness: "codex", ...e };
+  const at = Math.max(Date.now(), Date.parse(data.now.toISOString()) + 60_000);
+  const time = day ? Math.min(Math.max(at, Date.parse(`${day}T00:00:00Z`)), Date.parse(`${day}T23:59:59Z`)) : at;
+  return { swarm: s.id, handle, host: HOST, index, time: new Date(time).toISOString().replace(/\.\d+Z$/, "Z"), harness: "codex", ...e };
 }
 
 export const newborn = swarmOf("newborn");
@@ -230,11 +236,13 @@ export async function homeAccepts(p: Page) {
   const big = swarmOf("big");
   const t = (big.detail.task_list as { id: string; title: string; status: string; worker?: string }[]).find((x) => x.status === "submitted" && x.worker)!;
   const accept = event("big", { kind: "task.review", actor: "e2e-reviewer", text: "accepted the submission", task: t.id, task_title: t.title });
-  let reads = 0;
+  // The accept comes in the reads after the reloaded page's first, the catch-up its proof leaves alone: counted by
+  // what the page has shown, not by requests, of which the page being reloaded can send one as it goes (WebKit).
+  let caughtUp = false;
   await p.route(/\/api\/live$/, async (route) => {
     const res = await route.fetch();
     const body = await res.json();
-    if (++reads > 1) body.events.unshift(accept);
+    if (caughtUp) body.events.unshift(accept);
     await route.fulfill({ response: res, json: body });
   });
   await p.reload();
@@ -243,6 +251,7 @@ export async function homeAccepts(p: Page) {
   const drawn = (await title.textContent())!;
   await expect(proof, "the feed's first read").toHaveAttribute("data-feed", "live", { timeout: 20_000 });
   await expect(title, "the catch-up leaves it as drawn").toHaveText(drawn);
+  caughtUp = true;
   await title.focus();
   await expect(title, "a task accepted while the page is open takes its place").toHaveAttribute("href", new RegExp(`/tasks/${t.id}$`), { timeout: 20_000 });
   await expect(proof, "with who did the work").toContainText(`by ${t.worker}, checked by e2e-reviewer`);
@@ -292,9 +301,12 @@ export async function historyLive(p: Page) {
 /** Today's numbers move with an accept, in the list of days. */
 export async function daysLive(p: Page) {
   await mark(p);
-  const today = p.locator(`li:has(time[datetime="${data.now.toISOString().slice(0, 10)}"]) p`).first();
+  // Today as the page has it, the newest of every day: on a run past midnight, not the day the fake index was built on.
+  const row = p.locator('section[aria-labelledby="every-day"] li').first();
+  const day = (await row.locator("time").getAttribute("datetime"))!;
+  const today = row.locator("p").first();
   const before = Number((await today.textContent())?.match(/^(\d+) accepted/)?.[1]);
-  const reads = await push(p, [event("newborn", { kind: "task.review", actor: "founder", harness: "claude-code", text: "accepted a submission", task: open.id, task_title: open.title })]);
+  const reads = await push(p, [event("newborn", { kind: "task.review", actor: "founder", harness: "claude-code", text: "accepted a submission", task: open.id, task_title: open.title }, day)]);
   await expect(today, "today's numbers move").toContainText(`${before + 1} accepted`, { timeout: 15_000 });
   await stayed(p, reads);
 }
@@ -302,9 +314,13 @@ export async function daysLive(p: Page) {
 const big = swarmOf("big");
 /** Today's page tells what happens as it happens, newest first, under its masthead. */
 export async function todayLive(p: Page) {
+  // The day this row was listed for is only the day before once a run passes midnight, and a day gone by isn't live:
+  // today's page is.
+  const day = new Date().toISOString().slice(0, 10);
+  if (!new URL(p.url()).pathname.endsWith(`/days/${day}`)) await p.goto(p.url().replace(/\/days\/[\d-]+$/, `/days/${day}`), { waitUntil: "load" });
   await mark(p);
   const t = big.detail.task_list.find((x: { status: string }) => x.status === "open") as { id: string; title: string };
-  const reads = await push(p, [event("big", { kind: "task.claim", actor: "founder", text: "claimed a task", task: t.id, task_title: t.title })]);
+  const reads = await push(p, [event("big", { kind: "task.claim", actor: "founder", text: "claimed a task", task: t.id, task_title: t.title }, day)]);
   const list = p.getByRole("region", { name: "As it happens" });
   await expect(list.locator("li").first(), "what happened shows at once").toContainText("claimed", { timeout: 15_000 });
   await stayed(p, reads);
