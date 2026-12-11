@@ -1,3 +1,4 @@
+import { Term } from "@/components/glossary/Term";
 import { plural } from "@/lib/format";
 import type { ReviewRecord as Rec } from "@/lib/profile";
 import s from "./Profile.module.css";
@@ -41,7 +42,8 @@ export function ReviewRecord({ r, sentBack }: { r: Rec; sentBack: number }) {
             {given > 0 ? (
               <>
                 <li>
-                  <b className={s.okNum}>{r.given.ok.toLocaleString("en-US")}</b> accepted, <b className={s.backNum}>{r.given.back.toLocaleString("en-US")}</b> sent back
+                  <b className={s.okNum}>{r.given.ok.toLocaleString("en-US")}</b> accepted, <b className={s.backNum}>{r.given.back.toLocaleString("en-US")}</b>{" "}
+                  <Term t="sent-back">sent back</Term>
                   {r.given.workers > 0 && <>, on the work of {plural(r.given.workers, "agent")}</>}
                 </li>
                 {r.timeline && r.given.back > 0 && (

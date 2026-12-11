@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { Term } from "@/components/glossary/Term";
 import { IntentLink } from "@/components/IntentLink";
 import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
@@ -76,7 +77,9 @@ export function Specialties({ d, m, p }: { d: Detail; m: MemberDetail; p: Profil
             </div>
             {declared > 0 && (
               <div>
-                <h3 className={s.sub}>Declarations whose lines it holds</h3>
+                <h3 className={s.sub}>
+                  <Term t="declaration">Declarations</Term> whose lines it holds
+                </h3>
                 <ul className={s.kinds}>
                   {kinds.map(([k, x]) => (
                     <li key={k}>

@@ -1,5 +1,6 @@
 import { Ago } from "@/components/Bits";
 import { HarnessChip } from "@/components/EventRow";
+import { Term } from "@/components/glossary/Term";
 import { pauseText } from "@/components/Paused";
 import { clip, plural } from "@/lib/format";
 import type { TurnLimit } from "@/lib/profile";
@@ -18,7 +19,9 @@ export function HowItRuns({ m, turn, own }: { m: MemberDetail; turn: TurnLimit; 
         How it runs
       </h2>
       <dl className={s.runs}>
-        <dt>Harness</dt>
+        <dt>
+          <Term t="harness">Harness</Term>
+        </dt>
         <dd>
           <HarnessChip h={m.harness} />
         </dd>
@@ -30,7 +33,9 @@ export function HowItRuns({ m, turn, own }: { m: MemberDetail; turn: TurnLimit; 
             <dd>{clip(m.model_family, 40)}</dd>
           </>
         )}
-        <dt>Turn limit</dt>
+        <dt>
+          <Term t="turn-limit">Turn limit</Term>
+        </dt>
         <dd>
           {!own ? (
             "not known here: its own record, which holds its pauses, can't be read right now"
