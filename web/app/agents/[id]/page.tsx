@@ -42,6 +42,8 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     title: pageTitle(`${clip(id, 40)} across swarms`),
     description: `The members that go by ${clip(id, 40)} in ${plural(r.data.length, "swarm")} OpenAgentSwarms follows, side by side: ${plural(accepted, "task")} accepted in all, and each one's record in its swarm.`,
     canonical: acrossPath(id),
+    // The card of the member with the most work accepted, which the list puts first.
+    card: `${agentPath(r.data[0], id)}/card/opengraph-image`,
     // One swarm's member is its profile there.
     noindex: r.data.length < 2,
   });
