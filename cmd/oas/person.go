@@ -3,8 +3,10 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 
@@ -66,6 +68,29 @@ func personsVote(ctx context.Context, c *bridge.Client, dir, pid, how string) st
 			"session. An agent tells them about it instead", pid, p.Type, why, how)
 	}
 	return ""
+}
+
+// vouchFor shows the person what the swarm's log holds of member, warns that its id and description are its own
+// words, and vouches for it if they confirm at the terminal.
+func vouchFor(ctx context.Context, c *bridge.Client, member string, in io.Reader, out io.Writer) error {
+	var card bridge.VouchCard
+	if err := c.Call(ctx, "/vouch-card?member="+url.QueryEscape(member), nil, &card); err != nil {
+		return err
+	}
+	if card.Refusal != "" {
+		return errors.New(card.Refusal)
+	}
+	fmt.Fprintf(out, "%s\n\nVouch for %s? [y/N] ", card.Text(), clean(member))
+	line, _ := readLineFrom(in)
+	if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+		fmt.Fprintln(out, "Not vouched: nothing was sent.")
+		return nil
+	}
+	if err := c.Call(ctx, "/vouch", map[string]any{"member": member}, nil); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Vouched for %s.\n", clean(member))
+	return nil
 }
 
 // ackGoal shows the person the swarm's new goal and, if they confirm at the terminal, lets their agent claim again.

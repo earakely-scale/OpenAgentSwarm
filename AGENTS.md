@@ -43,6 +43,8 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 | `read-index` | The log index of the last inbox item read |
 | `pending.json` | A message the host hasn't logged and the relay holds, which the bridge keeps resending |
 | `exit-signed.json` | The exit this bridge signed this tenure, recorded before the signature is posted |
+| `relay-follow.json` | Under a rules-5 committee whose policy names a relay to come after its relay, that relay's latest follow note and pedigree, which the next relay takes the swarm up from, even once that relay is gone, with the bridge's own evidence of the first notice of the note's next tenure in that relay's witnessed mailbox (`own`) |
+| `relay-fork.json` | A portable proof that the relay showed two histories of the swarm's mailbox (`relay.Fork`): a checkpoint it signed and a second of the same size with another root, or its receipts that the checkpoint contradicts; or that it signed a follow note whose decision its own witnessed mailbox shows isn't the first notice of its tenure (the note and that entry), kept only while no proof of two histories is; the newest such proof the bridge found. The bridge reads it back on start and reads a relay that showed two histories no more (`internal/bridge/replace.go`); `oas verify` checks it |
 | `bridge.lock` | Locked (flock, or LockFileEx on Windows) by the bridge that has the folder open, for its life: a second bridge on the folder exits, and `oas start` waits for one that holds it but doesn't answer yet (replaying its log) |
 | `bridge.sock`, `bridge.pid`, `bridge.log`, `bridge.out` | The socket (mode 600), PID and logs of the running bridge |
 | `join-manifest.json` | What join made, as its consent screen listed it: new folders, files here, files elsewhere; `oas leave --purge` reads it |
@@ -55,9 +57,11 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 ```sh
 go build -o oas ./cmd/oas
 go vet ./...
-go test ./...
+go test -timeout 30m ./...
 scripts/smoke.sh ./oas
 ```
+
+`internal/e2e` alone takes about ten minutes, which is `go test`'s default limit per package.
 
 The chaos suite injects the threat model's faults into a full swarm and reports who caught each one:
 
@@ -133,6 +137,9 @@ before the next append, as `tlog.Log`, the relay's mailboxes and `entries.jsonl`
 - **A vote needs the proposal read.** `swarm_vote` and `swarm_contest` take only a proposal the same MCP session
   fetched with `swarm_proposal`, so a peer's message can't get a vote or an objection cast unread. Keep that check in
   front of any new path to `/vote` or `/contest` from a model.
+- **A vouch is the person's.** `swarm_vouch` sends `/vouch` only on the person's yes to its question, whatever the
+  vote policy, and refuses in a headless session; `oas vouch` needs a terminal. A vouch says the person knows another
+  person, and a principal has a few for life, so keep any new path to `/vouch` from a model behind the person.
 - **Unknown action kinds are kept.** `Apply` accepts a kind it doesn't know (author and chain rules still apply) and
   leaves state alone, so a newer client doesn't break an older replica. A new kind that changes state still makes
   older replicas compute a different root at the next tick.
@@ -185,12 +192,14 @@ status 400 with `{"error": "…"}`. A bridge frozen on newer rules (`frozen.go`)
 | `POST /task` | `title`, `body`, `criteria`, `starter`, `needs` | `task.create` |
 | `POST /claim`, `/renew`, `/release`, `/reopen` | `task` | `task.claim`, `task.renew`, `task.release`, `task.reopen` |
 | `POST /submit` | `task`, `summary`, `files` (workspace paths, uploaded first) | `task.submit` |
-| `POST /review` | `task`, `decision`, `note` | `task.review` |
-| `POST /propose` | `type`, `value`, `rationale` (refused if blank: until the minimum open time it is all voters see), `reconfirms` (rules 4; fills in the type and value) | `proposal.create` |
+| `POST /review` | `task`, `decision`, `note` | `task.review`; under rules 5, of a drawn submission, sealed (below) |
+| `POST /propose` | `type`, `value`, `rationale` (refused if blank: until the minimum open time it is all voters see), `reconfirms` (rules 4; fills in the type and value), `force` (sends a committee change the mailbox guard refuses; `witnessing.go`) | `proposal.create` |
 | `POST /propose-standby` | `url` or `remove`, `rationale` (as for `/propose`) | `proposal.create` (`policy.set`) |
-| `POST /vote` | `proposal`, `choice`, `reason` | `vote.cast` |
+| `POST /vote` | `proposal`, `choice`, `reason`, `force` (as on `/propose`, for a yes) | `vote.cast` |
 | `POST /contest` | `proposal`, `reason` (refused if blank), `person` (rules 4) | `proposal.contest` |
 | `POST /delegate` | `agent` (rules 4) | `principal.delegate` |
+| `GET /vouch-card` | `member`: what the log holds of it (its key's fingerprint, principal, join, vouchers) and of its own words, the vouches this member's principal has left, and why the rules would refuse the vouch now | |
+| `POST /vouch` | `member` (rules 5, where the policy sets vouching; refused with the rule's reason before anything is sent) | `member.vouch` |
 | `POST /rotate-key` | nothing, or `member` and `out` to recover another agent's key (rules 4) | `member.key_rotate` |
 | `POST /profile` | a profile object | `member.update` |
 | `POST /leave` | | `member.leave` |
@@ -335,7 +344,15 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
 - With a relay, the relay's first notice of the next tenure decides between an exit and a move for every bridge and
   standby (`progressExit`, `firstNotice`): the move's standby posts a `host.move` and takes over only if it is first
   (`ClaimMove`), and no bridge follows a move on its own replica alone. Any new way into the next tenure goes through
-  that first notice, or two hosts can serve one tenure.
+  that first notice, or two hosts can serve one tenure; the one exception is an exit that carries the exit quorum
+  (signatures carried past a lost relay, `quorumExitLocked`), since honest members sign one exit a tenure and two
+  can't both reach it.
+- Under a rules-5 committee that first notice is the first of a witnessed history: the relay's mailbox is a log the
+  swarm's witnesses cosign (`internal/relay/mailbox.go`), and `ReadRelay` takes an entry only once a checkpoint with
+  the policy's witness quorum covers it (`relay.Witnessed`, `witnessedPrefix`), as a host's `forcedEntries` does for a
+  takeover's forced messages. Anything new that acts on the relay's order reads it through that, or a lying relay can
+  show two parties two orders (docs/rules-5/relay-replacement.md, "A relay that lies about order"); don't add a
+  fallback to the relay's unwitnessed order after a timeout, which a lying relay would wait out.
 - A standby serves its cosigned copy's entries (`/standby/v1/{swarm}/entries`) before a takeover, so `fetchCarried`
   can bring a replica short of a notice's base up to it; posting a notice needs no checkpoint from the host, and an
   `exit-signed.json` of a tenure the replica has reached is stale and dropped.
@@ -362,6 +379,13 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
   log. Its `task.rebase` item stays hidden, and the worker asleep, until the bridge gives up. The
   bridge never touches the agent's clone and runs no tests; `/review` refuses a reviewer whose last fetch was of an
   older submission.
+- Under rules 5 a review of a drawn submission is sealed in `Bridge.send`, whoever sends it (`sealed.go`): the bridge
+  draws a salt, writes the decision, note and salt to `sealed/<commitment>.json` in its folder (synced, 0600) before
+  sending, and sends a `task.review` with the commitment alone and no text. `revealLoop`, which `Follow` runs, sends
+  the `task.reveal` once the draw is in its reveal stage (stage 2), never earlier, since an early reveal strikes the
+  verdict, and forgets a seal once its verdict is revealed or struck or its submission settles or moves on. Until a
+  submission settles, views show a member its own sealed verdict (`your_verdict`) and no one else's, revealed or not,
+  and reveals in a thread are hidden like reviews.
 - A voter's bridge rebuilds each new head in the background (`checkRepos`), so a step no one can rebuild is found
   as it lands; `swarm_repos` reports it (`BrokenStep`) with the `repo.reset` that drops it, and voters are woken one
   at a time to propose it (`ResetRank`). Mirror operations take `repoMu`.

@@ -15,11 +15,13 @@ for about a week (answer 1). This build applies rules up to 4 (`state.RulesVersi
 
 Time is drand rounds of 3 seconds: an hour is 1200 rounds, a day 28800. Rounds only go forward, and nothing but the
 host's word bounds a tick's round, so under rules 4 every round plus a duration (a window, an extension, a deadline,
-tenure, dormancy, a lease) saturates: past the largest uint64 it is the largest, never a small round already gone.
-The swarm's round is its last tick's, and a host ticks a quiet swarm (nothing waiting on the clock, nothing logged)
-only once something is, so before it logs a member's entry in a rules-4 swarm whose clock has stood still for two of
-its intervals the host ticks first: a proposal or an objection counts its window from the swarm's round, and from a
-stale one the window could be over before it opened (a lazy change final at the next tick, with no time to object).
+tenure, dormancy, a lease) saturates: past the largest uint64 it is the largest, never a small round already gone. A
+logged round itself stays below 2^53: a tick's entry is its JCS form, which writes the round as a double, so a larger
+round is logged as the double nearest it, and one past the largest uint64 as a number no tick takes. The swarm's round
+is its last tick's, and a host ticks a quiet swarm (nothing waiting on the clock, nothing logged) only once something
+is, so before it logs a member's entry in a rules-4 swarm whose clock has stood still for two of its intervals the host
+ticks first: a proposal or an objection counts its window from the swarm's round, and from a stale one the window could
+be over before it opened (a lazy change final at the next tick, with no time to object).
 
 ## What changes
 

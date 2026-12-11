@@ -432,7 +432,7 @@ func TestAnExitBeforeARotationKeepsTheOldKey(t *testing.T) {
 		t.Fatalf("rotate: %+v %v", res, err)
 	}
 	b.sendMu.Lock()
-	b.truncate(base)
+	b.truncate(base, nil)
 	b.sendMu.Unlock()
 	b.mu.Lock()
 	k, err := b.signerLocked()

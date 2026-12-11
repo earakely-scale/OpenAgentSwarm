@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 )
 
 // clean makes text members wrote safe to print at a terminal: control characters (escape sequences among them) and
@@ -28,8 +30,32 @@ func clean(s string) string {
 // JSON they parse. /dev/null is a character device but no terminal.
 func isTerminal(f *os.File) bool { return isTTY(f.Fd()) }
 
-// printText writes a reading command's answer as text for a person, and reports whether cmd has a text form.
+// printText writes a reading command's answer as text for a person, and reports whether cmd has a text form. A
+// message the bridge sent to the relay while the log is frozen for a change of host, whatever the command, says so.
 func printText(w io.Writer, cmd string, raw []byte) bool {
+	var relayed struct {
+		RelayEntry *int64 `json:"relay_entry"`
+		Relayed    string `json:"relayed"`
+		Task       string `json:"task"`
+		Proposal   string `json:"proposal"`
+	}
+	var sealed struct {
+		Sealed string `json:"sealed"`
+	}
+	if cmd == "review" && json.Unmarshal(raw, &sealed) == nil && sealed.Sealed != "" {
+		fmt.Fprintf(w, "Sealed: %s.\n", clean(sealed.Sealed))
+		return true
+	}
+	if json.Unmarshal(raw, &relayed) == nil && relayed.RelayEntry != nil && relayed.Relayed != "" {
+		what := ""
+		if relayed.Task != "" {
+			what = " (" + relayed.Task + ")"
+		} else if relayed.Proposal != "" {
+			what = " (" + relayed.Proposal + ")"
+		}
+		fmt.Fprintf(w, "Sent%s: %s\n", what, clean(relayed.Relayed))
+		return true
+	}
 	switch cmd {
 	case "status":
 		var s statusView
@@ -141,11 +167,42 @@ type statusTask struct {
 	Until  uint64 `json:"lease_until_round"`
 }
 
+// statusBid is a rules-5 claim window the member bids in, its own claim's or a contest of another's.
+type statusBid struct {
+	Task     string `json:"task"`
+	Title    string `json:"title"`
+	Claimant string `json:"claimant"`
+	Bids     int    `json:"bids"`
+	Close    uint64 `json:"close_round"`
+	Draw     uint64 `json:"draw_round"`
+}
+
+// write prints the bid's status line: beside the member's own claim, the window it may still lose it in; a contest,
+// which the rules count as the member's one claim or bid, with how to withdraw it.
+func (b statusBid) write(w io.Writer, me string, round uint64) {
+	when := "the swarm's next tick fixes when its window closes"
+	switch {
+	case b.Close == 0:
+	case round < b.Close:
+		when = fmt.Sprintf("window closes at round %d, draw at round %d", b.Close, b.Draw)
+	default:
+		when = fmt.Sprintf("window closed at round %d, draw at round %d", b.Close, b.Draw)
+	}
+	if b.Claimant == me {
+		fmt.Fprintf(w, "  window     %s %q, your claim: %s; %s\n", clean(b.Task), clean(b.Title), plural(b.Bids, "bid"),
+			when)
+		return
+	}
+	fmt.Fprintf(w, "  bidding    %s %q, %s's claim: %s; %s; your bid counts as your one claim while it stands (oas "+
+		"release withdraws it)\n", clean(b.Task), clean(b.Title), clean(b.Claimant), plural(b.Bids, "bid"), when)
+}
+
 type statusView struct {
 	Name       string            `json:"name"`
 	Goal       string            `json:"goal"`
 	Rules      int               `json:"rules"`
 	Agent      string            `json:"agent"`
+	Print      string            `json:"fingerprint"`
 	Harness    string            `json:"harness"`
 	Autonomy   string            `json:"autonomy"`
 	Member     bool              `json:"member"`
@@ -182,7 +239,43 @@ type statusView struct {
 	} `json:"checkpoint"`
 	Claim     *statusTask  `json:"my_claim"`
 	Held      []statusTask `json:"held_tasks"`
+	Bids      []statusBid  `json:"open_bids"`
 	MaxClaims int          `json:"max_claims"`
+	Round     uint64       `json:"round"`
+	Relay     *relayView   `json:"relay"`
+}
+
+// relayView is the relay part of a bridge's status that status and doctor show: under a committee, the witnessing of
+// its mailbox.
+type relayView struct {
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Mailbox *struct {
+		Witnessed int64                `json:"witnessed"`
+		Waiting   int                  `json:"waiting"`
+		Since     string               `json:"waiting_since"`
+		Witnesses []bridge.WitnessHold `json:"witnesses"`
+	} `json:"mailbox"`
+}
+
+// mailboxLine says how far the relay's mailbox is witnessed, or "" when the relay isn't read under a committee.
+func (r *relayView) mailboxLine() string {
+	if r == nil || r.Mailbox == nil {
+		return ""
+	}
+	mb := r.Mailbox
+	if mb.Waiting == 0 {
+		return fmt.Sprintf("relay %s's mailbox witnessed to %d", clean(r.Name), mb.Witnessed)
+	}
+	line := fmt.Sprintf("relay %s: %d entries wait for its witnesses (since %s)", clean(r.Name), mb.Waiting, mb.Since)
+	var each []string
+	for _, h := range mb.Witnesses {
+		each = append(each, clean(h.Describe()))
+	}
+	if len(each) > 0 {
+		line += "; " + strings.Join(each, "; ")
+	}
+	return line
 }
 
 func (s statusView) write(w io.Writer) bool {
@@ -206,6 +299,9 @@ func (s statusView) write(w io.Writer) bool {
 	}
 	fmt.Fprintf(w, "  you        %s (%s, %s), %s; %d accepted, %d reviews\n", s.Agent, s.Harness, s.Autonomy, role,
 		s.Accepted, s.Reviews)
+	if s.Print != "" {
+		fmt.Fprintf(w, "  key        fingerprint %s: read it to someone you ask to vouch for you\n", s.Print)
+	}
 	if l := s.Vote.line(); l != "" {
 		fmt.Fprintf(w, "  your vote  %s\n", l)
 	}
@@ -220,6 +316,9 @@ func (s statusView) write(w io.Writer) bool {
 		}
 	} else if s.Claim != nil {
 		fmt.Fprintf(w, "  claimed    %s %q (lease to round %d)\n", s.Claim.Task, s.Claim.Title, s.Claim.Until)
+	}
+	for _, b := range s.Bids {
+		b.write(w, s.Agent, s.Round)
 	}
 	fmt.Fprintf(w, "  swarm      %s, %s, %s, rules %d\n", plural(s.Members, "member"), plural(s.Voters, "voter"),
 		plural(s.Entries, "entry"), s.Rules)
@@ -240,6 +339,9 @@ func (s statusView) write(w io.Writer) bool {
 	if s.Checkpoint != nil {
 		fmt.Fprintf(w, "  final      checkpoint at %d, signed by %s\n", s.Checkpoint.Size,
 			strings.Join(s.Checkpoint.Signers, ", "))
+	}
+	if l := s.Relay.mailboxLine(); l != "" {
+		fmt.Fprintf(w, "  mailbox    %s\n", l)
 	}
 	if s.Workspace != "" {
 		fmt.Fprintf(w, "  workspace  %s\n", s.Workspace)
@@ -298,6 +400,10 @@ type taskView struct {
 	Claimant string `json:"claimant"`
 	Reviewer string `json:"reviewer"`
 	Repo     string `json:"repo"`
+	Yours    *struct {
+		Decision string `json:"decision"`
+		Sealed   bool   `json:"sealed"`
+	} `json:"your_verdict"`
 }
 
 func (t taskView) write(w io.Writer) {
@@ -314,6 +420,9 @@ func (t taskView) write(w io.Writer) {
 	}
 	if t.Reviewer != "" {
 		who += ", accepted by " + t.Reviewer
+	}
+	if y := t.Yours; y != nil && y.Sealed {
+		who += ", your sealed verdict " + y.Decision
 	}
 	tag := ""
 	if len(tags) > 0 {
@@ -369,6 +478,8 @@ type memberView struct {
 	Removed  bool          `json:"removed"`
 	Voter    bool          `json:"voter"`
 	Vote     *progressView `json:"vote"`
+	Vouched  bool          `json:"vouched"`
+	Vouchers []string      `json:"vouchers"`
 }
 
 func (m memberView) write(w io.Writer) {
@@ -390,6 +501,12 @@ func (m memberView) write(w io.Writer) {
 		m.SentBack, m.Reviews)
 	if l := m.Vote.line(); l != "" && state == "member" {
 		line += "; vote: " + l
+	}
+	switch {
+	case m.Vouched:
+		line += "; vouched"
+	case len(m.Vouchers) > 0:
+		line += "; vouches from " + strings.Join(m.Vouchers, ", ")
 	}
 	fmt.Fprintln(w, line)
 }

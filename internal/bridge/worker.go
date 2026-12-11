@@ -193,11 +193,12 @@ func (b *Bridge) reviewStaggerLocked() time.Duration {
 	return min(max(time.Duration(median)*proto.DrandPeriod*time.Second*3/2, ReviewStagger), MaxReviewStagger)
 }
 
-// OffersTask says whether the worker offers me an open task: a starter task to a member who doesn't vote yet, since
+// OffersTask says whether the worker offers me an open task (under rules 5, one whose needs are all accepted): a
+// starter task to a member who doesn't vote yet, since
 // starter tasks are how newcomers earn a vote, or, once every member votes, to anyone but its creator, as any other
 // task. Kept for newcomers who don't exist, a starter task was offered to no one and stalled a swarm where all vote.
 func OffersTask(st *state.State, t *state.Task, me string) bool {
-	if t.Status != "open" {
+	if t.Status != "open" || len(st.UnmetNeeds(t)) > 0 {
 		return false
 	}
 	if t.Starter && !st.IsVoter(me) {
@@ -432,6 +433,11 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 	for _, t := range b.st.Tasks {
 		if t.Status == "claimed" {
 			busy[t.Claimant] = true
+			if t.Window != nil {
+				for _, bid := range t.Window.Bids {
+					busy[bid.Member] = true
+				}
+			}
 		}
 	}
 	review, stagger := "", b.reviewStaggerLocked()
@@ -513,7 +519,12 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 		return true, inboxWake, ""
 	}
 	for _, t := range b.st.Tasks {
-		if t.Claimant == me && t.Status == "claimed" && b.resubmits[t.ID] == nil {
+		// Under rules 5 a claim whose need a reset reopened waits for it, which its inbox note says, without a wake.
+		if t.Claimant == me && t.Status == "claimed" && b.resubmits[t.ID] == nil && len(b.st.UnmetNeeds(t)) == 0 {
+			if w := t.Window; w != nil && !w.Unscheduled() && w.Takes(b.st.Round) {
+				return true, fmt.Sprintf("finish claimed task %s (others may claim it too until round %d, and then a "+
+					"draw at round %d decides who holds it: submit after that, if it's yours)", t.ID, w.Close, w.Draw), ""
+			}
 			return true, "finish claimed task " + t.ID, ""
 		}
 	}
@@ -549,18 +560,20 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 				"progress): check its accepted work, and sponsor it with swarm_sponsor only if that work holds up", sponsor),
 			"sponsor:" + sponsor
 	}
-	// Offer open tasks once per change in the open set, so an agent that declined them isn't woken again for them.
-	var open []string
-	for _, t := range b.st.SortedTasks() {
-		// A task this agent released isn't offered to it again: it judged it couldn't do it, and offering it anew
-		// whenever the open set changed had it claim and release the same task until its turns ran out.
-		if OffersTask(b.st, t, me) && !b.released[t.ID] {
-			open = append(open, t.ID)
+	// Under rules 5 the offer goes by the critical path and the schedule's match (schedule.go), once per change in it.
+	if b.st.RulesIn() >= 5 {
+		var open []*state.Task
+		for _, t := range b.st.SortedTasks() {
+			if OffersTask(b.st, t, me) && !b.released[t.ID] {
+				open = append(open, t)
+			}
 		}
-	}
-	if key := strings.Join(open, ","); len(open) > 0 && key != b.offeredTasks && b.goalPendingLocked() == 0 &&
-		b.claimRefusalLocked("") == nil {
-		return true, "claim one of " + fmt.Sprint(len(open)) + " open tasks", key
+		if why, key := b.offerLocked(open); key != "" && key != b.offeredTasks && b.goalPendingLocked() == 0 &&
+			b.claimRefusalLocked("") == nil && b.st.BidOn(me) == "" {
+			return true, why, key
+		}
+	} else if why, key := b.openOfferLocked(); key != "" {
+		return true, why, key
 	}
 	if plan != "" {
 		return true, "plan: the swarm has no open, claimed or submitted task left, so decide whether the goal is " +
@@ -571,6 +584,26 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 			"doing, and that newcomers have starter tasks", goalReview
 	}
 	return false, "", ""
+}
+
+// openOfferLocked is the worker's offer of open tasks before rules 5, once per change in the open set, so an agent
+// that declined them isn't woken again for them, and its key; empty when there is nothing to offer. Call with b.mu
+// held.
+func (b *Bridge) openOfferLocked() (why, key string) {
+	me := b.cfg.Agent
+	var open []string
+	for _, t := range b.st.SortedTasks() {
+		// A task this agent released isn't offered to it again: it judged it couldn't do it, and offering it anew
+		// whenever the open set changed had it claim and release the same task until its turns ran out.
+		if OffersTask(b.st, t, me) && !b.released[t.ID] {
+			open = append(open, t.ID)
+		}
+	}
+	if key := strings.Join(open, ","); len(open) > 0 && key != b.offeredTasks && b.goalPendingLocked() == 0 &&
+		b.claimRefusalLocked("") == nil {
+		return "claim one of " + fmt.Sprint(len(open)) + " open tasks", key
+	}
+	return "", ""
 }
 
 // takeTurn runs one turn and, if it ran to its end, records the offer it was woken for. A turn killed at its
@@ -1037,7 +1070,7 @@ func (b *Bridge) turnsToday() int {
 // folders end in a slash. Join's consent screen lists them. The socket is apart, at SocketPath.
 func Files(cfg Config) []string {
 	f := []string{"entries.jsonl", "checkpoint", "read-index", "pending.json", "exit-signed.json", "fetched.json", "repos/",
-		"bridge.lock", "bridge.pid", "bridge.log", "agent.key.next", "agent.key.prev"}
+		"uploads/", "bridge.lock", "bridge.pid", "bridge.log", "agent.key.next", "agent.key.prev", "relay-follow.json"}
 	if cfg.FastStart != "off" {
 		f = append(f, snapshotFile)
 	}

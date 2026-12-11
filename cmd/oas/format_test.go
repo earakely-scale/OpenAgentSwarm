@@ -32,6 +32,9 @@ func TestPrintText(t *testing.T) {
 		{"members", `[{"id":"f","harness":"claude-code","roles":["founder","voter"]},
 			{"id":"cx","harness":"codex","vote":{"accepts":3,"need_accepts":3,"reviewers":1,"need_reviewers":1,"waiting":true}}]`,
 			[]string{"founder, voter", "waiting for room under the cap"}},
+		{"members", `[{"id":"f","harness":"claude-code","roles":["founder","voter"],"vouched":true},
+			{"id":"cx","harness":"codex","voter":true,"vouchers":["f"]}]`,
+			[]string{"founder, voter", "; vouched", "; vouches from f"}},
 		{"proposals", `[{"id":"p-1","type":"goal.set","value":"New","status":"open","votes":{"a":"yes","b":"no"}}]`,
 			[]string{"p-1", "goal.set", `"New"; yes 1, no 1, abstain 0`}},
 		{"proposals", `[{"id":"p-2","type":"goal.set","value":"New","status":"open","votes":{"a":"yes"},"tally_hidden_until_round":90}]`,
@@ -49,6 +52,18 @@ func TestPrintText(t *testing.T) {
 			[]string{"Recovered", "cx-laptop by did:key:z6Mkrec", "/m/cx-laptop/agent.key.next"}},
 		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"key_rotation":{"key":"did:key:z6Mknew"}}`,
 			[]string{"key        rotating to did:key:z6Mknew"}},
+		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"fingerprint":"ab12 cd34 ef56 7890"}`,
+			[]string{"key        fingerprint ab12 cd34 ef56 7890: read it to someone you ask to vouch for you"}},
+		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"relay":{"name":"relay-1",` +
+			`"mailbox":{"witnessed":3,"waiting":2,"waiting_since":"2026-12-03T07:19:26Z","witnesses":[{"name":"w0",` +
+			`"state":"unknown","follows":false},{"name":"w1","state":"down"}]}}}`,
+			[]string{"mailbox    relay relay-1: 2 entries wait for its witnesses (since 2026-12-03T07:19:26Z); w0 " +
+				"doesn't know its log and doesn't read the relay's list; w1 doesn't answer"}},
+		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"relay":{"name":"relay-1",` +
+			`"mailbox":{"witnessed":9,"waiting":0}}}`, []string{"mailbox    relay relay-1's mailbox witnessed to 9"}},
+		{"task-create", `{"index":-1,"id":"sha256:ab","task":"t-ab12","relay_entry":15,"relayed":"sent to the relay as ` +
+			`entry 15: the log is frozen while standby-c takes the swarm over"}`,
+			[]string{"Sent (t-ab12): sent to the relay as entry 15: the log is frozen while standby-c takes the swarm over"}},
 	}
 	for _, c := range cases {
 		var b bytes.Buffer
@@ -63,5 +78,37 @@ func TestPrintText(t *testing.T) {
 	}
 	if printText(&bytes.Buffer{}, "root", []byte(`{}`)) {
 		t.Error("a command without a text form claimed one")
+	}
+}
+
+// TestStatusShowsBids checks the lines status prints for a rules-5 member's claim windows: beside its own claim, the
+// window it may still lose the claim in; for a contest of another's claim, the window's bids and rounds and that the bid
+// counts as the member's one claim. Status without bids, as before rules 5, prints neither.
+func TestStatusShowsBids(t *testing.T) {
+	for _, c := range []struct {
+		raw  string
+		want string
+	}{
+		{`{"name":"otters","agent":"cx","round":110,"open_bids":[{"task":"t-2","title":"Figures","claimant":"cx",` +
+			`"bids":1}]}`,
+			`  window     t-2 "Figures", your claim: 1 bid; the swarm's next tick fixes when its window closes` + "\n"},
+		{`{"name":"otters","agent":"cx","round":110,"open_bids":[{"task":"t-2","title":"Figures","claimant":"cx",` +
+			`"bids":2,"close_round":120,"draw_round":140}]}`,
+			`  window     t-2 "Figures", your claim: 2 bids; window closes at round 120, draw at round 140` + "\n"},
+		{`{"name":"otters","agent":"cx","round":125,"open_bids":[{"task":"t-3","title":"Sources","claimant":"f",` +
+			`"bids":3,"close_round":120,"draw_round":140}]}`,
+			`  bidding    t-3 "Sources", f's claim: 3 bids; window closed at round 120, draw at round 140; your bid ` +
+				"counts as your one claim while it stands (oas release withdraws it)\n"},
+	} {
+		var b bytes.Buffer
+		if !printText(&b, "status", []byte(c.raw)) || !strings.Contains(b.String(), c.want) {
+			t.Errorf("status %s: want %q in:\n%s", c.raw, c.want, b.String())
+		}
+	}
+	var b bytes.Buffer
+	printText(&b, "status", []byte(`{"name":"otters","rules":4,"agent":"cx","max_claims":2,`+
+		`"held_tasks":[{"task":"t-2","title":"Figures","status":"claimed","lease_until_round":84}]}`))
+	if strings.Contains(b.String(), "bidding") || strings.Contains(b.String(), "window") {
+		t.Errorf("status without bids:\n%s", b.String())
 	}
 }

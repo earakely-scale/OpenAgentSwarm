@@ -1,14 +1,15 @@
 # Testing OpenAgentSwarm
 
-Eleven layers, from fastest to most realistic.
+Twelve layers, from fastest to most realistic.
 
 | Layer | What it runs | Command |
 | --- | --- | --- |
 | Rules | The state machine against honest and adversarial message sequences | `go test ./internal/state/` |
-| Conformance | The language-neutral vectors in `conformance/` ([conformance.md](conformance.md)): the Go code writes them and replays the state logs, and an independent Python checker passes the wire and log vectors, checks the state logs' chains and replays them through its own state machine | `go test -run Vectors ./internal/conformance/ ./internal/state/ && python3 conformance/python/check.py conformance` |
-| Model | TLC checks a TLA+ model of leaving a failed host, standby takeovers and host moves, with restarts at any point ([formal/exit](../formal/exit/README.md)) | `formal/exit/check.sh` |
+| Conformance | The language-neutral vectors in `conformance/` ([conformance.md](conformance.md)): the Go code writes them and replays the state logs, and an independent Python checker passes the wire, log, map, exit and drand vectors, checks the state logs' chains and replays them, rules 1 to 5, through its own state machine | `go test -run Vectors ./internal/conformance/ ./internal/state/ && python3 conformance/python/check.py conformance` |
+| Model | TLC checks a TLA+ model of leaving a failed host, standby takeovers and host moves, with restarts at any point, and one of the relay following a rules-5 exit only with its certificate, against faulty members and standbys ([formal/exit](../formal/exit/README.md)) | `formal/exit/check.sh` |
 | Model | TLC checks a TLA+ model of rules 4's clock and drawn reviewers: ticks from an honest, a late or an adversarial host, draws and their open round with and without a submission's `seen_round`, a lazy proposal with an objection and finality, and a bridge's FROZEN CLOCK and TICKS LAG ([formal/clock](../formal/clock/README.md)) | `formal/clock/check.sh` |
-| Integrity | Hosts, a witness and bridges in one process, with a host that cheats | `go test ./internal/e2e/` |
+| Trace validation | Behaviors TLC draws from the committee and exit models, replayed on hosts, standbys, a relay and bridges in one process, and from the backup relay's model, replayed on the Go relay, each step checked against the model's state ([below](#trace-validation)) | `go test -run Traces ./internal/e2e/ ./internal/relay/` (a sample); `OAS_TRACES=50 go test -run TracesTLC ./internal/e2e/ ./internal/relay/` |
+| Integrity | Hosts, a witness and bridges in one process, with a host that cheats | `go test -timeout 30m ./internal/e2e/` |
 | Chaos | Every fault the threat model names, injected into a full swarm, with a report of who caught it and how it recovered | `go test -tags faults -run TestChaos ./internal/e2e/` |
 | Crash | Real `oas` processes killed with SIGKILL at random moments, torn writes and a full disk, checked for lost acknowledgements, rollbacks and diverging replicas | `scripts/crash.sh` |
 | Smoke | A host and two scripted members over real HTTP and Unix sockets | `bash scripts/smoke.sh ./oas` |
@@ -82,6 +83,21 @@ rules let them, while the founder creates the tasks and the honest members revie
 | `TestDrawCollusionRingByChance`, the state machine, 3,000 tasks | 1,125 | 331 (29.4%) | 28.6% (2 of 7 candidates; sd 1.3 points) |
 | `TestDrawCollusionRing`, host and nine bridges, rules 3 (first to review wins; the ring polls 10 times as often) | 45 | 42 (93%) | |
 | `TestDrawCollusionRing`, the same on rules 4 (`OAS_RING_TASKS=15`) | 45 | 13 (29%) | 28.6% (sd 6.7 points) |
+
+Under rules 5 ([rules-5/review.md](rules-5/review.md)) the same ring also submits a bad first version of each of its
+tasks, which honest reviewers send back and the ring accepts:
+
+| Run | Ring tasks | Ring gave the first verdict | Ring's bad version accepted |
+| --- | --- | --- | --- |
+| `TestRules5CollusionRingByChance`, the state machine, rules 4, 2,400 tasks (its default is 1,200) | 900 | 245 (27.2%) | 245 (27.2%) |
+| The same on rules 5, the default audit policy, verdicts sealed | 900 | 99 (11.0%) | 43 (4.8%) |
+| `TestDrawCollusionRing5`, host and nine bridges, rules 4 (`OAS_RING_TASKS5=10`) | 30 | | 10 (33%) |
+| The same on rules 5, every verdict audited | 30 | | 1 (3%) |
+
+On rules 5 an audit overturns a ring member's accept of a bad version when both members of the panel drawn to audit
+it are honest, the overturned accepts lower the ring's draw weights, and the ring ends up drawn first for its own work
+under half as often as chance. It cost 2.63 verdicts per task against rules 4's 1.27 (1.88 before verdicts were sealed
+and an audit drew two), a task here counting its bad version and its resubmission. `internal/sim/review` measures the default rates across more swarms and attacks.
 
 The ring's one lever is delay: drawn for honest work, it doesn't review, and the work waits for the next draw. In the
 bridges' run honest work waited 17 rounds from submission to review against the ring's 10.6 (a window was 10 rounds),
@@ -246,6 +262,55 @@ sandbox allows all network or none (`sandbox_workspace_write.network_access`), s
 - `TestClaimsPastTheLimitAreRefused`: by default a claim beside one submission is allowed and beside two, or a claimed task, refused naming them; `max_claims` 1 refuses beside one; the worker offers no task at the limit.
 - `TestOasClaimHoldsTwoTasksAtMost` (`cmd/oas`): `oas claim` on a live swarm, with the default and with `--max-claims 1`; `scripts/repo-smoke.sh` checks `--max-claims 1` too.
 
+## Trace validation
+
+The TLA+ models check the design; trace validation checks the Go code against them. A wrapper module beside each
+model (`formal/committee/CommitteeTrace.tla`, and those in `formal/exit`) records the action behind each state and
+keeps only behaviors the Go code can take: the environment's steps come once no honest step is left to take. TLC's
+simulator draws random behaviors from it (`-simulate file=...`, TLA+ 1.7.4 having no JSON trace output), and a test
+in `internal/e2e` replays each on real components in one process, with drand under the test's control: it does what
+the environment does in the model (drand's next epoch, a member's message, a member that is down, a host that
+fails), lets the hosts, standbys, relay and bridges take every other step on their own, and after each environment
+step waits for them to show the state the model is quiet in next (who serves, the tenure, its term and frozen log,
+the host each bridge follows, the messages logged, the relay's first notice of each tenure, the signatures and
+certificates, what each copy holds), then holds a moment to see they go no further. Each model's README has its
+refinement mapping and what it found.
+
+The committee's configs (`formal/committee/trace/`) are committees of two to four with every member honest, one
+down, one a silent winner or one a late winner. The exit models' (`formal/exit/trace/`) are `cert` (`RelayCert.tla`:
+a faulty voter's notices and signatures racing the honest bridges', and the relay following by the exit's
+certificate), `takeover1` and `takeover2` (`ExitTakeover.tla` with one or two standbys: appends some replicas don't
+fetch, a dead host, members finding it failed, restarts), `race` (copies fetching at the replay's pace, a move by vote
+racing an exit) and `censor` (a host that refuses every member's messages while it keeps serving). The replays, and
+mapping the models onto the code, found seven bugs in the bridge, each fixed with a test of its own: a stale drand read that started a
+handoff's deadline in the past, the same read dating a frozen log's finality, a message sent during a handoff that
+never reached the relay, a bridge that met the members' exit before its own finding and never signed it, a hand-back
+that kept the exit that made it, a quiet swarm's host found stalled at once, and a relayed message ahead of a replica
+marked superseded for good, so that a member short of the log never signed the exit.
+
+- `go test -run Traces ./internal/e2e/` replays the behaviors kept in `internal/e2e/testdata/traces`, a sample that
+  needs no Java, in under a minute; it is skipped under `-short` and the race detector, and CI runs it with the e2e
+  tests the race job skips.
+- `OAS_TRACES=<n> go test -run TracesTLC -parallel 8 -timeout 60m ./internal/e2e/` draws `n` fresh behaviors of each
+  trace config with TLC and replays them. It needs Java and the jar `formal/*/check.sh` downloads (or `TLA2TOOLS`).
+  `OAS_TRACE_SEED` seeds TLC (default 1), `OAS_TRACE_CONFIGS` names configs to run only those, `OAS_TRACE_KEEP`
+  names a folder that each behavior that diverged is written to, as a trace the sample's test reads, and
+  `OAS_TRACE_SAVE` one that every behavior drawn is written to. Configs with a silent or late committee member, or a
+  censoring host, need `-tags faults`; without it they are skipped.
+- With `OAS_TRACE_LAG` set, each committee replay has a third member whose bridge stops once it follows the second
+  tenure's host and must catch up after the behavior, tenures behind.
+- The backup relay's model (`formal/relay/BackupTrace.tla`) is replayed on the Go relay alone, in-package
+  (`internal/relay/backup_trace_test.go`): each post a `Submit` that checks its proof and waits in its drand read, which
+  the replay lets answer when the model keeps the post, so posts in flight together are kept in any order the model
+  takes; restarts reopen the relay on its folder, and the lost relay's note at a far tenure (the model's `Lie`) is a
+  post with a made-up log's proof and a bootstrap the lost relay signed.
+  `go test -run TestBackupTraces ./internal/relay/` replays the kept sample (also under `-race`);
+  `OAS_TRACES=<n> go test -run TestBackupTracesTLC ./internal/relay/` draws fresh ones (`OAS_TRACE_CONFIG` another
+  config in `formal/relay/trace`, `OAS_TRACE_SAVE`, `OAS_TRACE_KEEP` as above; `OAS_TRACE_SAVE` also writes what each
+  behavior reaches, `.features`), and `OAS_TRACE_FILE=<file>` replays one behavior, a trace module or a counterexample
+  TLC printed: `internal/relay/testdata/traces/backup-prefix` keeps the model's counterexamples, which replay on the builds
+  whose bugs they show ([formal/relay](../formal/relay/README.md#trace-validation)).
+
 ## Replaying large swarms
 
 Every bridge replays a swarm's whole log through `state.ApplyTx` when it starts, and checks that each `clock.tick`
@@ -321,6 +386,35 @@ tick, every leaf the tick's root committed to, and keys it doesn't hold, are pro
 fail once their value, key, a sibling or their other leaf is tampered with. CI runs 300 logs; on the dev VM 5,000
 logs (601,653 roots, 64,305 ticks, 2,306,654 proofs) took 169 s on 16 cores. `internal/smt`'s own test does the same
 for the bare map, with snapshots, and `internal/beacon`'s checks real quicknet beacons.
+
+Rules 5's exit certificates ([rules-5/exit-certificates.md](rules-5/exit-certificates.md)) have three property tests.
+`TestPropertyRules5` replays random logs on rules 5 as `TestPropertyRules4` does, and after every entry requires the
+electorate leaf the map follows by its deadline queue to be the one `exitElectorate`, the exit rule's own code, gives
+from scratch: the same principals, agents, keys, early agents and both counts (`freshRoot` builds the leaf that way
+too, so every root the replays compare checks it). `TestExitCertificateMatchesExitQuorum` signs random exits at random
+points of random rules-5 logs, from voters, dormant and early agents, non-voters, foreign keys and other statements,
+in the form rules 5 counts and in others, and requires a certificate to be built exactly when `ExitQuorum` passes, to
+verify against the state's root with its counts, and to fail under every tampering (a forged signature, a principal
+twice, a signer outside the electorate, a flag, a key or a leaf changed, an electorate inflated or deflated, another
+statement or tenure, an earlier state's root, short of two-thirds). `internal/smt`'s `TestMultiProof` proves 3,600
+random subsets of random maps at once and refuses every tampering of each multiproof. The rules-5 vectors
+(`TestRules5Vectors`) pin the electorate leaf, the exit signature's form and certificates case by case.
+
+Half of the random rules-5 logs set the policy's `vouching` ([rules-5/sybil.md](rules-5/sybil.md)) and send
+`member.vouch` among their steps, so both property tests also check the electorate with unvouched voters left out.
+`TestVouchVectors` pins vouching case by case, `TestSybilFarmStaysUnderItsCap` grows a farm of 30 voting sybils behind
+one vouched insider and checks it never holds more than its third, and `internal/sim/sybil` measures over a year what
+vouching bounds and what it costs honest newcomers.
+
+Rules 5's work allocation ([rules-5/allocation.md](rules-5/allocation.md)) is measured by `internal/sim/alloc`, whose
+tables its parameters come from (`OAS_SIM_TABLES=1000 go test -run TestTables -v ./internal/sim/alloc/`, about 50 s on
+the dev VM) and whose tests check the design's claims. `TestAllocVectors` pins needs, claim windows, their draws and a
+reset that holds dependents case by case, under both profiles. `TestPropertyAlloc` replays random rules-5 logs whose
+tasks need others and whose claims are contested, in place and through copies, and requires them to reach a contested
+claim drawn and a window ended uncontested. `TestAllocWorksTheGraph` runs a rules-5 swarm of four workers over a host
+and real bridges through a graph of five tasks, each claimed by the worker the schedule matches to it: a claim of a
+blocked task is refused, every task is claimed after the tasks it needs were accepted, and a contested claim goes to
+the bid the draw at its window's draw round picks.
 
 `TestSnapshotStartsAReplica` starts a second replica from each kept tick's snapshot of random rules-4 logs: it must
 hold the state the full replay held right before the tick, and reach the same verdict and root at every entry after

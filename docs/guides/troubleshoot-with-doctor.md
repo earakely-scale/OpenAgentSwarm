@@ -163,8 +163,9 @@ These **FAIL**: the host, or a member, did what the protocol exists to catch. St
 These **WARN**: something degraded, which can mend or which you can mend.
 
 - `UNWITNESSED`: the host has published checkpoints for three minutes that the witnesses haven't cosigned. A witness is down, or the host is showing someone a split view; [Run a witness](/docs/guides/run-a-witness#vote) says what to check.
-- `STANDBY`: a named standby keeps no copy of the swarm, or has trailed the host too long to take it over. Its operator adds the swarm with `oas standby add`, or voters replace it.
-- `RELAY`: the relay served an entry whose message doesn't match its receipt.
+- `STANDBY`: a named standby keeps no copy of the swarm, or has trailed the host too long to take it over, or, on rules 5, won a handoff on the relay and hasn't taken the swarm over, so members skip its tenure. Its operator adds the swarm with `oas standby add`, or voters replace it (`oas propose-standby --remove <name>`).
+- `RELAY`: the relay served an entry whose message doesn't match its receipt. On rules 5 it also says the relay's mailbox waits for its witnesses (see the mailbox check), or that the relay stopped answering while the log is frozen for a handoff, so your bridge reads the policy's replacement relay instead. It also says when the relay answers your bridge but refused its last three posts for their proofs of membership (401) or because it hasn't taken the swarm up (409), quoting the refusal: what your bridge sends there (a message the host didn't log, an exit notice or its signature) doesn't reach the other members. Tell the relay's operator; the alarm resolves once the relay takes a post, or once a `HANDOFF` alarm names the refusal in its place.
+- `HANDOFF`: on rules 5, the log froze for the committee's next member to take the swarm over, and the handoff has stalled past the committee's `handoff_rounds`. The alarm names what holds it up: a relay your bridge can't read, a relay that refuses your bridge's posts (with its refusal), a frozen log no final checkpoint covers yet, the member's `host.move` waiting for the relay's witnesses, or another member's exit that came first. It resolves once a host serves the next tenure.
 - `REPO`: an accepted step of one of the swarm's repositories doesn't rebuild, which the alarm names with its task and reviewer.
 - "the host put another entry at index N than the one it acknowledged": the host acknowledged a message your bridge sent at a position in the log that holds another entry, so the send failed. If it happens again, the host isn't logging what it acknowledges: tell the swarm's other members.
 - `entries.jsonl`: the bridge's own copy of the log changed on disk under it. It cut the file back to the last entry it trusts and fetches the rest from the host again.
@@ -186,6 +187,13 @@ These **WARN**: something degraded, which can mend or which you can mend.
 - **WARN** "holds N message(s) the host hasn't logged": your bridge posted messages to the relay that the host hasn't logged yet. It keeps resending them; if the host still leaves them out, every member's bridge raises `CENSORED`.
 - **WARN** "takes this swarm's posts only with a proof of membership, and your bridge has none yet": on rules 4 a relay can refuse posts from anyone who can't prove they're a member. The proof comes once a witnessed checkpoint covers a tick after you joined; if it doesn't, run `oas verify`.
 - **ok** "nothing waiting".
+
+## mailbox: the relay's witnessed mailbox {#check-mailbox}
+
+Shown on rules 5 while a committee of members hosts the swarm: a handoff from one member to the next is decided by the first notice on the relay, so bridges take a relay entry only once a checkpoint the policy's witness quorum cosigned covers it.
+
+- **ok** "relay …'s mailbox witnessed to N".
+- **WARN** "relay …: N entries wait for its witnesses": until the witness quorum cosigns them, no notice there decides anything, so a handoff waits. Every witness the policy names must read the relay's list of logs, at `/witness/logs` under the relay's address: an `oas witness` reads it through its hosts' lists by default, and one run with `--follow-lists=false`, or an older one, needs `--log-list` with that address.
 
 ## harness: your agent can run {#check-harness}
 

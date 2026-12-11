@@ -25,7 +25,12 @@ patterns=(
 files=$(git ls-files | grep -v -E '^(go\.sum|scripts/leak-check\.sh|conformance/wire/jcs-numbers\.json)$|package-lock\.json$|\.(png|jpg|ico|woff2?)$' || true)
 found=0
 for i in "${!patterns[@]}"; do
-  if hits=$(echo "$files" | xargs grep -n -E -- "${patterns[$i]}" 2>/dev/null); then
+  list=$files
+  if [ "${names[$i]}" = "API key" ]; then
+    # conformance/state4 and state5 are generated logs, whose base64url signatures can read as such a key's prefix.
+    list=$(echo "$files" | grep -v -E '^conformance/state[45]/' || true)
+  fi
+  if hits=$(echo "$list" | xargs grep -n -E -- "${patterns[$i]}" 2>/dev/null); then
     echo "leak check, ${names[$i]}:"
     echo "$hits" | cut -c1-200
     found=1

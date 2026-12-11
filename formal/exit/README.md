@@ -179,17 +179,172 @@ find the host failed, but none holds a checkpoint from it (the other two never f
 `postNotice` never used `b.cp`: the base is the standby's note, which `CopyServes` lets a short replica reach. With
 `NoticeFromDisk` they post.
 
+## The relay and exit certificates (rules 5)
+
+`RelayCert.tla` models what `ExitTakeover.tla` leaves out on the relay's side: faulty members and a faulty standby,
+against a relay that follows a rules-5 exit only with its certificate ([exit-certificates.md](../../docs/rules-5/exit-certificates.md)).
+The old host has failed. One change of host, tenure 0 to 1; restarts and the takeover's own steps are
+`ExitTakeover.tla`'s, whose relay is honest and whose members are.
+
+| Action | Go |
+|---|---|
+| `HonestNotice(m, t)` | `postNotice`: a member with no notice to take posts one, its base note the true one, its leaves proved (`withBase`) |
+| `FaultyNotice(m, n)` | any notice the relay keeps: any target; with `FalseRoot` a base note whose state root is false; without the electorate leaf unless the relay refuses that (`provesBase`) |
+| `HonestSign(m)`, `FaultySign(m, t)` | `progressExit`'s signing, once a tenure, of the first notice the bridge can check; a faulty member signs anything |
+| `HonestServe(s)`, `FaultyServe(s)` | `promote` on the bridges' first notice once two-thirds signed; a faulty standby serves a log it made up, extending the base, with no exit taken |
+| `BridgesFollow` | `tryRepoint` on the certificate `ExitQuorum` completes |
+| `RelayFollow` | `Relay.verifyProof` on a proof of the decided target's log: with `Certify`, and the decision's notice proving rules 5 at the base, the proof's `exit` must pass `exitcert.Verify` against the decided base's state root |
+
+Bridges take the first notice whose base note's state root their replicas hold (`baseStateLocked`); the relay takes
+the first it keeps, which it can't check that way. `LeafMode` is what the relay does with a notice whose post doesn't
+prove the electorate leaf of the state at its base: `refuse` it (the code), keep it but `skip` it when deciding, or take
+it `open`, as a base on rules 4. A certificate is two-thirds of the electorate the base note's state root commits to:
+the true one, or under `FalseRoot` the faulty members alone. The exit electorate is the members, one principal each,
+fewer than a third of them faulty.
+
+Properties: `RelayCertified` (the relay follows only a target two-thirds of the true electorate signed for),
+`OneHostPerTenure` (the relay and the bridges never follow different hosts, and no two honest standbys serve), and with
+honest standbys `BridgesExit` and `RelayFollows` (the bridges leave, and the relay follows them there). Honest actions
+are weakly fair; faulty ones are not.
+
+| Config | Members (faulty) | Standbys (faulty) | Notices | Certify, LeafMode, FalseRoot | Checks | Result | Distinct states (generated) | Depth |
+|---|---|---|---|---|---|---|---|---|
+| `cert` | 4 (1) | 2 (1) | 3 | yes, refuse, no | `Safety` | pass | 918 (3,496) | 13 |
+| `cert-live` | 4 (1) | 2 (0) | 3 | yes, refuse, no | `Safety`, `BridgesExit`, `RelayFollows` | pass | 1,012 (3,449) | 12 |
+| `cert-wide` | 7 (2) | 3 (1) | 4 | yes, refuse, no | `Safety` | pass | 189,568 (1,417,665) | 20 |
+| `cert-wide-live` | 7 (2) | 2 (0) | 3 | yes, refuse, no | `Safety`, `BridgesExit`, `RelayFollows` | pass | 13,680 (81,529) | 16 |
+| `cert-prefix` | 4 (1) | 2 (1) | 2 | no, refuse, no | `RelayCertified` | violated | | |
+| `cert-open` | 4 (1) | 2 (1) | 2 | yes, open, no | `RelayCertified` | violated | | |
+| `cert-skip` | 4 (1) | 2 (0) | 2 | yes, skip, no | `Safety`, `RelayFollows` | `RelayFollows` violated | | |
+| `cert-false-root` | 4 (1) | 2 (1) | 2 | yes, refuse, yes | `OneHostPerTenure` | violated | | |
+
+What TLC finds without each piece:
+
+- **No certificate** (`cert-prefix`, rules 4's relay): any notice names the faulty standby, which the relay decides;
+  the standby serves a log it made up, and the relay follows it with no signature behind it.
+- **A notice taken as rules 4 when it doesn't prove the electorate leaf** (`cert-open`): the faulty member's notice
+  omits the leaf, the relay decides it without needing a certificate, and the faulty standby moves it as above.
+- **A notice kept but passed over** (`cert-skip`): the faulty member's notice without the leaf is the first in the
+  mailbox; the bridges take it, sign it and follow its target, and post no other notice, while the relay waits for one
+  it can decide and never follows. So the relay refuses such a notice instead of keeping it.
+- **A false state root** (`cert-false-root`), the residual the design names: the old host signs a base note whose
+  state root commits to an electorate of the faulty member alone; the faulty member posts it first and signs, and the
+  faulty standby serves. The relay, which can't check a state root, follows the faulty standby on a certificate that
+  checks against that root, while the bridges, which find the root false, follow the honest standby.
+
+`cert-wide` takes 19 s on 6 workers; the rest take a second or two.
+
+## Refinement mapping: the models against the Go code
+
+`RelayCertTrace.tla` and `ExitTakeoverTrace.tla` take the two models' behaviors as the Go code takes them, labelling
+each state with the step that led to it (`step`, the action and its arguments). TLC draws behaviors from them at random
+(`-simulate`, the configs in `trace/`), and `internal/e2e/exit_trace_test.go` replays each on a real host, relay,
+standbys and member bridges in one process: it does the environment's and the faulty members' steps as the behavior
+orders them, waits for the honest steps, which the Go code takes on its own, and checks that what the Go side shows
+agrees with the model's state. A divergence is a Go bug or a gap in the model; `docs/testing.md` says how to run them.
+
+**RelayCert** (`trace/cert.cfg`: three honest voters and a faulty one, two standbys, `Certify`, `LeafMode` `refuse`).
+The rig is a rules-5 swarm of four voters (founder, alice, bob, and mallory as `f1`) with a relay and two standbys. It
+waits until every replica and both cosigned copies hold the host's last checkpoint, which then doesn't move, so every
+notice of tenure 1 has that base, as the model's statements, which name only a target, assume. Then it stops the host
+and mallory's bridge.
+
+| Model | The replay |
+|---|---|
+| `FaultyNotice(f1, n)` | posts mallory's `host.failure` naming `n.target` at the base, with her proof of membership: first without the electorate leaf of the state at the base, which the relay must refuse (401), then with it |
+| `FaultySign(f1, t)` | posts mallory's `exit.sign` (`exitcert.Sign`) of the statement naming `t` |
+| `HonestNotice(m, FirstSB)` | has every honest member find the failure, once: each sends a message the dead host can't take, which its bridge relays and waits on; then waits for an honest notice in the relay |
+| `HonestSign(m)` | the same finding; waits for `m`'s signature of the first notice's statement |
+| `HonestServe(s)`, `BridgesFollow` | waits for `s` to serve tenure 1, and for every honest bridge to follow it |
+| `RelayFollow` | the founder's bridge posts a message with its proof under the new host, which carries the exit's certificate; waits for the relay's record to follow the target |
+
+After each step it compares, in the model's names: the relay's first notice of tenure 1 (its target, and whether it
+is the faulty member's), the target the relay decided or follows, the signatures, the standby serving, the host every
+honest bridge follows and the one the relay follows, and that the relay follows only a target two-thirds signed for.
+The Go side may be ahead by honest steps: its honest signatures may come before the model's, but only for the first
+notice's target. At the end it must equal the model's state.
+
+**ExitTakeover** (`trace/takeover1.cfg`, `trace/takeover2.cfg`: three voters, one standby or two, a log of up to
+three entries, one notice, two restarts, no move; `trace/race.cfg`: two standbys whose copies fetch at the replay's
+pace, a move by vote and an exit racing, two notices, one restart; `trace/censor.cfg`: the same copies, no move, and a
+host that turns faulty and keeps answering, which only a test-bed build replays). A behavior starts once every copy and replica has
+fetched the genesis, a state `Init` reaches. The host ticks only when the replay appends, so the model's log positions
+are host sizes. Each member's bridge reaches the host through its own withholder, which serves entries only up to what
+the model's `Fetch` gave it; in `race` each standby's copy does too, and otherwise reaches it directly. The bridges,
+copies and standbys act on their own and at once, so the wrapper lets the replay's steps come only once the model is
+quiet (no step of a bridge, copy or standby enabled), and the replay waits for the Go side to reach that quiet state
+before it takes each one.
+
+| Model | The replay |
+|---|---|
+| `HostAppend` | the host ticks (`Swarm.Tick`), one entry |
+| `HostMove(s)` | the founder proposes `host.move` to `s` and every member votes for it, each signed at its chain's next position and sent to the host past the bridges, whose replicas the withholders keep; the host ticks until a tick closes the vote and the log freezes. The model's one entry is the last of these, and its length the host's size then |
+| `CopyFetch(s)`, in `race` | `s`'s withholder serves up to the host's size |
+| `HostFault`, in `censor` | the host refuses every member's messages and keeps serving (`Swarm.Refuse`, `-tags faults`) |
+| `HostDown` | stops the host and drops every connection to it, the withholders' too |
+| `Fetch(m)` | `m`'s withholder serves up to the host's size |
+| `Detect(m)`, the first | `m` sends a message the dead host can't take |
+| `RestartMember(m)`, `RestartStandby(s)` | closes `m`'s bridge and opens its folder again; stops `s` and starts it again from its folder at its address |
+| every other action | taken by the Go code |
+
+At each quiet point and at the end it compares, in the model's lengths: the host each member follows and its replica's
+length (or the base of the tenure it follows), its `exit-signed.json`, the relay's first notice, the statements signed
+and whether two-thirds signed each, each copy's host and, while it follows the old host, its length and the size it
+cosigned, which standby serves tenure 1, and which wrote `promoted` (`Report`'s `hosting`).
+
+What doesn't map one to one, and how the wrappers and the replay take it:
+
+- **Findings are shared.** A Go bridge finds a dead host failed through a message it relayed that waits; every
+  bridge reads the relay and counts another member's waiting message too. So once one member found the failure every
+  member does, which the model, where each `Detect` is a member's own, allows but doesn't force: in
+  `ExitTakeoverTrace` only the first `Detect` is the replay's, and the rest are the Go code's (`Found`). In RelayCert
+  the honest members find it together. A bridge finds a dead host failed only once some member's message waits: the
+  model's `Detect` stands for that, and its fairness for a member eventually sending one.
+- **Restarts fall between steps.** The replay can restart a process only where the Go code is at rest, so restarts
+  come at quiet points, not between a bridge's record of its signature and its post, or a standby's import and
+  `promoted`. Those crashes are the model's alone (and the crash tests', `scripts/crash.sh`). A member restarts only
+  before it found the failure: a Go bridge keeps the message the host didn't log across a restart (`pending.json`) and
+  finds the failure again from it, while the model's restart loses the finding.
+- **One notice.** A Go bridge posts a notice only when the relay holds none it can take, and names the first standby in
+  the policy's order whose cosigned checkpoint makes one its replica takes (`SBOrder`, `NoticeTo`); the model's honest
+  members may post behind another notice on a stale read, and to any standby. Bridges that find the host failed at the
+  same moment may still each post one; only the first counts, so the replay compares the first.
+- **Who signs after two-thirds did.** A member that finds the failure after reading a complete certificate re-points
+  without signing; one that finds it first signs. Which is a race in Go as in the model, so ExitTakeover's replay
+  compares the statements signed and whether two-thirds signed each, not the signers. RelayCert's compares the signers.
+- **The relay after it follows.** The model's relay keeps every post. The Go relay, once it follows tenure 1, refuses
+  a post whose proof is under the host the swarm left, as mallory's are; no post after that decides anything. The
+  replay counts such a refusal as the post the model keeps.
+- **Not mapped.** A faulty standby (`FaultyServe`), a false state root (`FalseRoot`) and `LeafMode`s other than
+  `refuse` need a standby or host that breaks the rules, which the Go code has no way to do outside the test bed's fault
+  modes; the trace configs leave them out, and `cert-*` keep checking them in the model. So are the counterexample
+  configs, whose flags turn off fixes the Go code has. A host that answers while faulty (`HostFault`) refuses every
+  member's messages, the one fault of the model's the replay injects, and only in `censor`. A move's
+  proposal, votes and closing tick are several entries where the model has one; the replay never lets a replica or
+  copy stop between them.
+
+What the replays found: **a member short of the log never counted another member's relayed message** (`race`; fixed
+in `checkRelayedLocked`). A move to `s2` passes; the host has served it to one member and to `s1`'s copy, and goes
+down. That member's next message waits on the relay. The other two members' replicas lack its votes, so the message
+failed their check against the author's chain and was marked superseded for good: they never found the host failed,
+never signed, and the exit the model completes (to `s2`, at the base before the move, the only exit `s1`'s cosigned
+checkpoint leaves) stayed at one signature. Such a message now waits until the replica holds the author's earlier
+messages. The other differences the replays showed are the mapping's, above.
+
 ## Running
 
 ```sh
 formal/exit/check.sh                  # every config but exit-deep and both
 formal/exit/check.sh race stuck       # some
 formal/exit/check.sh exit-deep both   # the two long ones, about half an hour each
+formal/exit/check.sh cert cert-live cert-wide cert-wide-live cert-prefix cert-open cert-skip cert-false-root
 ```
 
 It needs Java (checked with OpenJDK 21) and curl. It uses tla2tools.jar from TLA+ v1.7.4
-(`https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar`), whose SHA-256 the GitHub release
-publishes as `df7cef5d37bcca879817424c001696e07fd094d68a72690449af3045fd972469`; v1.7.4, the last release not marked
-pre-release, publishes no digest. The script downloads the jar to `TLA2TOOLS` (default
+(`https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar`), the last release not marked pre-release,
+whose jar doesn't change; v1.8.0's is rolling and changed under the digest it was pinned by. The release publishes no
+digest, so the script pins the one it was checked with, `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.
+TLC 1.7 reports a broken temporal property without naming it; a config that expects one checks it alone, so the script
+takes that report as its property's. The script downloads the jar to `TLA2TOOLS` (default
 `~/.cache/tlaplus/v1.7.4/tla2tools.jar`) if it is missing and refuses one whose digest differs. Each config must pass,
 or fail with the error the script names; `TLC_OUT` keeps TLC's logs and traces.

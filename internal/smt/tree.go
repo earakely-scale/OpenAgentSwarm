@@ -1,6 +1,12 @@
 package smt
 
-import "iter"
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"iter"
+	"slices"
+)
 
 // Tree is a sparse Merkle map that changes in place and hashes again only what changed since its last Root. Snapshot
 // freezes it: the snapshot keeps the nodes it saw, and later changes copy a frozen node before changing it, so a
@@ -245,4 +251,65 @@ func RootOf(leaves map[string][]byte) Hash {
 		return NodeHash(build(left, depth+1), build(right, depth+1))
 	}
 	return build(list, 0)
+}
+
+// ProveMulti returns the values keys hold and one proof of them all against Root. Every key must be in the tree.
+func (t *Tree) ProveMulti(keys []string) ([]KV, MultiProof, error) { return t.root.proveMulti(keys) }
+
+// ProveMulti returns the values keys held and one proof of them all against the snapshot's root. Every key must be in
+// it.
+func (s *Snapshot) ProveMulti(keys []string) ([]KV, MultiProof, error) {
+	return s.root.proveMulti(keys)
+}
+
+func (n *node) proveMulti(keys []string) ([]KV, MultiProof, error) {
+	type key struct {
+		h    Hash
+		name string
+	}
+	ks := make([]key, len(keys))
+	for i, k := range keys {
+		ks[i] = key{KeyHash(k), k}
+	}
+	slices.SortFunc(ks, func(a, b key) int { return bytes.Compare(a.h[:], b.h[:]) })
+	p := MultiProof{Depths: make([]int, 0, len(ks)), Hashes: []Hash{}}
+	out := make([]KV, 0, len(ks))
+	var walk func(n *node, lo, hi, depth int) error
+	walk = func(n *node, lo, hi, depth int) error {
+		switch {
+		case n == nil:
+			return fmt.Errorf("smt: %q isn't in the tree", ks[lo].name)
+		case n.leaf:
+			if hi-lo > 1 || n.key != ks[lo].h {
+				return fmt.Errorf("smt: %q isn't in the tree", ks[lo].name)
+			}
+			p.Depths = append(p.Depths, depth)
+			out = append(out, KV{Key: ks[lo].name, Value: n.value})
+			return nil
+		}
+		mid := lo
+		for mid < hi && Bit(ks[mid].h, depth) == 0 {
+			mid++
+		}
+		for b, r := range [2][2]int{{lo, mid}, {mid, hi}} {
+			if r[0] == r[1] {
+				p.Hashes = append(p.Hashes, n.child[b].sum())
+			} else if err := walk(n.child[b], r[0], r[1], depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(ks) == 0 {
+		return nil, p, errors.New("smt: a multiproof of no keys")
+	}
+	for i := 1; i < len(ks); i++ {
+		if ks[i].h == ks[i-1].h {
+			return nil, p, fmt.Errorf("smt: %q named twice", ks[i].name)
+		}
+	}
+	if err := walk(n, 0, len(ks), 0); err != nil {
+		return nil, MultiProof{}, err
+	}
+	return out, p, nil
 }

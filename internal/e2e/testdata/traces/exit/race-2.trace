@@ -1,0 +1,444 @@
+---------------- MODULE race_2 -----------------
+STATE_1 == 
+/\ moveTo = "old"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> TRUE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 1
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "old", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 1, m2 |-> 1, m3 |-> 1]
+/\ sbCos = [s1 |-> 1, s2 |-> 1]
+/\ step = [a |-> "Init"]
+/\ cFinal = [s1 |-> TRUE, s2 |-> TRUE]
+/\ moveAt = 0
+/\ sbBase = [s1 |-> 0, s2 |-> 0]
+/\ notices = <<>>
+/\ cLen = [s1 |-> 1, s2 |-> 1]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> FALSE]
+/\ restarts = 0
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_2 == 
+/\ moveTo = "old"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> FALSE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 1
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "old", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 1, m2 |-> 1, m3 |-> 1]
+/\ sbCos = [s1 |-> 1, s2 |-> 1]
+/\ step = [a |-> "RestartMember", m |-> "m3"]
+/\ cFinal = [s1 |-> TRUE, s2 |-> TRUE]
+/\ moveAt = 0
+/\ sbBase = [s1 |-> 0, s2 |-> 0]
+/\ notices = <<>>
+/\ cLen = [s1 |-> 1, s2 |-> 1]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> FALSE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_3 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> FALSE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "old", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 1, m2 |-> 1, m3 |-> 1]
+/\ sbCos = [s1 |-> 1, s2 |-> 1]
+/\ step = [a |-> "HostMove", s |-> "s2"]
+/\ cFinal = [s1 |-> TRUE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 0]
+/\ notices = <<>>
+/\ cLen = [s1 |-> 1, s2 |-> 1]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> FALSE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_4 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> FALSE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "old", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 2, m2 |-> 1, m3 |-> 1]
+/\ sbCos = [s1 |-> 1, s2 |-> 1]
+/\ step = [a |-> "Fetch", m |-> "m1"]
+/\ cFinal = [s1 |-> TRUE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 0]
+/\ notices = <<>>
+/\ cLen = [s1 |-> 1, s2 |-> 1]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> FALSE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_5 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> FALSE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "old", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 2, m2 |-> 1, m3 |-> 1]
+/\ sbCos = [s1 |-> 2, s2 |-> 1]
+/\ step = [a |-> "CopyFetch", s |-> "s1"]
+/\ cFinal = [s1 |-> TRUE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 0]
+/\ notices = <<>>
+/\ cLen = [s1 |-> 2, s2 |-> 1]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> FALSE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_6 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> TRUE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "old", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 2, m2 |-> 1, m3 |-> 2]
+/\ sbCos = [s1 |-> 2, s2 |-> 1]
+/\ step = [a |-> "Fetch", m |-> "m3"]
+/\ cFinal = [s1 |-> TRUE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 0]
+/\ notices = <<>>
+/\ cLen = [s1 |-> 2, s2 |-> 1]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> FALSE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_7 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> TRUE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "old", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 2, m2 |-> 1, m3 |-> 2]
+/\ sbCos = [s1 |-> 2, s2 |-> 2]
+/\ step = [a |-> "CopyFetch", s |-> "s2"]
+/\ cFinal = [s1 |-> TRUE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 0]
+/\ notices = <<>>
+/\ cLen = [s1 |-> 2, s2 |-> 2]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> FALSE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_8 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> TRUE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "old", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 2, m2 |-> 1, m3 |-> 2]
+/\ sbCos = [s1 |-> 2, s2 |-> 2]
+/\ step = [a |-> "PostMove", s |-> "s2"]
+/\ cFinal = [s1 |-> TRUE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 0]
+/\ notices = <<[base |-> 2, target |-> "s2", kind |-> "move"]>>
+/\ cLen = [s1 |-> 2, s2 |-> 2]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> FALSE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_9 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> TRUE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "old", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 2, m2 |-> 2, m3 |-> 2]
+/\ sbCos = [s1 |-> 2, s2 |-> 2]
+/\ step = [a |-> "FetchCarried", m |-> "m2"]
+/\ cFinal = [s1 |-> TRUE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 0]
+/\ notices = <<[base |-> 2, target |-> "s2", kind |-> "move"]>>
+/\ cLen = [s1 |-> 2, s2 |-> 2]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> FALSE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_10 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> TRUE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "old", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 2, m2 |-> 2, m3 |-> 2]
+/\ sbCos = [s1 |-> 2, s2 |-> 2]
+/\ step = [a |-> "Import", s |-> "s2"]
+/\ cFinal = [s1 |-> TRUE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 2]
+/\ notices = <<[base |-> 2, target |-> "s2", kind |-> "move"]>>
+/\ cLen = [s1 |-> 2, s2 |-> 2]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> FALSE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> TRUE]
+
+
+STATE_11 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> TRUE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "old", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 2, m2 |-> 2, m3 |-> 2]
+/\ sbCos = [s1 |-> 2, s2 |-> 2]
+/\ step = [a |-> "Finish", s |-> "s2"]
+/\ cFinal = [s1 |-> TRUE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 2]
+/\ notices = <<[base |-> 2, target |-> "s2", kind |-> "move"]>>
+/\ cLen = [s1 |-> 2, s2 |-> 2]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> TRUE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_12 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> TRUE, m3 |-> TRUE]
+/\ mHost = [m1 |-> "old", m2 |-> "old", m3 |-> "old"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "s2", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 2, m2 |-> 2, m3 |-> 2]
+/\ sbCos = [s1 |-> 2, s2 |-> 2]
+/\ step = [a |-> "CopyRepoint", s |-> "s1"]
+/\ cFinal = [s1 |-> FALSE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 2]
+/\ notices = <<[base |-> 2, target |-> "s2", kind |-> "move"]>>
+/\ cLen = [s1 |-> 3, s2 |-> 2]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> TRUE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_13 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> FALSE, m3 |-> TRUE]
+/\ mHost = [m1 |-> "old", m2 |-> "s2", m3 |-> "old"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "s2", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 2, m2 |-> 3, m3 |-> 2]
+/\ sbCos = [s1 |-> 2, s2 |-> 2]
+/\ step = [a |-> "RepointMove", m |-> "m2"]
+/\ cFinal = [s1 |-> FALSE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 2]
+/\ notices = <<[base |-> 2, target |-> "s2", kind |-> "move"]>>
+/\ cLen = [s1 |-> 3, s2 |-> 2]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> TRUE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_14 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> TRUE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mHost = [m1 |-> "old", m2 |-> "s2", m3 |-> "s2"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "s2", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 2, m2 |-> 3, m3 |-> 3]
+/\ sbCos = [s1 |-> 2, s2 |-> 2]
+/\ step = [a |-> "RepointMove", m |-> "m3"]
+/\ cFinal = [s1 |-> FALSE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 2]
+/\ notices = <<[base |-> 2, target |-> "s2", kind |-> "move"]>>
+/\ cLen = [s1 |-> 3, s2 |-> 2]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> TRUE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_15 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mHost = [m1 |-> "s2", m2 |-> "s2", m3 |-> "s2"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "s2", s2 |-> "old"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 3, m2 |-> 3, m3 |-> 3]
+/\ sbCos = [s1 |-> 2, s2 |-> 2]
+/\ step = [a |-> "RepointMove", m |-> "m1"]
+/\ cFinal = [s1 |-> FALSE, s2 |-> TRUE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 2]
+/\ notices = <<[base |-> 2, target |-> "s2", kind |-> "move"]>>
+/\ cLen = [s1 |-> 3, s2 |-> 2]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> TRUE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_16 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mHost = [m1 |-> "s2", m2 |-> "s2", m3 |-> "s2"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "s2", s2 |-> "s2"]
+/\ hostMode = "ok"
+/\ mLen = [m1 |-> 3, m2 |-> 3, m3 |-> 3]
+/\ sbCos = [s1 |-> 2, s2 |-> 2]
+/\ step = [a |-> "CopyRepoint", s |-> "s2"]
+/\ cFinal = [s1 |-> FALSE, s2 |-> FALSE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 2]
+/\ notices = <<[base |-> 2, target |-> "s2", kind |-> "move"]>>
+/\ cLen = [s1 |-> 3, s2 |-> 3]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> TRUE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+STATE_17 == 
+/\ moveTo = "s2"
+/\ sigs = {}
+/\ mFind = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mCp = [m1 |-> FALSE, m2 |-> FALSE, m3 |-> FALSE]
+/\ mHost = [m1 |-> "s2", m2 |-> "s2", m3 |-> "s2"]
+/\ oldLen = 2
+/\ cCert = [s1 |-> [base |-> 0, target |-> "old"], s2 |-> [base |-> 0, target |-> "old"]]
+/\ cHost = [s1 |-> "s2", s2 |-> "s2"]
+/\ hostMode = "down"
+/\ mLen = [m1 |-> 3, m2 |-> 3, m3 |-> 3]
+/\ sbCos = [s1 |-> 2, s2 |-> 2]
+/\ step = [a |-> "HostDown"]
+/\ cFinal = [s1 |-> FALSE, s2 |-> FALSE]
+/\ moveAt = 2
+/\ sbBase = [s1 |-> 0, s2 |-> 2]
+/\ notices = <<[base |-> 2, target |-> "s2", kind |-> "move"]>>
+/\ cLen = [s1 |-> 3, s2 |-> 3]
+/\ sbPromoted = [s1 |-> FALSE, s2 |-> TRUE]
+/\ restarts = 1
+/\ mSigned = [ m1 |-> [base |-> 0, target |-> "old"],
+  m2 |-> [base |-> 0, target |-> "old"],
+  m3 |-> [base |-> 0, target |-> "old"] ]
+/\ inPromote = [s1 |-> FALSE, s2 |-> FALSE]
+
+
+=================================================

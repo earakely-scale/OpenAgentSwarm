@@ -631,6 +631,35 @@ func (t *Tree) Root(n int64) (sumtlog.Hash, error) {
 	return sumtlog.TreeHash(n, t.reader())
 }
 
+// RootAfter is the root of the tree's leaves followed by more, which the tree doesn't keep: a reader checks leaves
+// against a checkpoint before it takes them.
+func (t *Tree) RootAfter(more [][]byte) (sumtlog.Hash, error) {
+	var extra []sumtlog.Hash
+	base := int64(len(t.hashes))
+	r := sumtlog.HashReaderFunc(func(idx []int64) ([]sumtlog.Hash, error) {
+		out := make([]sumtlog.Hash, len(idx))
+		for i, x := range idx {
+			switch {
+			case x < base:
+				out[i] = t.hashes[x]
+			case x-base < int64(len(extra)):
+				out[i] = extra[x-base]
+			default:
+				return nil, fmt.Errorf("hash %d not stored", x)
+			}
+		}
+		return out, nil
+	})
+	for i, leaf := range more {
+		hs, err := sumtlog.StoredHashes(t.n+int64(i), leaf, r)
+		if err != nil {
+			return sumtlog.Hash{}, err
+		}
+		extra = append(extra, hs...)
+	}
+	return sumtlog.TreeHash(t.n+int64(len(more)), r)
+}
+
 // TreeRoot computes the RFC 6962 root of a list of entries, for a bridge that holds the whole log.
 func TreeRoot(leaves [][]byte) (sumtlog.Hash, error) {
 	var hashes []sumtlog.Hash

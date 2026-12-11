@@ -89,7 +89,14 @@ def verify(msg):
         raw = b64url_decode(parts[2])
     except ValueError as e:
         return str(e)
-    signing_input = JWS_HEADER + "." + b64url_encode(signing_payload(msg))
-    if not ed25519.verify(pub, signing_input.encode(), raw):
-        return "bad signature"
-    return None
+    signing_input = (JWS_HEADER + "." + b64url_encode(signing_payload(msg))).encode()
+    k = (pub, signing_input, raw)
+    if k not in _verified:
+        if len(_verified) >= 1 << 16:
+            _verified.clear()
+        _verified[k] = ed25519.verify(pub, signing_input, raw)
+    return None if _verified[k] else "bad signature"
+
+
+# Verdicts on (key, signing input, signature), so the chain model and the state machine verify each entry once.
+_verified = {}

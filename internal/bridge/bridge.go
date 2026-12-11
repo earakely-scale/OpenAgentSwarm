@@ -32,6 +32,7 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -274,10 +275,12 @@ type Bridge struct {
 	alarms            []string
 	alarmKeys         map[string]int    // the alarm each ongoing condition raised, by condition, until it ends
 	released          map[string]bool   // tasks this agent released, which the worker doesn't offer it again
+	bids              map[string]bool   // tasks whose claim this agent made or contested in a rules-5 claim window
 	resolved          map[int]time.Time // alarms whose condition ended, by index into alarms
 	cp                *tlog.Checkpoint
 	cpRaw             string
 	relayProof        *relay.Proof // the membership proof last built for the relay (relayProofLocked)
+	relayProofBefore  *relay.Proof // under rules 5, the one before the tenure changed, for a relay still on that tenure
 	unwitSince        time.Time
 	unwitWarned       bool
 	cpSeen            []cpSeen                 // when each final checkpoint size was first seen, while a standby trails it
@@ -289,6 +292,7 @@ type Bridge struct {
 	submittedAt       map[string]uint64        // the round of each task's submission awaiting review
 	reviewTook        []uint64                 // rounds from submission to review, for the swarm's last reviews
 	records           map[string]*Record       // each member's track record so far (records.go)
+	asked             map[string][]string      // rules 5: each waiting submission's members drawn so far (records.go)
 	repoMu            sync.Mutex               // one git operation on the mirrors at a time
 	resubmits         map[string]*resubmitDue  // this member's code tasks a moved head sent back, while the bridge acts
 	autoSubmits       map[string][]uint64      // the rounds of the bridge's own resubmissions, by task, from the log
@@ -297,44 +301,155 @@ type Bridge struct {
 	// RelayAfter is how long to wait for the host to log an acknowledged message before relaying it (default 60 s),
 	// and RelayEvery how often to read the relay (default 10 s).
 	RelayAfter, RelayEvery time.Duration
-	pending                *pendingMsg       // a message the host hasn't logged, held by the relay
-	relayName              string            // the relay the entries below came from
-	relayNext              int64             // the next relay entry to read
-	relayed                []*RelayedEntry   // relay entries read so far
-	omissions              []Omission        // failure proofs: relay messages the host left out
-	disputed               map[string]string // proposals that closed without a vote the relay held on time
-	closedAt               map[string]uint64 // the round each proposal closed at, in this replay
-	tickRounds             []tickAt          // each tick's log index and round
-	refused                map[int64]bool    // log indexes of entries the rules refused (each raised an alarm)
-	forkSeen               bool              // the host showed this bridge a fork
-	lastAdvance            time.Time         // when the final checkpoint last grew
-	noticePosted           bool              // this bridge proposed an exit this tenure
-	exitMsgs               []*RelayedEntry   // exit and move notices and exit signatures read from the relay
-	firstNotice            *exitNotice       // the relay's first notice of the next tenure this replica can check
-	moveClaimed            bool              // this standby posted the host.move announcing the move it takes
-	exitSigned             *state.ExitStatement
-	exitCert               *ExitCert
-	exitState              *state.State // the state at an exit's base, cached
-	exitStateAt            int64
-	sizeMaps               []state.SizeMap // the state maps after the latest entries (statecheck.go)
+	// DrandEvery, if set, is how often the bridge reads drand, in place of drandEvery's.
+	DrandEvery time.Duration
+	pending    *pendingMsg   // a message the host hasn't logged, held by the relay
+	later      []*pendingMsg // this member's messages sent after it while the log was frozen for a change of host
+	relayName  string        // the relay the entries below came from
+	// relayRule is the witness rule the entries below were taken under, and mailbox this bridge's copy of that relay's
+	// mailbox log, which under a rules-5 committee takes entries only as a witnessed checkpoint covers them (mailbox.go).
+	relayRule string
+	mailbox   *relay.Witnessed
+	follow    *relayFollow // the latest follow note of a relay this bridge read, for the relay after it
+	// forked holds the note keys of the relays this bridge holds a fork proof against (replace.go): it reads none of
+	// them again, and finds such a relay lost at once, and for good, whenever the log is frozen for a change of host.
+	forked map[string]bool
+	// lied holds the note keys of the relays this bridge holds a proof against of a follow note that lies about its
+	// decision (relay.go): it still reads them, whose witnessed mailbox orders the swarm as before.
+	lied map[string]bool
+	// The witnessing of the relay's mailbox (witnessing.go): how many entries read wait for a witnessed checkpoint and
+	// since when, what the witnesses said when last asked, and the alarm raised from it.
+	mailboxWaiting int
+	mailboxMove    bool // the host.move of the member the log is frozen for is among the entries waiting
+	mailboxSince   time.Time
+	mailboxProbed  time.Time
+	mailboxHolds   []WitnessHold
+	mailboxAlarm   string
+	// handoffBlame is what the open handoff alarm blames: "member", "exit", "relay", "refused", "checkpoint" or
+	// "witnesses".
+	handoffBlame string
+	// clearedAt is the drand round the way to a frozen log last cleared for the incoming member, as this bridge saw
+	// it: the relay answered it again, took a post after refusing them, or what a handoff alarm named let go
+	// (handoffAlarmLocked).
+	clearedAt uint64
+	// refusals is this bridge's latest run of posts a relay answered and refused (replace.go).
+	refusals relayRefusals
+	// relayFailedAt is the drand round this bridge's reads of the relay it reads began failing (0 while they succeed;
+	// the replacement's from when it found the swarm's relay lost), and relayLost the tenure + 1 whose relay it found
+	// lost (replace.go).
+	relayFailedAt uint64
+	relayLost     int
+	// This bridge's read of the replacement relay beside its own (readReplacement): for the tenure + 1 and relay it is
+	// of, the next entry and the exit signatures read.
+	replFor      int
+	replRelay    string
+	replNext     int64
+	replMsgs     []proto.Message
+	relayNext    int64             // the next relay entry to read
+	relayed      []*RelayedEntry   // relay entries read so far
+	omissions    []Omission        // failure proofs: relay messages the host left out
+	disputed     map[string]string // proposals that closed without a vote the relay held on time
+	closedAt     map[string]uint64 // the round each proposal closed at, in this replay
+	tickRounds   []tickAt          // each tick's log index and round
+	refused      map[int64]bool    // log indexes of entries the rules refused (each raised an alarm)
+	forkSeen     bool              // the host showed this bridge a fork
+	lastAdvance  time.Time         // when the final checkpoint last grew
+	waitingSince time.Time         // when failureLocked first saw a message wait, since it last saw none
+	noticePosted bool              // this bridge proposed an exit this tenure
+	noticeDenied string            // the relay's last refusal of an exit notice or signature, logged once
+	exitMsgs     []*RelayedEntry   // exit and move notices and exit signatures read from the relay
+	firstNotice  *exitNotice       // the relay's first notice of the next tenure this replica can check
+	moveClaimed  bool              // this standby posted the host.move announcing the move it takes
+	// movedAt is the log's size right after the entry that froze it for a passed move or a committee's epoch.end, 0
+	// while nothing moves: under rules 5 a move's base is at least that, whatever the old host logged after it.
+	movedAt      int64
+	exitSigned   *state.ExitStatement
+	exitCert     *ExitCert
+	exitFor      int          // the tenure noticePosted, firstNotice, moveClaimed and exitCert are for: they move it on
+	exitState    *state.State // the state at an exit's base, cached
+	exitStateAt  int64
+	tenureCert   *exitcert.Certificate // the certificate of the exit that began the tenure, under rules 5
+	tenureCertAt int64                 // the tenure base tenureCert was built for, 0 before
+	tenureCertID string                // the id of the entry at that base
+	// tenureBaseNote is the checkpoint of the tenure's base the host before signed, kept when this membership followed
+	// the exit that began it: a relay that replaces a lost one checks the exit's certificate against its state root.
+	tenureBaseNote string
+	carriedSig     *state.ExitStatement // the exit signature this bridge carried to the replacement relay (replace.go)
+	// replCertAt is the drand round from which this bridge, finding the relay lost, holds the replacement's
+	// certificate (replace.go), 0 otherwise.
+	replCertAt uint64
+	replNote   string // the base note of the replacement whose certificate this bridge holds
+	skipPosted bool   // this bridge posted the skip of a replacement's silent target (replace.go)
+	// lateBase is the base of a tenure an unsigned handoff began, and lateAt when this replica applied it: a skip of it
+	// on the replacement relay may follow (replace.go).
+	lateBase int64
+	lateAt   time.Time
+	sizeMaps []state.SizeMap // the state maps after the latest entries (statecheck.go)
 	// CheckpointEvery is how often the bridge checks the host's checkpoint; zero means every 5 seconds.
 	CheckpointEvery time.Duration
 	hostSize        int64            // the largest checkpoint size the host has signed that this bridge has seen
 	ahead           *aheadCheckpoint // a checkpoint past the replica, checked once it catches up
 	followFrom      int64            // the replica's size when it last held every entry of the host's checkpoint, 0 before
 	drand           *drand.Client
-	drandAt         time.Time    // when pollDrand last asked drand
-	drandRound      uint64       // drand's latest round as this bridge last read it
-	frozenSaid      bool         // the FROZEN CLOCK alarm is raised for the current stall
-	untickedTenure  bool         // the host hasn't ticked in its tenure yet (from the genesis or its host.exit)
-	tenureDrand     uint64       // drand's round when this bridge first read it in such a tenure
-	lagChecks       []lagCheck   // ticks that fixed review draws, to check against drand's own round
-	secondhand      bool         // the entries being applied didn't come from the host as it logged them
-	seenDrand       drandReading // drand's latest round as last read and verified under the swarm's beacon
-	checkErr        string       // why the last periodic check of the host's checkpoint failed, if it did
-	pausePosted     *Pause       // the worker's pause this bridge last posted (worker-status.json), nil when none
-	pauseLoaded     bool         // pausePosted was read from worker-status.json
-	pauseTried      time.Time    // when posting a status last failed
+	drandAt         time.Time // when pollDrand last asked drand
+	drandRound      uint64    // drand's latest round as this bridge last read it
+	frozenSaid      bool      // the FROZEN CLOCK alarm is raised for the current stall
+	// tenureUnread: this bridge hasn't read drand since it applied the host's tenure's first entry (the genesis or the
+	// host.exit); tenureFrom is drand's round at that first read, from which the host's clock is judged at the
+	// earliest: its first ticks may be at rounds its clock owed from before it took over.
+	tenureUnread bool
+	tenureFrom   uint64
+	// Under a rules-5 committee: drand's round when this bridge first read it after an epoch.end froze the log, the
+	// round that epoch.end named, and, once the next host took over, one past the latest receipt round of the relay
+	// messages it must log before its first clock entry (0: none owed).
+	handoffDrand uint64
+	frozenAt     uint64
+	forcedBelow  uint64
+	lagChecks    []lagCheck   // ticks that fixed review draws, to check against drand's own round
+	secondhand   bool         // the entries being applied didn't come from the host as it logged them
+	tenureBases  []tenureAt   // where each tenure this replica applied began: its host.exit's index (checkSeenLocked)
+	seenDrand    drandReading // drand's latest round as last read and verified under the swarm's beacon
+	checkErr     string       // why the last periodic check of the host's checkpoint failed, if it did
+	pausePosted  *Pause       // the worker's pause this bridge last posted (worker-status.json), nil when none
+	pauseLoaded  bool         // pausePosted was read from worker-status.json
+	pauseTried   time.Time    // when posting a status last failed
+	// While the relay's first notice of the next tenure is the incoming member's host.move: its receipt round, from
+	// which the winner has handoff_rounds to serve, and whether a notice before any skip of its tenure shows it served.
+	winnerRound  uint64
+	winnerServed bool
+	winnerSaw    state.ExitStatement // the winner's notice this bridge first saw at drand round winnerSeen
+	winnerSeen   uint64
+	// Under rules 5, while this replica carries tenures whose hosts no longer serve the swarm (carryTenure): the size
+	// past which it fetches nothing from a host until it follows one that serves it, and its own messages from after
+	// the bases it went back to, to send again then.
+	carryCap    int64
+	carriedMine []proto.Message
+	// unfollowedSince is when this replica was first found in a tenure whose host the membership doesn't follow
+	// (unfollowedTenureLocked), zero while it follows the tenure's host.
+	unfollowedSince time.Time
+	// cutTo is the fewest entries a takeover from an earlier base left the replica with since a standby last took it
+	// (TakeCut), and cut says there was one.
+	cutTo int64
+	cut   bool
+	// relayChecked: a relay pass read the relay and progressed the exits and moves it holds since the bridge opened;
+	// relayBehind: the last read left entries no witnessed checkpoint covered yet (ReadRelay).
+	relayChecked atomic.Bool
+	relayBehind  atomic.Bool
+	// Under a rules-5 committee: drand's round when this bridge first read it after a final checkpoint covered the
+	// frozen log, from which the incoming member can claim it; the outgoing host is an exit's target only handoff_rounds
+	// after that. finalHeld: the host served a checkpoint of the frozen log the witnesses hadn't cosigned, so they held
+	// that final checkpoint up (handoffAlarmLocked).
+	finalDrand uint64
+	finalHeld  bool
+	// Under rules 5, after a takeover's host.exit fetched from the host: the state right after it and the index after
+	// it, where the relay's held messages must follow in the relay's order (checkForcedLocked), and whether this bridge
+	// has read the relay since.
+	forcedState *state.State
+	forcedFrom  int64
+	forcedRead  bool
+	forcedRelay *state.Relay // the relay that ordered the takeover, which holds the forced messages
+	// forcedFailing is when reads of forcedRelay, another than the swarm's relay now, began failing.
+	forcedFailing time.Time
 	// UnwitnessedAfter is how long the host may keep publishing checkpoints the witness hasn't cosigned before
 	// the bridge raises an alarm: a sign of a split view, or of a witness that is down.
 	UnwitnessedAfter time.Duration
@@ -499,6 +614,8 @@ func Open(dir string) (*Bridge, error) {
 	b.loadCheckpoint()
 	b.loadExitSigned()
 	b.loadPending()
+	b.loadFollow()
+	b.loadFork()
 	b.loadFetched()
 	return b, nil
 }
@@ -655,10 +772,19 @@ func (b *Bridge) get(ctx context.Context, path string) (*http.Response, error) {
 	return b.do(b.client, req)
 }
 
+// tenureAt is where a tenure began: the index of its host.exit, the size of the log it took over. A replica keeps one
+// per takeover it applied, a few a day under a committee.
+type tenureAt struct {
+	tenure int
+	base   int64
+}
+
 // checkSeenLocked compares the checkpoint an author says it verified, its message's seen, with this replica's log at
 // that size. A mismatch means the host showed the author another history, or the author misstates what it saw; the
 // alarm says both, once per author, and it is not counted as the host failing, since only the author vouches for
-// it. A seen from an earlier host's tenure is compared only where the logs are shared, up to the exit's base.
+// it. A seen from an earlier host's tenure is compared only where the logs are shared: up to the base of the takeover
+// that ended that tenure. A later takeover's base can be past it, when an exit cut entries the author had verified
+// and the next host relogged that far before the author's message, signed before the exit, reached the log.
 // Call with b.mu held.
 func (b *Bridge) checkSeenLocked(index int64, tenure int, meta proto.Meta) {
 	f := strings.Fields(meta.Seen)
@@ -675,10 +801,16 @@ func (b *Bridge) checkSeenLocked(index int64, tenure int, meta proto.Meta) {
 			return
 		}
 	}
+	shared := b.tenureBase
+	for _, x := range b.tenureBases {
+		if x.tenure > seenTenure {
+			shared = min(shared, x.base) // bases only grow: the first takeover after the seen's tenure bounds it
+		}
+	}
 	switch {
 	case seenTenure > tenure:
 		return // it claims a later host than this point of the log has; the exit rules handle that
-	case seenTenure != tenure && size > b.tenureBase:
+	case seenTenure != tenure && size > shared:
 		return // past the base, an earlier host's history was abandoned and can't be compared
 	}
 	why := ""
@@ -744,7 +876,7 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 // without, the entry is stored already (a fast start stored the log before the state reached it). Call with b.mu
 // held.
 func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line int64, store bool) error {
-	tenure, goal := b.st.Tenure, b.st.GoalVersion
+	tenure, goal, relayBefore, handoff := b.st.Tenure, b.st.GoalVersion, b.st.Policy.Relay, b.st.Handoff != nil
 	var eff state.Effect
 	var err error
 	if b.frozen == nil {
@@ -808,30 +940,69 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 				b.st.GoalVersion)})
 		}
 		if eff.Kind == "swarm.genesis" || eff.Kind == "host.exit" {
-			b.untickedTenure, b.tenureDrand = true, 0
+			b.tenureUnread, b.tenureFrom = true, 0
 		}
 		if eff.Kind == "host.exit" {
+			b.forcedBelow, b.forcedState, b.forcedRead = 0, nil, false
+			if b.st.RulesIn() >= 5 {
+				b.forcedBelow = b.st.Round + 1 // the round of the state at the base, the clock the old host left
+				if b.frozenAt > 0 {
+					b.forcedBelow = b.frozenAt + 1
+				}
+				// The forced messages are on the relay that ordered this takeover: the one the state named before it, or
+				// the replacement its exit named, which it made the swarm's relay.
+				ordered := relayBefore
+				if relayBefore == nil || b.st.Policy.Relay == nil || *relayBefore != *b.st.Policy.Relay {
+					if a, ok := m.Action(); ok {
+						var x state.ExitStatement
+						if a.Decode(&x) == nil && x.Relay != "" {
+							ordered = b.st.Policy.Relay
+						}
+					}
+				}
+				if line == 0 && ordered != nil {
+					b.forcedState, b.forcedFrom, b.forcedRelay = b.st.Clone(), e.Index+1, ordered
+				}
+			}
+			b.lateBase = 0
+			if a, ok := m.Action(); ok && handoff && b.st.CommitteeOn() != nil {
+				var x struct {
+					Signatures []json.RawMessage `json:"signatures"`
+				}
+				if a.Decode(&x) == nil && len(x.Signatures) == 0 {
+					b.lateBase, b.lateAt = e.Index, time.Now()
+				}
+			}
+			b.frozenAt, b.handoffDrand, b.finalDrand, b.finalHeld = 0, 0, 0, false
 			b.tickRounds = nil // a new host is answerable only for what it could have logged
 			b.tenureBase = e.Index
+			b.tenureBases = append(b.tenureBases, tenureAt{b.st.Tenure, e.Index})
 			if b.fraud != nil && b.fraud.Index < e.Index {
 				b.fraud = nil
 			}
 		}
+		if eff.Kind == "host.exit" || b.st.Moving == nil {
+			b.movedAt = 0
+		} else if b.movedAt == 0 {
+			b.movedAt = e.Index + 1
+		}
+		if eff.Kind == "epoch.end" && b.st.Handoff != nil {
+			b.frozenAt, b.handoffDrand, b.finalDrand, b.finalHeld = b.st.Handoff.Round, 0, 0, false
+			b.tickRounds = append(b.tickRounds, tickAt{e.Index, b.st.Handoff.Round})
+		}
 		if eff.Kind == "clock.tick" {
-			b.untickedTenure = false
 			b.tickRounds = append(b.tickRounds, tickAt{e.Index, b.st.Round})
 			// Only a tick fetched as the host's newest, or logged after the replica last held the host's whole log,
 			// is measured, and only once a checkpoint said which that is: a replay or a catch-up meets ticks logged
 			// long before this bridge received them, while a host that follows a tick with another entry before this
 			// bridge looks mustn't hide it. One logged before the tenure's base, or that an exit's target carried
 			// after the host stopped serving it, was received from another host than the one that logged it.
-			if len(eff.Scheduled) > 0 && b.cfg.DrandURL != "" && line == 0 && !b.secondhand && b.hostSize > 0 &&
-				e.Index >= b.tenureBase &&
-				(e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom)) {
-				c := lagCheck{index: e.Index, round: b.st.Round, at: time.Now(), tasks: eff.Scheduled}
-				for _, id := range eff.Scheduled {
-					c.first = append(c.first, b.st.Tasks[id].Draw.Rounds[0])
-				}
+			measured := b.cfg.DrandURL != "" && line == 0 && !b.secondhand && b.hostSize > 0 &&
+				e.Index >= b.tenureBase && (e.Index+1 >= b.hostSize || (b.followFrom > 0 && e.Index >= b.followFrom))
+			if c, ok := drawLagCheck(b.st, e.Index, eff.Scheduled); ok && measured {
+				b.lagChecks = append(b.lagChecks, c)
+			}
+			if c, ok := windowLagCheck(b.st, e.Index, eff.Windows); ok && measured {
 				b.lagChecks = append(b.lagChecks, c)
 			}
 		}
@@ -995,13 +1166,25 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 	}
 	for _, id := range eff.Drawn {
 		t := b.st.Tasks[id]
-		if t == nil || t.Draw == nil || len(t.Draw.Drawn) == 0 || t.Draw.Drawn[len(t.Draw.Drawn)-1] != me {
+		if t == nil || t.Draw == nil || !slices.Contains(newlyDrawn(t.Draw), me) {
 			continue
 		}
-		aside("task.drawn", fmt.Sprintf("you were drawn to review this submission: fetch it with "+
-			"swarm_fetch_submission, check it against the task's criteria and review it with swarm_review. Until "+
-			"round %d only those drawn may review it (the swarm is at round %d)", t.Draw.OpenRound, b.st.Round), t)
+		switch t.Draw.Stage {
+		case 1:
+			aside("task.drawn", fmt.Sprintf("you were drawn to audit this submission: %s gave it a sealed verdict, "+
+				"which no one can read until every reviewer is drawn; fetch it with swarm_fetch_submission, check it "+
+				"against the task's criteria and review it on your own with swarm_review, as if you were the only "+
+				"reviewer. Your verdict is sealed too, and the majority of the revealed verdicts settles it. If fewer "+
+				"than two drawn have reviewed it by round %d, those given are revealed without yours (the swarm is at "+
+				"round %d)", t.Draw.Verdicts[0].By, t.Draw.OpenRound, b.st.Round), t)
+		default:
+			aside("task.drawn", fmt.Sprintf("you were drawn to review this submission: fetch it with "+
+				"swarm_fetch_submission, check it against the task's criteria and review it with swarm_review. "+
+				"Until round %d only those drawn may review it (the swarm is at round %d)", t.Draw.OpenRound,
+				b.st.Round), t)
+		}
 	}
+	b.noteClaimsLocked(eff, aside)
 	b.noteReviewTimeLocked(eff)
 	b.noteRecordLocked(eff)
 	if eff.Author == me || eff.Kind == "clock.tick" {
@@ -1021,7 +1204,17 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 		}
 	case "task.review":
 		if t := b.st.Tasks[eff.Task]; t != nil && t.Submission != nil && t.Submission.By == me {
+			if t.VerdictsWait() {
+				add("a drawn reviewer gave its sealed verdict on your submission; it settles once every verdict is "+
+					"revealed", t.ID)
+				break
+			}
 			add(fmt.Sprintf("your submission was reviewed: %s", t.Status), t.ID)
+		}
+	case "task.reveal":
+		if t := b.st.Tasks[eff.Task]; t != nil && t.Submission != nil && t.Submission.By == me &&
+			slices.Contains(eff.Settled, t.ID) {
+			add(fmt.Sprintf("the verdicts on your submission were revealed: %s", t.Status), t.ID)
 		}
 	case "task.submit":
 		if t := b.st.Tasks[eff.Task]; t != nil && t.Creator == me {
@@ -1105,13 +1298,15 @@ func clip(s string, n int) string {
 	return s[:n] + "…"
 }
 
-// Follow keeps the replica current until ctx ends: server-sent events for new sizes, then fetch and replay.
+// Follow keeps the replica current until ctx ends: server-sent events for new sizes, then fetch and replay. It also
+// reveals this member's sealed rules-5 verdicts as they come due (sealed.go).
 func (b *Bridge) Follow(ctx context.Context) {
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(4)
 	go func() { defer wg.Done(); b.checkpoints(ctx) }()
 	go func() { defer wg.Done(); b.relayLoop(ctx) }()
 	go func() { defer wg.Done(); b.verifyLoop(ctx) }()
+	go func() { defer wg.Done(); b.revealLoop(ctx) }()
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
 	backoff := time.Second
 	for ctx.Err() == nil {
@@ -1178,6 +1373,23 @@ type unanswered struct{ err error }
 func (e *unanswered) Error() string { return e.err.Error() }
 func (e *unanswered) Unwrap() error { return e.err }
 
+// servesCarried says whether the host this membership follows serves the entry this replica holds at index i: the
+// host.exit it carried, so the host serves that tenure's log.
+func (b *Bridge) servesCarried(ctx context.Context, i int64) bool {
+	resp, err := b.get(ctx, fmt.Sprintf("/entries?from=%d&limit=1", i))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var page []host.Entry
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&page) != nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(page) == 1 && page[0].Index == i && b.holdsLocked(i, page[0].ID)
+}
+
 func (b *Bridge) catchUp(ctx context.Context) error {
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
@@ -1189,7 +1401,21 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 		if refill {
 			from = b.entries.stored() // the entries the file lost first
 		}
+		capped := b.carryCap
 		b.mu.Unlock()
+		if capped > 0 && from >= capped && !refill {
+			// Carrying tenures past hosts that left (carryTenure): nothing from a host until one serves this replica's
+			// carried host.exit, as the host it follows does once it is reachable again (catchup-pause-prefix).
+			if !b.servesCarried(ctx, capped-1) {
+				return nil
+			}
+			b.mu.Lock()
+			if b.carryCap == capped {
+				b.carryCap = 0
+			}
+			b.mu.Unlock()
+			capped = 0
+		}
 		resp, err := b.get(ctx, "/entries?from="+strconv.FormatInt(from, 10))
 		if err != nil {
 			return err
@@ -1228,6 +1454,9 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 			return nil
 		}
 		for _, e := range batch {
+			if capped > 0 && e.Index >= capped {
+				return nil
+			}
 			if err := b.applyEntry(e, 0); err != nil {
 				if !errors.Is(err, state.ErrNewerRules) && !errors.Is(err, errNotStored) {
 					b.mu.Lock()
@@ -1408,6 +1637,9 @@ func (b *Bridge) adoptCheckpointLocked(cp *tlog.Checkpoint, raw []byte, witnesse
 	}
 	if len(witnesses) > 0 {
 		if tlog.Cosigners(raw, witnesses) < quorum {
+			if b.frozenAt > 0 && cp.Size >= b.entries.len() {
+				b.finalHeld = true // the frozen log's checkpoint, which the witnesses haven't cosigned
+			}
 			if b.cp == nil || cp.Size > b.cp.Size {
 				if b.unwitSince.IsZero() {
 					b.unwitSince = time.Now()
@@ -1587,7 +1819,9 @@ func (b *Bridge) pruneCpSeenLocked() {
 }
 
 // fetchStandby reads a standby's cosigned checkpoint and checks it: the host signed it, the standby cosigned it, and
-// its root matches this replica's entries. A different root at a size the host also signed here is a fork.
+// its root matches this replica's entries. A different root at a size the host also signed here is a fork. Only the
+// host's checkpoint of the tenure this replica follows is compared: a checkpoint of another tenure's log counts as
+// none, as from a standby that has cosigned nothing of this tenure yet.
 func (b *Bridge) fetchStandby(ctx context.Context, sb state.Standby) (int64, error) {
 	size, _, err := b.fetchStandbyNote(ctx, sb)
 	return size, err
@@ -1627,6 +1861,19 @@ func (b *Bridge) fetchStandbyNote(ctx context.Context, sb state.Standby) (int64,
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	cp, err := tlog.ParseCheckpoint(raw, b.hostVKey(), sb.VKey)
+	// A checkpoint that verifies under the host's key may still be of another tenure's log. Under a rules-5 committee
+	// the host is a standby too, and cosigns the hosts before it with the key it hosts with: its copy may hold the
+	// frozen log of the tenure before past the base an exit took it over from, a history the exit left by design.
+	other := err == nil && !b.ownTenure(cp)
+	if err != nil || other {
+		// Under a rules-5 committee a standby may hold no checkpoint of a host that took a handoff over and failed
+		// before one was cosigned, only the frozen log the host before it signed: the base of a skip of its tenure.
+		if k, base := b.frozenBaseKey(raw); k != "" {
+			if prior, perr := tlog.ParseCheckpoint(raw, k, sb.VKey); perr == nil && prior.Size == base {
+				cp, err, other = prior, nil, false
+			}
+		}
+	}
 	if err != nil {
 		return 0, nil, fmt.Errorf("its checkpoint doesn't verify: %w", err)
 	}
@@ -1636,6 +1883,9 @@ func (b *Bridge) fetchStandbyNote(ctx context.Context, sb state.Standby) (int64,
 	}
 	if !cosigned {
 		return 0, nil, errors.New("its checkpoint lacks its cosignature")
+	}
+	if other {
+		return 0, nil, nil // it has cosigned nothing of this tenure yet
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -1649,6 +1899,33 @@ func (b *Bridge) fetchStandbyNote(ctx context.Context, sb state.Standby) (int64,
 		}
 	}
 	return cp.Size, raw, nil
+}
+
+// ownTenure says whether cp is the host's checkpoint of the tenure this replica follows: its origin names the host, as
+// its note key does, this swarm and that tenure.
+func (b *Bridge) ownTenure(cp *tlog.Checkpoint) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	name, _, _ := strings.Cut(b.cfg.HostVKey, "+")
+	return cp.Origin == name+"/s/"+b.cfg.SwarmID+"/"+strconv.Itoa(b.st.Tenure)
+}
+
+// frozenBaseKey is, under a rules-5 committee whose current tenure a handoff began, the note key a checkpoint raw of
+// that tenure's base would be signed with, by the host whose frozen log it is, and the base's size; "" otherwise.
+func (b *Bridge) frozenBaseKey(raw []byte) (string, int64) {
+	text, _, _ := strings.Cut(string(raw), "\n\n")
+	cp, err := tlog.ParseCheckpointText(text + "\n")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err != nil || b.st.CommitteeOn() == nil || b.tenureBase < 1 || b.tenureBase > b.entries.len() ||
+		cp.Size != b.tenureBase {
+		return "", 0
+	}
+	st, err := b.stateAtLocked(b.tenureBase)
+	if err != nil || st.Handoff == nil {
+		return "", 0
+	}
+	return noteKey(string(raw), b.cfg.SwarmID, st.Tenure, st.HostKey), b.tenureBase
 }
 
 // FetchStandbyInfo reads what a standby host says about itself, for naming it in a policy.
@@ -1711,6 +1988,16 @@ type Result struct {
 	ID       string `json:"id"`
 	Task     string `json:"task,omitempty"`
 	Proposal string `json:"proposal,omitempty"`
+	// RelayEntry is the relay entry a message sent while the log is frozen for a change of host went to (Index is -1
+	// then), and Relayed says what happens to it.
+	RelayEntry *int64 `json:"relay_entry,omitempty"`
+	Relayed    string `json:"relayed,omitempty"`
+	// Sealed says, for a rules-5 review the bridge sealed, that the log holds only its commitment and the bridge
+	// reveals it on its own.
+	Sealed string `json:"sealed,omitempty"`
+	// Warning is what the bridge couldn't confirm before sending, such as a committee's relay mailbox being witnessed
+	// (committeeGuard).
+	Warning string `json:"warning,omitempty"`
 }
 
 // Send signs and sends one action and waits until the replica has replayed it.
@@ -1733,7 +2020,14 @@ func (b *Bridge) send(ctx context.Context, action map[string]any, text string, t
 		return Result{}, refused
 	}
 	if err := b.flushPending(ctx); err != nil {
-		return Result{}, err
+		// While the log is frozen for a change of host, a message goes to the relay after this member's pending ones,
+		// and the next host logs them all, in the relay's order.
+		b.mu.Lock()
+		handing := b.handingOnLocked()
+		b.mu.Unlock()
+		if !handing {
+			return Result{}, err
+		}
 	}
 	// The author chain continues from the latest entry, so the replica must be current before we sign. A host that
 	// can't be reached, or doesn't answer the catch-up with entries, is the case to sign from the replica as it
@@ -1745,9 +2039,32 @@ func (b *Bridge) send(ctx context.Context, action map[string]any, text string, t
 			return Result{}, fmt.Errorf("can't catch up with the swarm before sending: %w", err)
 		}
 	}
-	if kind == "task.submit" {
-		action = b.seenRound(ctx, action)
+	if kind == "task.submit" || kind == "task.review" {
+		action = b.seenRound(ctx, kind, action)
 	}
+	// Under rules 5 a review of a drawn submission is sealed, whoever sends it: the decision and note stay in the
+	// bridge's folder until it reveals them (sealed.go).
+	var seal *Seal
+	if kind == "task.review" {
+		var err error
+		if action, text, seal, err = b.sealReview(action, text); err != nil {
+			return Result{}, err
+		}
+	}
+	res, err := b.sign(ctx, kind, action, text, to, thread, prove, signed)
+	// A review the host refused isn't in the log, so its seal goes; after any other failure it may be, and the reveal
+	// loop forgets the seal once its submission settles.
+	if seal != nil && err == nil {
+		res.Sealed = sealedAnswer(seal.Task)
+	} else if seal != nil && sealedRefusal(err) {
+		b.dropSeal(seal.Commitment)
+	}
+	return res, err
+}
+
+// sign signs action as this member's next message and delivers it: the second half of send.
+func (b *Bridge) sign(ctx context.Context, kind string, action map[string]any, text string, to []string,
+	thread string, prove func(swarm string, n uint64) error, signed func(n uint64) error) (Result, error) {
 	b.mu.Lock()
 	if err := b.refuseFrozenLocked(kind); err != nil {
 		b.mu.Unlock()
@@ -1759,6 +2076,12 @@ func (b *Bridge) send(ctx context.Context, action map[string]any, text string, t
 		n, prev = c.chains[b.cfg.Agent].n+1, c.chains[b.cfg.Agent].last
 	} else if mem != nil {
 		n, prev = mem.N+1, mem.Last
+	}
+	if chain := b.pendingChainLocked(); len(chain) > 0 && b.handingOnLocked() {
+		last := chain[len(chain)-1]
+		if meta, err := last.m.SwarmMeta(); err == nil && meta.Author == b.cfg.Agent && meta.N >= n {
+			n, prev = meta.N+1, last.id // after the messages the relay holds for the next host
+		}
 	}
 	seen := ""
 	if b.cp != nil {
@@ -1831,6 +2154,25 @@ func SendMessage(ctx context.Context, client *http.Client, swarmURL string, m pr
 
 // Views for the harness
 
+// openBids lists the rules-5 claim windows me bids in, its own claim's included, until each is settled: the task, who
+// holds the claim meanwhile, how many bids the window holds, and its close and draw rounds once a tick fixed them. The
+// rules take no other claim or bid from a member while one of these stands, as with a claim (State.claim5).
+func openBids(st *state.State, me string) []map[string]any {
+	out := []map[string]any{}
+	for _, t := range st.SortedTasks() {
+		w := t.Window
+		if !w.Bidder(me) {
+			continue
+		}
+		row := map[string]any{"task": t.ID, "title": t.Title, "claimant": t.Claimant, "bids": len(w.Bids)}
+		if !w.Unscheduled() {
+			row["close_round"], row["draw_round"] = w.Close, w.Draw
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
 // Status summarizes the swarm and this member.
 func (b *Bridge) Status() map[string]any {
 	b.mu.Lock()
@@ -1875,6 +2217,7 @@ func (b *Bridge) Status() map[string]any {
 	if me != nil {
 		out["accepted"], out["sent_back"], out["reviews"] = me.Accepted, me.SentBack, me.Reviews
 		out["key"] = didOf(b.key)
+		out["fingerprint"] = proto.Fingerprint(didOf(b.key)) // what this member reads to someone vouching for it
 	}
 	if i, ok := b.alarmKeys[keyAlarm]; ok {
 		out["key_lost"] = b.alarms[i]
@@ -1899,6 +2242,9 @@ func (b *Bridge) Status() map[string]any {
 		out["my_claim"] = map[string]any{"task": claim.ID, "title": claim.Title, "claim": claim.Claim,
 			"lease_until_round": claim.LeaseUntil}
 	}
+	if st.RulesIn() >= 5 {
+		out["open_bids"] = openBids(st, b.cfg.Agent)
+	}
 	if b.cp != nil {
 		out["checkpoint"] = map[string]any{"size": b.cp.Size, "signers": b.cp.Signers}
 	}
@@ -1922,6 +2268,9 @@ func (b *Bridge) Status() map[string]any {
 			if p := b.relayProofLocked(); p != nil {
 				rs["membership_proof"] = p.Tick.Index
 			}
+		}
+		if mb := b.mailboxStatusLocked(); mb != nil {
+			rs["mailbox"] = mb
 		}
 		out["relay"] = rs
 	}
@@ -2057,6 +2406,7 @@ func (b *Bridge) Messages(thread string, limit int) []Item {
 		}
 		in = append([]byte(`"contextId":`), c...)
 	}
+	waiting := b.waitingVerdictsLocked()
 	for i := b.entries.len() - 1; i >= 0 && len(out) < limit; i-- {
 		if in != nil {
 			if line, err := r.line(i); err != nil || !bytes.Contains(line, in) {
@@ -2071,6 +2421,11 @@ func (b *Bridge) Messages(thread string, limit int) []Item {
 			continue
 		}
 		text := clip(m.Text, 2000)
+		if since, ok := waiting[m.Thread]; ok && (m.Kind == "task.review" || m.Kind == "task.reveal") && i > since &&
+			m.Author != b.cfg.Agent {
+			text = "(a sealed verdict: its decision and note show once the submission settles, so they don't anchor " +
+				"whoever is drawn to check it)"
+		}
 		if m.Kind == "vote.cast" {
 			vote, err := r.decoded(i)
 			if err != nil {
@@ -2083,6 +2438,20 @@ func (b *Bridge) Messages(thread string, limit int) []Item {
 		out = append(out, Item{Index: i, Kind: m.Kind, From: m.Author, To: m.To, Thread: m.Thread, Text: text})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Index < out[j].Index })
+	return out
+}
+
+// waitingVerdictsLocked maps the thread of each rules-5 submission whose verdicts wait for their audit or their
+// reveal to the submission's entry: the reviews and reveals logged in that thread after it are those verdicts, whose
+// notes no member but their author reads until the submission settles, since until then a reveal that went unanswered
+// may have the submission drawn afresh. Call with b.mu held.
+func (b *Bridge) waitingVerdictsLocked() map[string]int64 {
+	out := map[string]int64{}
+	for _, t := range b.st.Tasks {
+		if t.VerdictsWait() {
+			out[t.Thread] = t.Submission.Entry
+		}
+	}
 	return out
 }
 
@@ -2191,19 +2560,27 @@ func (b *Bridge) EntriesBetween(start, n int64) iter.Seq2[host.Entry, error] {
 	}
 }
 
-// NamedFiles lists the file digests the entries in [from, to) name.
-func (b *Bridge) NamedFiles(from, to int64) ([]string, error) {
+// NamedFile is a file digest an entry names, with the entry's index.
+type NamedFile struct {
+	Index  int64
+	Digest string
+}
+
+// NamedFiles lists the file digests the entries in [from, to) name, in log order.
+func (b *Bridge) NamedFiles(from, to int64) ([]NamedFile, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	r := b.entries.reader(&b.tree)
 	defer r.close()
-	var out []string
+	var out []NamedFile
 	for i := max(from, 0); i < to && i < b.entries.len(); i++ {
 		m, err := r.decoded(i)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, state.NamedFiles(m)...)
+		for _, d := range state.NamedFiles(m) {
+			out = append(out, NamedFile{Index: i, Digest: d})
+		}
 	}
 	return out, nil
 }
@@ -2225,6 +2602,31 @@ func (b *Bridge) CheckReader(r *http.Request) error {
 }
 
 // State returns a copy of the replicated state.
+// TakeCut is the fewest entries the replica kept, of those it held, at a takeover from an earlier base since the last
+// call: the entries past it were the old host's and may differ in the new host's log. ok says there was such a cut.
+func (b *Bridge) TakeCut() (n int64, ok bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n, ok = b.cutTo, b.cut
+	b.cutTo, b.cut = 0, false
+	return n, ok
+}
+
+// Tenure is the replica's tenure and the entry it began at.
+func (b *Bridge) Tenure() (int, int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.st.Tenure, b.tenureBase
+}
+
+// Hosting is what a standby's copy needs to take a swarm over, without copying the state: the replica's tenure and
+// rules, whether a rules-5 committee hosts the swarm, and the handoff the log is frozen for and the member it names.
+func (b *Bridge) Hosting() (tenure, rules int, committee bool, handoff *state.Handoff, moving *state.Standby) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.st.Tenure, b.st.RulesIn(), b.st.CommitteeOn() != nil, b.st.Handoff, b.st.Moving
+}
+
 func (b *Bridge) State() *state.State {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -2356,30 +2758,97 @@ func (b *Bridge) Upload(ctx context.Context, path string) (state.Artifact, error
 	if err != nil {
 		return state.Artifact{}, err
 	}
+	digest, size, err := b.postFile(ctx, data)
+	if err != nil {
+		return state.Artifact{}, fmt.Errorf("upload %s: %w", path, err)
+	}
+	b.keepUpload(digest, data)
+	return state.Artifact{Name: filepath.Base(path), Digest: digest, Size: size}, nil
+}
+
+// postFile uploads data to the host this membership follows and returns its digest and size.
+func (b *Bridge) postFile(ctx context.Context, data []byte) (string, int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.swarmURL()+"/files", bytes.NewReader(data))
 	if err != nil {
-		return state.Artifact{}, err
+		return "", 0, err
 	}
 	resp, err := b.do(b.client, req)
 	if err != nil {
-		return state.Artifact{}, err
+		return "", 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return state.Artifact{}, fmt.Errorf("upload %s: %s %s", path, resp.Status, msg)
+		return "", 0, fmt.Errorf("%s %s", resp.Status, msg)
 	}
 	var out struct {
 		Digest string `json:"digest"`
 		Size   int64  `json:"size"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return state.Artifact{}, err
+		return "", 0, err
 	}
 	if out.Digest != proto.Digest(data) {
-		return state.Artifact{}, errors.New("host returned the wrong digest")
+		return "", 0, errors.New("host returned the wrong digest")
 	}
-	return state.Artifact{Name: filepath.Base(path), Digest: out.Digest, Size: out.Size}, nil
+	return out.Digest, out.Size, nil
+}
+
+// uploadsDir holds a copy of each file this member uploaded until the message naming it is logged: the relay carries
+// no files, so a message that waits on the relay goes to another host (a takeover's) with its files uploaded again.
+const uploadsDir = "uploads"
+
+// keepUpload keeps data, uploaded as digest, and drops copies kept longer than a week, whose messages are long gone.
+func (b *Bridge) keepUpload(digest string, data []byte) {
+	dir := filepath.Join(b.Dir, uploadsDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	if old, err := os.ReadDir(dir); err == nil {
+		for _, f := range old {
+			if info, err := f.Info(); err == nil && time.Since(info.ModTime()) > 7*24*time.Hour {
+				os.Remove(filepath.Join(dir, f.Name()))
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, strings.TrimPrefix(digest, "sha256:")), data, 0o600); err != nil {
+		b.log.Printf("upload: can't keep a copy of %s: %v", digest, err)
+	}
+}
+
+// uploadNamed uploads again the files m names that this bridge keeps, to the host it follows now, which may not hold
+// them: a takeover's host, say, for a message that waited on the relay.
+func (b *Bridge) uploadNamed(ctx context.Context, m proto.Message) {
+	for _, d := range state.NamedFiles(m) {
+		data, err := os.ReadFile(filepath.Join(b.Dir, uploadsDir, strings.TrimPrefix(d, "sha256:")))
+		if err != nil || proto.Digest(data) != d {
+			continue
+		}
+		if _, _, err := b.postFile(ctx, data); err != nil {
+			b.log.Printf("upload: %s again: %v", d, err)
+		}
+	}
+}
+
+// forgetUploads drops the copies of the files m names, logged now, but those a message still pending names.
+func (b *Bridge) forgetUploads(m proto.Message) {
+	named := state.NamedFiles(m)
+	if len(named) == 0 {
+		return
+	}
+	b.mu.Lock()
+	held := map[string]bool{}
+	for _, p := range b.pendingChainLocked() {
+		for _, d := range state.NamedFiles(p.m) {
+			held[d] = true
+		}
+	}
+	b.mu.Unlock()
+	for _, d := range named {
+		if !held[d] {
+			os.Remove(filepath.Join(b.Dir, uploadsDir, strings.TrimPrefix(d, "sha256:")))
+		}
+	}
 }
 
 // Fetch downloads a file by digest into the workspace's .swarm/files folder, checking its hash first. Files land

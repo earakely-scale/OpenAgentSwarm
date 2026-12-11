@@ -225,7 +225,7 @@ func TestTruncateRebuildsFromTheFile(t *testing.T) {
 			want = append(want, e.ID)
 		}
 	}
-	mine := b.truncate(250)
+	mine := b.truncate(250, nil)
 	if len(mine) != len(want) || len(want) == 0 {
 		t.Fatalf("truncate returned %d own messages, want %d", len(mine), len(want))
 	}
@@ -274,7 +274,7 @@ func TestTruncateKeepsUnsavedEntriesBeforeTheBase(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	b.truncate(250)
+	b.truncate(250, nil)
 	if root, n := b.Root(); n != 250 || root != rootAt(t, path, 250) {
 		t.Fatalf("after a rewind over unsaved entries: %d entries, root %s", n, root)
 	}
@@ -321,7 +321,7 @@ func TestTruncateKeepsTheNewHostsEntriesUnread(t *testing.T) {
 	if len(read) == 0 || read[len(read)-1].Index < 300 {
 		t.Fatalf("read %d items, the last at %v", len(read), read)
 	}
-	b.truncate(250)
+	b.truncate(250, nil)
 	for _, e := range log[250:] { // the new host's log from the base; here the same entries
 		if err := b.applyEntry(e, 0); err != nil {
 			t.Fatal(err)
@@ -674,7 +674,12 @@ func TestViewsShowWhatDecodingWholeShowed(t *testing.T) {
 	if shown == 0 {
 		t.Fatal("no vote's reason was hidden, so that path wasn't compared")
 	}
-	if got, err := b.NamedFiles(0, int64(len(log))); err != nil || !slices.Equal(got, files) || len(files) == 0 {
+	named, err := b.NamedFiles(0, int64(len(log)))
+	var got []string
+	for _, f := range named {
+		got = append(got, f.Digest)
+	}
+	if err != nil || !slices.Equal(got, files) || len(files) == 0 {
 		t.Fatalf("NamedFiles: %d files (%v), decoding whole named %d", len(got), err, len(files))
 	}
 	all, err := collect(b.EntriesUpTo(int64(len(log))))

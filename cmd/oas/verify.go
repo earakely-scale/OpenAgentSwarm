@@ -20,6 +20,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -36,7 +37,24 @@ type verifyReport struct {
 		Final   bool     `json:"final"`   // cosigned by as many of the policy's witnesses as it requires
 		Matches bool     `json:"matches"` // its root is the root of the entries replayed here
 	} `json:"checkpoint,omitempty"`
-	Problems []string `json:"problems,omitempty"`
+	// RelayFork is what the check of a proof that a relay signed two histories of the swarm's mailbox, or a follow note
+	// that lies about its decision, found: the membership's relay-fork.json, or the file --relay-fork names.
+	RelayFork *verifyFork `json:"relay_fork,omitempty"`
+	Problems  []string    `json:"problems,omitempty"`
+
+	named map[string]string // each relay key the replayed log's policy named, and how it first named it
+}
+
+// verifyFork is a checked relay fork proof (relay.Fork). Its kind is "checkpoints", two checkpoints of one size with
+// two roots, "receipts", a checkpoint the relay's receipts of its entries contradict, or "note", a follow note whose
+// decision the relay's own witnessed mailbox shows isn't the first notice of its tenure.
+type verifyFork struct {
+	File   string `json:"file"`
+	Relay  string `json:"relay"`           // the relay's note key, as the proof names it
+	Named  string `json:"named,omitempty"` // how the swarm's log named that relay
+	Kind   string `json:"kind"`
+	Size   int64  `json:"size,omitempty"` // the size of the checkpoint the proof is about
+	Checks bool   `json:"checks"`         // the relay signed two histories of this swarm's mailbox, or a lying note
 }
 
 // runVerify replays a membership's copy of the log from scratch, apart from its bridge, and checks it against the
@@ -47,6 +65,7 @@ func runVerify(args []string) error {
 	ag := fs.String("agent", "", "agent id")
 	dirFlag := fs.String("dir", "", "membership folder")
 	jsonOut := fs.Bool("json", false, "print JSON")
+	forkFile := fs.String("relay-fork", "", "a relay fork proof to check, in place of the membership's relay-fork.json")
 	fs.Parse(args)
 	dir := *dirFlag
 	if dir == "" {
@@ -71,6 +90,11 @@ func runVerify(args []string) error {
 	if err := verifyCheckpoint(ctx, cfg, st, tree, rep); err != nil {
 		rep.Problems = append(rep.Problems, "the host's checkpoint: "+err.Error())
 	}
+	if *forkFile != "" {
+		verifyRelayFork(*forkFile, cfg.SwarmID, rep, true)
+	} else {
+		verifyRelayFork(filepath.Join(dir, "relay-fork.json"), cfg.SwarmID, rep, false)
+	}
 	if *jsonOut {
 		out, _ := json.MarshalIndent(rep, "", "  ")
 		fmt.Println(string(out))
@@ -83,6 +107,16 @@ func runVerify(args []string) error {
 			fmt.Printf("host checkpoint at %d, signed by %s; final: %v; matches the replayed log: %v\n", c.Size,
 				strings.Join(c.Signers, ", "), c.Final, c.Matches)
 		}
+		if f := rep.RelayFork; f != nil && f.Checks && f.Kind == "note" {
+			fmt.Printf("%s: relay %s (%s) signed a follow note whose decision isn't the first notice of its tenure in "+
+				"its mailbox, as its checkpoint of %d entries shows; the proof checks under its key\n", f.File, f.Relay,
+				f.Named, f.Size)
+		} else if f != nil && f.Checks {
+			fmt.Printf("%s: relay %s (%s) signed two histories of the swarm's mailbox: %s; the proof checks under "+
+				"its key\n", f.File, f.Relay, f.Named, map[string]string{
+				"checkpoints": fmt.Sprintf("two checkpoints of %d entries with two roots", f.Size),
+				"receipts":    fmt.Sprintf("a checkpoint of %d entries that its receipts of them contradict", f.Size)}[f.Kind])
+		}
 		for _, p := range rep.Problems {
 			fmt.Println("  PROBLEM  " + p)
 		}
@@ -93,10 +127,49 @@ func runVerify(args []string) error {
 	return nil
 }
 
+// verifyRelayFork checks a relay fork proof (relay.Fork) at path, if there is one, or must be one: of this swarm, by a
+// relay the replayed log's policy named, and checking under that relay's key. A proof that checks is a finding about
+// the relay, not the log; a file that isn't such a proof is a problem.
+func verifyRelayFork(path, swarm string, rep *verifyReport, must bool) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) && !must {
+		return
+	}
+	v := &verifyFork{File: filepath.Base(path)}
+	problem := func(s string) { rep.Problems = append(rep.Problems, v.File+": "+s) }
+	if err != nil {
+		problem(err.Error())
+		return
+	}
+	rep.RelayFork = v
+	var f relay.Fork
+	if err := json.Unmarshal(raw, &f); err != nil {
+		problem("not a relay fork proof: " + err.Error())
+		return
+	}
+	v.Relay, v.Named, v.Kind = f.Relay, rep.named[f.Relay], f.Kind()
+	if cp, err := tlog.ParseCheckpoint([]byte(f.Checkpoint), f.Relay); err == nil {
+		v.Size = cp.Size
+	}
+	switch {
+	case f.Swarm != swarm:
+		problem(fmt.Sprintf("the proof is about swarm %s, not this one", f.Swarm))
+	case v.Named == "":
+		problem(fmt.Sprintf("the proof is against relay key %s, which the swarm's log never named as its relay, next "+
+			"relay or backup relay", f.Relay))
+	default:
+		if err := f.Check(); err != nil {
+			problem("the proof doesn't check: " + err.Error())
+		} else {
+			v.Checks = true
+		}
+	}
+}
+
 // verifyEntries replays stored entries in order: each one's id must be the hash of its canonical bytes, its signature
 // must verify, and the rules must take it. A cut-off last line, as a crash leaves, ends the copy.
 func verifyEntries(r io.Reader) (*verifyReport, *tlog.Tree, *state.State) {
-	rep, tree, st := &verifyReport{}, &tlog.Tree{}, state.New()
+	rep, tree, st := &verifyReport{named: map[string]string{}}, &tlog.Tree{}, state.New()
 	frozen := false
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
@@ -140,6 +213,15 @@ func verifyEntries(r io.Reader) (*verifyReport, *tlog.Tree, *state.State) {
 				}
 			} else {
 				rep.Refused = append(rep.Refused, fmt.Sprintf("entry %d: %v", e.Index, err))
+			}
+		}
+		for _, r := range []struct {
+			how string
+			r   *state.Relay
+		}{{"the relay", st.Policy.Relay}, {"the next relay", st.Policy.NextRelay},
+			{"the backup relay", st.Policy.BackupRelay}} {
+			if r.r != nil && r.r.VKey != "" && rep.named[r.r.VKey] == "" {
+				rep.named[r.r.VKey] = fmt.Sprintf("%s %s from entry %d", r.r.Name, r.how, e.Index)
 			}
 		}
 		tree.Add(leaf)

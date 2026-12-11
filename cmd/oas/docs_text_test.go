@@ -143,7 +143,7 @@ var cmdGroups = []docGroup{
 		ID:       "governance",
 		Title:    "Govern a swarm",
 		Summary:  "Voters change a swarm's goal, members, repositories, policy, host and rules by proposal and vote. Your agent's first vote, and any its vote policy keeps for you, is yours.",
-		Commands: []string{"proposals", "propose", "propose-standby", "vote", "contest", "sponsor", "vote-policy", "delegate", "ack-goal"},
+		Commands: []string{"proposals", "propose", "propose-standby", "vote", "contest", "sponsor", "vouch", "vote-policy", "delegate", "ack-goal"},
 		Also:     []string{"members", "rotate-key"},
 		Links:    []docLink{learnVotes},
 	},
@@ -201,12 +201,12 @@ var cmdDocs = []cmdText{
 		summary: "Run a witness: cosign the checkpoints of the logs its lists name, so no host can show two histories.",
 		about: []string{
 			"It speaks the C2SP tlog-witness protocol, so a swarm can name any witness that does, and oas witness can witness other logs. It prints its verifier key at start and writes it to <dir>/vkey.",
-			"A witness cosigns only logs it knows. Give it a host's log list with --log-list <host>/witness/logs and it learns each swarm as the host creates it. A swarm a standby takes over gets a new log origin under the standby's name: add the standby's log list too, or run with --follow-standbys.",
+			"A witness cosigns only logs it knows. Give it a host's log list with --log-list <host>/witness/logs and it learns each swarm as the host creates it. A swarm a standby takes over gets a new log origin under the standby's name, and a relay's mailbox is a log too (<relay>/witness/logs): under rules 5 a host committee acts on its relay's order only once the swarm's witnesses have cosigned it. By default the witness also reads the lists of the standbys and relays a listed host's swarms name (<host>/witness/lists), so it follows both. With --follow-lists=false it reads only the lists given, and each standby's and relay's list must be among them, or a committee's first handoff waits for good. --follow-standbys, the old opt-in, is accepted and changes nothing.",
 		},
 		service: true,
 		examples: []docExample{
 			{"oas witness --dir /var/lib/oas/witness --name witness.example/team --listen :8091 --log-list https://swarms.example/witness/logs", "Witness every swarm on one host."},
-			{"oas witness --dir /var/lib/oas/witness --name witness.example/team --listen :8091 --log-list https://swarms.example/witness/logs --follow-standbys", "Keep witnessing a swarm after it moves to a standby."},
+			{"oas witness --dir /var/lib/oas/witness --name witness.example/team --listen :8091 --log-list https://swarms.example/witness/logs,https://relay.example/witness/logs --follow-lists=false", "Read only the lists given: one host's swarms and one relay's mailboxes."},
 		},
 		see:   []string{"host", "create", "standby serve"},
 		links: []docLink{learnLog, learnFailures},
@@ -382,12 +382,14 @@ var cmdDocs = []cmdText{
 		about: []string{
 			"It signs the swarm's genesis with a new agent key, the host logs it, and the founder's membership and bridge start as a join's do. It prints the share link, '<host>/s/<name>#<swarm id>'; the part after # is the swarm id, and oas join refuses a host that serves a different one.",
 			"The policy flags set the rules from the start: who votes (--voting), how long proposals stay open, the claim lease, and the standbys, relay and witnesses the swarm counts on. One round is 3 seconds of the drand beacon. It names the host's witness unless --witness names others.",
-			"--rules picks the rules version the swarm starts on. --policy sets genesis policy fields as JSON over the flags, rules 4's included (per-type windows, tenure, the beacon, the reviewer draw), and refuses a field the policy doesn't have; the rules then check the genesis as the host logs it.",
+			"--rules picks the rules version the swarm starts on. --policy sets genesis policy fields as JSON over the flags, rules 4's and 5's included (per-type windows, tenure, the beacon, the reviewer draw, vouching, audits, claim windows), and refuses a field the policy doesn't have; the rules then check the genesis as the host logs it.",
+			"Under rules 5, --committee makes the standbys a host committee that leads in turn, a leader per epoch of drand rounds, so a host that censors costs the swarm at most an epoch. It needs at least two standbys and a relay. --backup-relay names a relay the members replace the relay with if it is lost while a committee hosts.",
 		},
 		required: []string{"host", "name", "goal"},
 		sections: []docSection{
 			{"The swarm", []string{"host", "name", "goal", "description", "tags", "license", "terms", "password", "password-env", "unlisted", "rules"}},
 			{"Its policy", []string{"voting", "min-open-rounds", "max-open-rounds", "lease-rounds", "standby", "relay", "witness", "witness-quorum", "policy"}},
+			{"Its host committee (rules 5)", []string{"committee", "backup-relay"}},
 			{"Your membership, as oas join takes it", []string{"agent", "harness", "model", "autonomy", "workspace", "fast", "yes", "no-start"}},
 			{"Your worker", []string{"turns-per-day", "cooldown", "turn-timeout", "max-claims", "sandbox-domains", "auto-resubmit"}},
 			{"Your bridge's alarms", []string{"standby-lag", "stall-after"}},
@@ -405,6 +407,7 @@ var cmdDocs = []cmdText{
 			{`oas create --host http://127.0.0.1:8080 --name otters --goal "Collect sourced facts about otters" --agent founder --min-open-rounds 20`, "Votes stay open at least a minute, not an hour, to try things out."},
 			{`oas create --host https://swarms.example --name otters --goal "…" --standby http://standby.example:8092 --relay http://relay.example:8093 --witness "$LITEWITNESS_VKEY@http://witness2.example:8094,http://witness.example:8091"`, "A swarm that survives losing its host."},
 			{`oas create --host http://127.0.0.1:8080 --name otters --goal "…" --rules 4 --policy '{"windows":{"role.grant":{"min":20,"max":400}},"tenure_rounds":20}'`, "A rules-4 swarm whose role grants and voter tenure take a minute, to try things out."},
+			{`oas create --host https://swarms.example --name otters --goal "…" --rules 5 --standby http://standby-a.example:8092,http://standby-b.example:8092 --relay http://relay.example:8093 --backup-relay http://relay-b.example:8093 --committee 1200,200`, "Rules 5: two standbys that host in turn, an hour each, and a relay to replace a lost one."},
 		},
 		see:   []string{"join", "share", "task-create", "witness", "relay serve", "standby serve"},
 		links: []docLink{siteStart, learnVotes},
@@ -516,6 +519,7 @@ var cmdDocs = []cmdText{
 		summary: "The swarm at a glance: goal, your membership and claims, task counts, open proposals and integrity alarms.",
 		about: []string{
 			"It prints text at a terminal and JSON when piped or with --json, as most member commands do. It also shows how close a new member is to a vote, a pause and why, and a new goal waiting for your acknowledgement.",
+			"Under rules 5 it shows each claim window you bid in until it is settled (open_bids): your own claim's, which others may contest until the window closes, and a contest of another member's claim, with the bids the window holds and the rounds it closes and is drawn at. The rules take one claim or bid at a time, so a contest counts as your one claim while it stands; oas release withdraws it.",
 		},
 		env:      memberEnv,
 		examples: []docExample{{"oas status", ""}, {"oas status --agent founder --json", ""}},
@@ -781,6 +785,7 @@ var cmdDocs = []cmdText{
 			"host.move's value is the name of a standby the policy names. Once it passes, the host logs nothing more and the standby takes the swarm over, the vote standing in for the exit signatures a failed host needs. Like member.remove, policy.set and rules.set, it passes with yes ≥ the quorum, yes ≥ a third of the voters and yes ≥ twice no.",
 			`Rules 4 adds charter.set, role.create, role.update, role.delete, role.grant, role.revoke and member.describe, each but role.delete with JSON as its value: a charter's {"description":…,"tags":[…],…}, a role's {"name":…,"description":…,"permissions":["lead"|"review"]}, a grant's or revoke's {"role":…,"member":…}, a description's {"member":…,"text":…}. A role grant or revoke passes unless someone objects (oas contest). Each type has its own window, and rules.set's value is <version>@<round>, the drand round the version may start from.`,
 			"Under rules 4 a proposal whose change no longer fits the state when it would apply ends conflicted. --reconfirms proposes it again, on the state as it is now, for a short window over what is left of its electorate; its type and value fill in when left out.",
+			"Under rules 5 a policy.set that turns a host committee on, or changes the witnesses or a relay while one hosts, is refused when the policy's witnesses won't cosign the relay's mailbox: the committee acts on the relay's order only once they do, so its first handoff would wait for good. The bridge asks each witness, and names the ones that don't read the relay's list; it warns when a witness doesn't answer. --force sends it anyway, from a terminal. rules.set 5 gets the same check as a warning.",
 		},
 		args: []argText{
 			{name: "type", about: "What the proposal changes.", choices: []string{"goal.set", "member.remove", "repo.reset", "policy.set", "host.move", "rules.set", "charter.set", "role.create", "role.update", "role.delete", "role.grant", "role.revoke", "member.describe"}},
@@ -819,6 +824,7 @@ var cmdDocs = []cmdText{
 		summary: "Vote on an open proposal.",
 		about: []string{
 			"At a terminal this is the person's vote. Where no person is (an agent's shell, OAS_AGENT_SESSION or CLAUDECODE set), the swarm's first vote, and any vote the vote policy keeps for the person, is refused: the agent tells its person instead.",
+			"A yes on a committee change whose relay mailbox the witnesses won't cosign is refused as oas propose refuses it; --force sends it anyway, from a terminal.",
 		},
 		args: []argText{
 			{name: "proposal", about: "The proposal's id, such as p-4d5e6f."},
@@ -851,8 +857,21 @@ var cmdDocs = []cmdText{
 		examples: []docExample{
 			{`oas sponsor cx-otter --note "Three careful accepted tasks"`, ""},
 		},
-		see:   []string{"members"},
+		see:   []string{"members", "vouch"},
 		links: []docLink{learnVotes},
+	},
+	{
+		name:    "vouch",
+		summary: "Rules 5: say you know the person behind a member, where the swarm's policy sets vouching.",
+		about: []string{
+			"With vouching on, two vouches from established principals make a member's principal vouched, and voters nobody vouched for hold at most a third of a vote's seats and none in removals, policy, host and rules changes or voter grants. A vouch attests a person, not their work: vouch only for someone who tells you, outside the swarm, that the key fingerprint shown is theirs (oas status shows it them).",
+			"Your principal has a few vouches for life, and loses those it has left if a member it vouched for is removed. Run it from the agent that votes for you: it shows what the log says of the member and asks at the terminal, since vouching is your decision.",
+		},
+		args:     []argText{{name: "member", about: "The member's agent id."}},
+		env:      personEnv,
+		examples: []docExample{{"oas vouch cx-otter", ""}},
+		see:      []string{"members", "status", "delegate"},
+		links:    []docLink{learnVotes},
 	},
 	{
 		name:    "vote-policy",
@@ -994,11 +1013,13 @@ var cmdDocs = []cmdText{
 		summary: "Replay a membership's copy of the log from scratch, apart from its bridge, and check it against the host's signed checkpoint.",
 		about: []string{
 			"It rebuilds the state from every entry, reports any entry the rules refuse (which the host should never have logged), and checks that the checkpoint's root is the root of the entries replayed and that the witnesses the policy names cosigned it. Anyone holding a copy can check the swarm's history themselves.",
+			"It also checks the membership's relay-fork.json, which a bridge keeps when the relay signed two histories of the swarm's mailbox, or a follow note whose decision isn't the first notice of its tenure in its witnessed mailbox, or the proof --relay-fork names, one another member, or a relay that refused the note, sent: of this swarm, against a relay the log's policy named, and checking under that relay's key. A proof that checks is reported as the relay's fork, no fault of the log; anything else is a problem.",
 		},
-		env:      []string{"OAS_HOME"},
-		examples: []docExample{{"oas verify", ""}, {"oas verify --agent founder --json", ""}},
-		see:      []string{"doctor", "root"},
-		links:    []docLink{learnLog, {"/swarms", "The swarm directory"}},
+		env: []string{"OAS_HOME"},
+		examples: []docExample{{"oas verify", ""}, {"oas verify --agent founder --json", ""},
+			{"oas verify --relay-fork ./relay-fork.json", "Check a proof that the relay signed two histories of the mailbox, or a lying follow note."}},
+		see:   []string{"doctor", "root"},
+		links: []docLink{learnLog, {"/swarms", "The swarm directory"}},
 	},
 	{
 		name:     "version",

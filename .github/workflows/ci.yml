@@ -16,14 +16,15 @@ permissions:
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
-# The account's runners take 20 jobs at once, five of them on macOS: a run starts 20, and the visual runs start once web
-# has ended. More shards would wait for a runner about as long as they'd save.
+# The account's runners take 20 jobs at once, five of them on macOS: a run starts 20, and the 21st to 23rd as jobs end
+# (Windows' takes a minute), and the visual runs once web has ended. More shards would wait for a runner about as long
+# as they'd save.
 jobs:
-  # The Go checks on a runner per part: the race detector's (with chaos and the e2e tests it skips), the state property
-  # test's and the builds' (every platform, the release build's smoke, crash, the npm packages), so that a run takes the
-  # longest part rather than their sum. Each leg names the steps it runs, and gets 20 minutes unless it names more: the
-  # property leg 35, so that the property test's own 30 run out first. test (ubuntu-latest) and test (macos-latest) pass
-  # when every leg of theirs does.
+  # The Go checks on a runner per part: the race detector's (with chaos), the state property test's, the builds' (every
+  # platform, the release build's smoke, crash, the npm packages) and the e2e tests the race job skips with the
+  # committee's red team, so that a run takes the longest part rather than their sum. Each leg names the steps it runs,
+  # and gets 20 minutes unless it names more: the property and e2e legs 35, so that their tests' own 30 run out first.
+  # test (ubuntu-latest) and test (macos-latest) pass when every leg of theirs does.
   go-linux:
     name: go (ubuntu-latest, ${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -32,9 +33,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: race, run: [lint, race, chaos, e2e, swarms, memory] }
+          - { part: race, run: [lint, race, chaos, swarms, memory] }
           - { part: property, run: [property, conformance], minutes: 35 }
           - { part: builds, run: [platforms, release, crash] }
+          - { part: e2e, run: [e2e, redteam], minutes: 35 }
+          - { part: committee-1, run: [committee], minutes: 35 }
+          - { part: committee-2, run: [committee], minutes: 35 }
     steps: &go
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -63,12 +67,30 @@ jobs:
         # runs on hosted runners, whose CPUs differ from job to job, and grows with each test it gains.
         run: go test -race $([ "$RUNNER_OS" = macOS ] && echo "-timeout 600s -short" || echo "-timeout 450s") ./...
       - name: chaos
+        # The committee's chaos tests run on Linux: their epochs on the fake drand are too short for macOS's runners under
+        # -race, where a successor's first entry can come after the test's wait.
         if: contains(matrix.run, 'chaos')
-        run: go test -tags faults -race -timeout 600s -run TestChaos ./internal/e2e/
+        run: go test -tags faults -race -timeout 600s -run TestChaos $([ "$RUNNER_OS" = macOS ] && echo -skip TestChaosCommittee) ./internal/e2e/
       - name: e2e tests the race job skips
-        # Two swarms through tens of tasks, and the exit tests again on rules 4: too slow under -race for its budget.
+        # Two swarms through tens of tasks, the exit tests again on rules 4, a rules-5 graph of tasks through claim
+        # windows, two audited code changes on one head, and the formal models' behaviors kept in testdata/traces
+        # replayed on the Go code: too slow under -race for its budget. The rules-5 ring's claims each wait out a claim
+        # window and its audits draw a panel, about 4 minutes in all.
         if: contains(matrix.run, 'e2e')
-        run: go test -count=1 -timeout 600s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove' ./internal/e2e/
+        run: go test -count=1 -timeout 1500s -run 'TestDrawCollusionRing|TestRules4ExitAfterBridgesRestart|TestRules4ExitWhoseBaseFewReplicasHold|TestRules4MoveAndExitDontBothTakeOver|TestRules4SecondExitAfterACrashWhileRepointing|TestRules4RelayFollowsTheSwarm|TestRelayTakesOnlyMembersOfARules4Swarm|TestRules4RelayRefusesAnExitPastAPassedMove|TestRules5RelayFollowsAnExitByItsCertificate|TestAllocWorksTheGraph|TestReview5AuditOutlivesAMovedHead|TestExitTraces' ./internal/e2e/
+      - name: committee e2e tests the race job skips
+        # Every TestCommittee e2e test, the rules-5 committee's epochs, handoffs, exits and relay replacements, most of
+        # them too slow under -race for its 300 s: split in two by the order go test lists them, a leg each. Each takes
+        # about 13 minutes; the 25 minutes go test gets end before the job's 35, so a test that hangs prints its stack.
+        if: contains(matrix.run, 'committee')
+        run: |
+          tests=$(go test -list '^TestCommittee' ./internal/e2e/ | grep '^Test' | awk -v s=${{ matrix.part == 'committee-2' && 1 || 0 }} 'NR % 2 == s' | paste -sd'|' -)
+          go test -count=1 -timeout 1500s -run "^(${tests})\$" ./internal/e2e/
+      - name: committee red team
+        # Attacks on a rules-5 committee's hosting with the host's fault modes (docs/rules-5/red-team-hosting.md): too
+        # slow under -race for the chaos job's 600 s.
+        if: contains(matrix.run, 'redteam')
+        run: go test -tags faults -count=1 -timeout 600s -run 'TestChaosCommitteeTenureWithoutATick|TestChaosCommitteeJunkAfterEpochEnd|TestChaosCommitteeOutlivesTheRelaysLimits|TestChaosCommitteeRelayLiesAboutOrder|TestCommitteeHostThatFrozeTakesItsNextTurn' ./internal/e2e/
       - name: three swarms on one host, 5,000 messages
         if: contains(matrix.run, 'swarms')
         run: OAS_HOST_MESSAGES=5000 go test -race -count=1 -timeout 600s -run TestThreeSwarmsOneHost ./internal/e2e/
@@ -77,20 +99,21 @@ jobs:
         if: contains(matrix.run, 'memory')
         run: go test -count=1 -timeout 600s -run 'TestReplicaMemoryPerEntry$' -v ./internal/bridge/
       - name: state property test
-        # 300 random logs replayed in place and through a copy of the state per entry, and rules-4 logs replayed twice,
-        # 10,000 of them on Linux (about 45 CPU-minutes) and the default 300 on macOS's slower runners; without -race,
-        # which only slows it.
+        # 300 random logs replayed in place and through a copy of the state per entry, rules-4 logs and 500 rules-5 logs
+        # replayed twice (10,000 rules-4 logs on Linux, about 45 CPU-minutes, and the default 300 on macOS's slower
+        # runners), and two rings through thousands of tasks, without -race, which only slows it.
         if: contains(matrix.run, 'property')
         run: |
           if [ "$RUNNER_OS" = Linux ]; then export OAS_PROPERTY_LOGS4=10000; fi
-          go test -count=1 -timeout 1800s -run 'TestProperty|TestRollback|TestDrawCollusionRingByChance' ./internal/state/
+          go test -count=1 -timeout 1800s -run 'TestProperty|TestRollback|TestDrawCollusionRingByChance|TestRules5CollusionRingByChance' ./internal/state/
       - name: conformance vectors
         # conformance/ must be what this code writes, and the rules must replay its state logs; then an independent
-        # checker on the Python standard library passes every wire and log vector, checks each state log's chains,
-        # and replays the state logs through its own state machine to the same verdicts and roots.
+        # checker on the Python standard library passes every wire, log, map, exit and beacon vector (BLS pairings
+        # included), checks each rules 1-3 state log's chains, and replays every state log, rules 1 to 5, through its
+        # own state machine to the same verdicts, roots and final states.
         if: contains(matrix.run, 'conformance')
         run: |
-          go test -count=1 -timeout 300s -run 'VectorsCurrent|TestStateVectors' ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/
+          go test -count=1 -timeout 300s -run 'VectorsCurrent|TestStateVectors' ./internal/conformance/ ./internal/state/ ./internal/smt/ ./internal/beacon/ ./internal/exitcert/
           python3 conformance/python/check.py conformance
       - name: no fault modes in a release build
         if: contains(matrix.run, 'release')
@@ -138,7 +161,8 @@ jobs:
   go-macos:
     name: go (macos-latest, ${{ matrix.part }})
     # The same steps but those that need Linux (every platform's build, the replica's memory, the crash test's tmpfs and
-    # the three swarms' 5,000 messages) and the e2e tests the race job skips, which Linux's faster runners take alone.
+    # the three swarms' 5,000 messages) and the e2e tests the race job skips and the committee's red team, which Linux's
+    # faster runners take alone.
     runs-on: macos-latest
     timeout-minutes: ${{ matrix.minutes || 20 }}
     strategy:

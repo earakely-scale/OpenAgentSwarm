@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
@@ -113,15 +114,20 @@ func (b *Bridge) checkStateLocked(cp *tlog.Checkpoint, raw []byte) error {
 	return errors.New("fork detected: the checkpoint names a state the entries don't give")
 }
 
-// baseStateLocked says whether a notice's base note may stand under rules 4: it names no state, or the state this
-// replica holds at the base. Call with b.mu held.
+// baseStateLocked says whether a notice's base note may stand under rules 4: it names no state (under rules 5 it must),
+// or the state this replica holds at the base. Call with b.mu held.
 func (b *Bridge) baseStateLocked(cp *tlog.Checkpoint) bool {
 	claimed, err := cp.StateRoot()
 	if err != nil {
 		return false
 	}
-	if claimed == "" || b.st.RulesIn() < 4 {
+	if b.st.RulesIn() < 4 {
 		return true
+	}
+	if claimed == "" {
+		// A rules-5 host always names the state, which the relay needs to check an exit's certificate: a note without
+		// it decides nothing at the relay, so it mustn't decide for bridges either.
+		return b.st.RulesIn() < 5
 	}
 	want, ok := b.stateRootAtLocked(cp.Size)
 	return !ok || want == claimed
@@ -129,7 +135,7 @@ func (b *Bridge) baseStateLocked(cp *tlog.Checkpoint) bool {
 
 // withBase adds to a rules-4 notice's proof the moving leaf of the state at the notice's base, proved against the
 // state root its base note names: the relay lets a host.failure decide only where no move or a move to its target has
-// taken effect by the base, and a host.move only where its move has.
+// taken effect by the base, or a rules-5 handoff froze the log, and a host.move only where its move has.
 func (b *Bridge) withBase(m proto.Message, p *relay.Proof) *relay.Proof {
 	a, ok := m.Action()
 	var n exitNotice
@@ -146,13 +152,68 @@ func (b *Bridge) withBase(m proto.Message, p *relay.Proof) *relay.Proof {
 		b.log.Printf("relay: can't prove the state at the base of %d entries: %v", n.Statement.BaseSize, err)
 		return p
 	}
-	lp := sm.Prove("moving")
+	lp, el := sm.Prove("moving"), sm.Prove(exitcert.SummaryKey)
 	out := relay.Proof{}
 	if p != nil {
 		out = *p
 	}
 	out.Moving = &relay.Leaf{Key: lp.Key, Found: lp.Found, Value: lp.Value, Proof: lp.Proof}
+	out.Electorate = &relay.Leaf{Key: el.Key, Found: el.Found, Value: el.Value, Proof: el.Proof}
+	if b.st.RulesIn() >= 5 {
+		// Under a rules-5 committee an exit may skip the member a handoff froze the log for: the handoff leaf shows the
+		// relay the base is one.
+		if hp := sm.Prove("handoff"); hp.Found {
+			out.Handoff = &relay.Leaf{Key: hp.Key, Found: hp.Found, Value: hp.Value, Proof: hp.Proof}
+		}
+		// The policy at the base names the relays the takeover leaves the swarm on (a voted change waiting for it,
+		// the backup), which a relay that takes the swarm up after it checks against the decision.
+		pp := sm.Prove("policy")
+		out.BasePolicy = &relay.Leaf{Key: pp.Key, Found: pp.Found, Value: pp.Value, Proof: pp.Proof}
+	}
 	return &out
+}
+
+// tenureCertLocked is the certificate of the exit that began this tenure when its base ran rules 5: the signatures its
+// host.exit carries, one per principal, proved against the state at the base, which a relay needs before it follows
+// the swarm here. It is nil after a move, before rules 5 and in the first tenure; it is built once a tenure, by a
+// replay to the base. Call with b.mu held.
+func (b *Bridge) tenureCertLocked() *exitcert.Certificate {
+	if b.st.Tenure == 0 || b.frozen != nil || b.tenureBase < 1 || b.tenureBase >= b.entries.len() {
+		return nil
+	}
+	// The cache is the base entry's, not the base index's: an exit that skips a handoff's winner starts from the
+	// frozen log the winner took over, and the rebuild puts its host.exit, which carries the certificate, at the same
+	// index as the winner's, which carries none.
+	id := b.idAtLocked(b.tenureBase)
+	if b.tenureCertAt == b.tenureBase && b.tenureCertID == id {
+		return b.tenureCert
+	}
+	b.tenureCert, b.tenureCertAt, b.tenureCertID = nil, b.tenureBase, id
+	r := b.entries.reader(&b.tree)
+	m, err := r.decoded(b.tenureBase)
+	r.close()
+	if err != nil {
+		return nil
+	}
+	a, ok := m.Action()
+	var exit struct {
+		state.ExitStatement
+		Signatures []proto.Message `json:"signatures"`
+	}
+	if !ok || a.Kind != "host.exit" || a.Decode(&exit) != nil || len(exit.Signatures) == 0 {
+		return nil // a voted move: the moving leaf at the base proves it
+	}
+	base, err := b.stateAtLocked(b.tenureBase)
+	if err != nil || base.RulesIn() < 5 {
+		return nil
+	}
+	c, err := base.ExitCertificate(exit.ExitStatement, exit.Signatures)
+	if err != nil {
+		b.log.Printf("relay: can't certify the exit at entry %d: %v", b.tenureBase, err)
+		return nil
+	}
+	b.tenureCert = c
+	return c
 }
 
 // ProveLeafAt returns a leaf of this replica's state map after its first size entries, the state a rules-4 host's

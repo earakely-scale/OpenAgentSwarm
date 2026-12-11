@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
@@ -46,6 +47,7 @@ type loadLog struct {
 	n       int64
 	created int
 	chain   *beacon.Signer // signs the rounds; the genesis pins its key
+	rules   int            // the genesis's rules version; 0 for the newest this build applies
 }
 
 func newLoadLog(tb testing.TB, path string, seed uint64) *loadLog {
@@ -100,7 +102,7 @@ func (g *loadLog) send(a *loadActor, action any, text string, to []string) bool 
 func (g *loadLog) genesis(members int) {
 	founder := &loadActor{id: "founder", key: g.key()}
 	gen := state.Genesis{Kind: "swarm.genesis", Name: "load", Goal: "Carry a load", Join: state.Join{Mode: "open"},
-		HostKey: proto.DIDKey(g.host.key.Public().(ed25519.PublicKey)), Rules: state.RulesVersion,
+		HostKey: proto.DIDKey(g.host.key.Public().(ed25519.PublicKey)), Rules: cmp.Or(g.rules, state.RulesVersion),
 		Policy: state.Policy{Voting: "all", MinOpen: 1, MaxOpen: 20, Beacon: &state.Beacon{
 			ChainHash: strings.Repeat("0b", 32), PublicKey: g.chain.PublicKeyHex(), Period: 3, Scheme: beacon.Scheme}}}
 	if !g.send(founder, gen, "", nil) {

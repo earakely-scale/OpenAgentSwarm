@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -92,6 +93,9 @@ func (b *Bridge) drawNoteLocked(t *state.Task) string {
 		return ""
 	}
 	d := t.Draw
+	if d.Stage > 0 {
+		return stageNote(t, slices.Contains(d.Drawn, b.cfg.Agent))
+	}
 	if d.Unscheduled() {
 		return fmt.Sprintf("%s: its reviewer is drawn from the %d voters who could review it when it was submitted, at "+
 			"rounds the swarm's next tick fixes", t.ID, len(d.Candidates))
@@ -106,13 +110,52 @@ func (b *Bridge) drawNoteLocked(t *state.Task) string {
 	return fmt.Sprintf("%s: %s; from round %d anyone eligible may review it", t.ID, who, d.OpenRound)
 }
 
+// stageNote says where a rules-5 submission's sealed verdicts stand: waiting for the round that decides whether they
+// are audited, audited by a panel, or being revealed. It never says what they are, and no one can read them before
+// their reveal, since any member may be drawn to audit them.
+func stageNote(t *state.Task, drawn bool) string {
+	d := t.Draw
+	first := d.Verdicts[0]
+	if drawn && d.Stage == 1 {
+		return fmt.Sprintf("%s: you were drawn to review it on your own, as a check of another sealed verdict; if "+
+			"fewer than two drawn have reviewed it by round %d, the verdicts given are revealed without yours", t.ID,
+			d.OpenRound)
+	}
+	at := "a round the swarm's next tick fixes"
+	if !d.Unscheduled() && len(d.Rounds) > 0 {
+		at = fmt.Sprintf("round %d", d.Rounds[0])
+	}
+	switch {
+	case d.Stage == 2:
+		due := "within a window of the swarm's next tick"
+		if !d.Unscheduled() {
+			due = fmt.Sprintf("by round %d", d.OpenRound)
+		}
+		return fmt.Sprintf("%s: every drawn reviewer has given its sealed verdict, and their bridges reveal them; the "+
+			"majority of those revealed settles it, and a verdict not revealed %s counts for nothing", t.ID, due)
+	case len(d.Drawn) == 0:
+		return fmt.Sprintf("%s: %s gave its sealed verdict, and whether two more drawn reviewers audit it is decided "+
+			"at %s", t.ID, first.By, at)
+	}
+	return fmt.Sprintf("%s: %s's sealed verdict is audited by %s; if fewer than two of them have reviewed it by "+
+		"round %d, the verdicts given are revealed without the rest", t.ID, first.By, strings.Join(d.Drawn, ", "),
+		d.OpenRound)
+}
+
 // TaskView is a task as this member sees it: for a submission waiting for review, whether the member may review it,
-// why not, and under rules 4 whom the draw picked and when it opens to everyone.
+// why not, and under rules 4 whom the draw picked and when it opens to everyone; under rules 5 what it waits on and who
+// may still contest its claim.
 type TaskView struct {
 	*state.Task
 	CanReview     *bool     `json:"can_review,omitempty"`
 	ReviewRefusal string    `json:"review_refusal,omitempty"`
 	ReviewDraw    *DrawView `json:"review_draw,omitempty"`
+	// Under rules 5: the tasks it needs that aren't accepted yet, and its claim window as a member reads it.
+	WaitingOn []string `json:"waiting_on,omitempty"`
+	ClaimNote string   `json:"claim_note,omitempty"`
+	// YourVerdict is this member's own verdict on the submission while its verdicts wait, sealed until the bridge
+	// reveals it: no other member's view shows it.
+	YourVerdict *YourVerdict `json:"your_verdict,omitempty"`
 }
 
 // DrawView is a rules-4 review draw as a member reads it.
@@ -126,9 +169,17 @@ type DrawView struct {
 
 // taskViewLocked shows t to this member. Call with b.mu held.
 func (b *Bridge) taskViewLocked(t *state.Task) TaskView {
-	v := TaskView{Task: deepCopy(t)}
+	v := TaskView{Task: deepCopy(t), WaitingOn: b.st.UnmetNeeds(t), ClaimNote: windowNote(b.st, t)}
 	if t.Status != "submitted" || t.Submission == nil {
 		return v
+	}
+	if d := v.Task.Draw; t.VerdictsWait() {
+		for i := range d.Verdicts { // revealed ones too: a reveal no one answers has the submission drawn afresh
+			if d.Verdicts[i].By != b.cfg.Agent {
+				d.Verdicts[i].Decision = ""
+			}
+		}
+		v.YourVerdict = b.yourVerdictLocked(t)
 	}
 	err := b.st.CanReview(t, b.cfg.Agent)
 	ok := err == nil
@@ -446,6 +497,8 @@ func (b *Bridge) api() http.Handler {
 			Rationale string `json:"rationale"`
 			// Reconfirms names a conflicted rules-4 proposal to re-confirm; its type and value fill in when left out.
 			Reconfirms string `json:"reconfirms"`
+			// Force sends a policy.set the committee guard refuses (committeeGuard): the person's call, from a terminal.
+			Force bool `json:"force"`
 		}
 		if err := decode(r, &in); err != nil {
 			fail(w, err)
@@ -465,6 +518,13 @@ func (b *Bridge) api() http.Handler {
 			fail(w, err)
 			return
 		}
+		warning, err := b.committeeGuard(r.Context(), in.Type, in.Value)
+		if err != nil && !in.Force {
+			fail(w, err)
+			return
+		} else if err != nil {
+			warning = "sent anyway: " + err.Error()
+		}
 		action := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": in.Type,
 			"value": in.Value}, "rationale": in.Rationale}
 		if in.Reconfirms != "" {
@@ -476,6 +536,7 @@ func (b *Bridge) api() http.Handler {
 			return
 		}
 		res.Proposal = state.ShortID("p-", res.ID)
+		res.Warning = warning
 		j(w, res)
 	})
 	mux.HandleFunc("POST /vote-policy", func(w http.ResponseWriter, r *http.Request) {
@@ -501,15 +562,27 @@ func (b *Bridge) api() http.Handler {
 			// Person says the person cast this vote themselves: their answer to the agent's question, or oas vote
 			// in a terminal. Once the vote is sent it ends the first-vote rule; nothing else trusts it.
 			Person bool `json:"person"`
+			// Force sends a yes the committee guard refuses, as on /propose.
+			Force bool `json:"force"`
 		}
 		if err := decode(r, &in); err != nil {
 			fail(w, err)
 			return
 		}
-		thread := ""
+		thread, warning := "", ""
 		for _, p := range b.Proposals() {
-			if p.ID == in.Proposal {
-				thread = p.Thread
+			if p.ID != in.Proposal {
+				continue
+			}
+			thread = p.Thread
+			if in.Choice == "yes" && p.Status == "open" {
+				var err error
+				if warning, err = b.committeeGuard(r.Context(), p.Type, p.Value); err != nil && !in.Force {
+					fail(w, err)
+					return
+				} else if err != nil {
+					warning = "sent anyway: " + err.Error()
+				}
 			}
 		}
 		res, err := b.Send(r.Context(), map[string]any{"oas": "vote.cast", "proposal": in.Proposal, "choice": in.Choice},
@@ -524,6 +597,7 @@ func (b *Bridge) api() http.Handler {
 				return
 			}
 		}
+		res.Warning = warning
 		j(w, res)
 	})
 	mux.HandleFunc("POST /contest", func(w http.ResponseWriter, r *http.Request) {
@@ -582,6 +656,31 @@ func (b *Bridge) api() http.Handler {
 			return
 		}
 		send(w, r, map[string]any{"oas": "principal.delegate", "agent": in.Agent}, "", nil, "")
+	})
+	mux.HandleFunc("GET /vouch-card", func(w http.ResponseWriter, r *http.Request) {
+		c, err := b.VouchCard(r.URL.Query().Get("member"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, c)
+	})
+	mux.HandleFunc("POST /vouch", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Member string `json:"member"`
+		}
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		b.mu.Lock()
+		err := b.st.CanVouch(b.cfg.Agent, in.Member)
+		b.mu.Unlock()
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, r, map[string]any{"oas": "member.vouch", "member": in.Member}, "", nil, "")
 	})
 	mux.HandleFunc("POST /rotate-key", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

@@ -19,13 +19,16 @@ import (
 var faults = struct {
 	sync.Mutex
 	refused          map[*Swarm]map[string]bool
+	hostRefused      map[*Host]map[string]bool
 	stalled, rewrite map[*Swarm]bool
-}{refused: map[*Swarm]map[string]bool{}, stalled: map[*Swarm]bool{}, rewrite: map[*Swarm]bool{}}
+	noTick           map[*Host]bool
+}{refused: map[*Swarm]map[string]bool{}, hostRefused: map[*Host]map[string]bool{}, stalled: map[*Swarm]bool{},
+	rewrite: map[*Swarm]bool{}, noTick: map[*Host]bool{}}
 
 func init() {
 	faultRefuse = func(s *Swarm, author string) bool {
 		faults.Lock()
-		on := faults.refused[s][author]
+		on := faults.refused[s][author] || faults.hostRefused[s.h][author]
 		faults.Unlock()
 		if on {
 			return true
@@ -45,6 +48,11 @@ func init() {
 		faults.Lock()
 		defer faults.Unlock()
 		return faults.stalled[s]
+	}
+	faultNoTick = func(s *Swarm) bool {
+		faults.Lock()
+		defer faults.Unlock()
+		return faults.noTick[s.h]
 	}
 	faultServe = func(s *Swarm, out []Entry) []Entry {
 		faults.Lock()
@@ -71,6 +79,25 @@ func (s *Swarm) Refuse(author string, on bool) {
 		faults.refused[s] = map[string]bool{}
 	}
 	faults.refused[s][author] = on
+}
+
+// RefuseEverywhere makes the host refuse an author's messages in every swarm it serves or takes over, and leave them
+// out of what it logs from the relay when it takes a swarm over: a committee member that censors from its first entry.
+func (h *Host) RefuseEverywhere(author string, on bool) {
+	faults.Lock()
+	defer faults.Unlock()
+	if faults.hostRefused[h] == nil {
+		faults.hostRefused[h] = map[string]bool{}
+	}
+	faults.hostRefused[h][author] = on
+}
+
+// NoTicksEverywhere makes the host log no clock.tick in any swarm it serves or takes over, while it logs everything
+// else, epoch.end at its term's end included: a committee member whose tenures carry no state root of their own.
+func (h *Host) NoTicksEverywhere(on bool) {
+	faults.Lock()
+	defer faults.Unlock()
+	faults.noTick[h] = on
 }
 
 // FaultSwarm is a swarm this host serves, for setting its faults.

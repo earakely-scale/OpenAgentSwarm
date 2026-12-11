@@ -10,10 +10,12 @@
 package smt
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -136,6 +138,100 @@ func Verify(root Hash, key string, found bool, value []byte, p Proof) error {
 	}
 	if h != root {
 		return fmt.Errorf("smt: the proof gives root %s, not %s", h, root)
+	}
+	return nil
+}
+
+// MultiProof shows several keys' values at once: for each key, in the order of their paths, how deep its leaf sits,
+// and the hashes of the subtrees beside the paths that hold none of the keys, in depth-first order, left first. Where
+// paths share a stretch the hashes beside it are carried once, and where the keys are most of a subtree's few hashes
+// are left, so it grows about with the keys, not with the keys times the depth.
+type MultiProof struct {
+	Depths []int  `json:"depths"`
+	Hashes []Hash `json:"hashes"`
+}
+
+// KV is a key and the exact bytes of its value.
+type KV struct {
+	Key   string
+	Value []byte
+}
+
+// VerifyMulti checks that each key in leaves holds exactly its value under root. The keys must be distinct; their
+// order doesn't matter.
+func VerifyMulti(root Hash, leaves []KV, p MultiProof) error {
+	if len(leaves) == 0 {
+		return errors.New("smt: a multiproof of no keys")
+	}
+	if len(p.Depths) != len(leaves) {
+		return fmt.Errorf("smt: the multiproof gives %d depths for %d keys", len(p.Depths), len(leaves))
+	}
+	type leaf struct{ k, h Hash }
+	ls := make([]leaf, len(leaves))
+	for i, kv := range leaves {
+		k := KeyHash(kv.Key)
+		ls[i] = leaf{k, LeafHash(k, ValueHash(kv.Value))}
+	}
+	slices.SortFunc(ls, func(a, b leaf) int { return bytes.Compare(a.k[:], b.k[:]) })
+	for i := 1; i < len(ls); i++ {
+		if ls[i].k == ls[i-1].k {
+			return errors.New("smt: the multiproof names a key twice")
+		}
+	}
+	next := 0
+	sibling := func() (Hash, error) {
+		if next == len(p.Hashes) {
+			return Empty, errors.New("smt: the multiproof runs out of hashes")
+		}
+		next++
+		return p.Hashes[next-1], nil
+	}
+	var walk func(lo, hi, depth int) (Hash, error)
+	walk = func(lo, hi, depth int) (Hash, error) {
+		if hi-lo == 1 {
+			d := p.Depths[lo]
+			if d < depth || d > MaxDepth {
+				return Empty, fmt.Errorf("smt: the multiproof puts a leaf at depth %d, off its path", d)
+			}
+			if d == depth {
+				return ls[lo].h, nil
+			}
+		} else if depth == MaxDepth {
+			return Empty, errors.New("smt: the multiproof's keys share a whole path")
+		}
+		mid := lo
+		for mid < hi && Bit(ls[mid].k, depth) == 0 {
+			mid++
+		}
+		var l, r Hash
+		var err error
+		if mid > lo {
+			l, err = walk(lo, mid, depth+1)
+		} else {
+			l, err = sibling()
+		}
+		if err != nil {
+			return Empty, err
+		}
+		if mid < hi {
+			r, err = walk(mid, hi, depth+1)
+		} else {
+			r, err = sibling()
+		}
+		if err != nil {
+			return Empty, err
+		}
+		return NodeHash(l, r), nil
+	}
+	h, err := walk(0, len(ls), 0)
+	if err != nil {
+		return err
+	}
+	if next != len(p.Hashes) {
+		return fmt.Errorf("smt: the multiproof has %d hashes left over", len(p.Hashes)-next)
+	}
+	if h != root {
+		return fmt.Errorf("smt: the multiproof gives root %s, not %s", h, root)
 	}
 	return nil
 }

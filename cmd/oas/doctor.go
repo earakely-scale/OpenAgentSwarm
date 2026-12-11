@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -50,7 +51,7 @@ type doctorStatus struct {
 		Signers []string `json:"signers"`
 	} `json:"checkpoint"`
 	Relay *struct {
-		Name    string `json:"name"`
+		relayView
 		Waiting int    `json:"waiting"`
 		Proof   *int64 `json:"membership_proof"`
 	} `json:"relay"`
@@ -65,9 +66,14 @@ type doctorStatus struct {
 	} `json:"key_rotation"`
 }
 
+// alarmQuote is a Go-quoted string in an alarm, what another party said (a relay's refusal of a post), whose words
+// don't sort the alarm.
+var alarmQuote = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
 // alarmSeverity sorts an alarm by its kind: a finding that the host misbehaved or that this build can't follow the
 // swarm fails the check; a degraded service warns; a record of an exit already made is history.
 func alarmSeverity(a string) string {
+	a = alarmQuote.ReplaceAllString(a, `""`)
 	for _, k := range []string{"FORK", "FRAUD", "CENSORED", "SPLIT", "ROLLBACK", "DISPUTED", "UPGRADE", "KEY:",
 		"breaks the rules", "doesn't verify", "bad entry"} {
 		if strings.Contains(a, k) {
@@ -240,6 +246,17 @@ func doctor(dir string) []check {
 			"joined; if it doesn't, run oas verify"})
 	default:
 		cs = append(cs, check{"relay", "ok", st.Relay.Name + ", nothing waiting", ""})
+	}
+	if st.Relay != nil && st.Relay.Mailbox != nil {
+		if st.Relay.Mailbox.Waiting > 0 {
+			list := strings.TrimSuffix(st.Relay.URL, "/") + "/witness/logs"
+			cs = append(cs, check{"mailbox", "warn", st.Relay.mailboxLine() + ": until the witness quorum cosigns " +
+				"them no notice there decides anything, so a handoff waits", "have every witness the policy names " +
+				"read " + list + ": an oas witness reads it through its hosts' lists by default; one run with " +
+				"--follow-lists=false, or an older one, needs --log-list " + list})
+		} else {
+			cs = append(cs, check{"mailbox", "ok", st.Relay.mailboxLine(), ""})
+		}
 	}
 	if st.Failing != "" {
 		cs = append(cs, check{"harness", "fail", st.Failing, "run the harness yourself in the workspace to see " +

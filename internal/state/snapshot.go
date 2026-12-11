@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/smt"
 )
 
@@ -199,9 +200,10 @@ func (e *SnapshotMismatch) Error() string {
 }
 
 type snapshotLoader struct {
-	fields  map[string]json.RawMessage
-	maps    map[string]map[string]json.RawMessage
-	credits map[string]json.RawMessage // credits/<id>, by member
+	fields     map[string]json.RawMessage
+	maps       map[string]map[string]json.RawMessage
+	credits    map[string]json.RawMessage // credits/<id>, by member
+	electorate bool
 }
 
 func (l *snapshotLoader) add(lf SnapshotLeaf) error {
@@ -211,6 +213,14 @@ func (l *snapshotLoader) add(lf SnapshotLeaf) error {
 			return fmt.Errorf("snapshot: leaf %q twice", lf.Key)
 		}
 		l.credits[key] = lf.Value
+		return nil
+	}
+	if lf.Key == exitcert.SummaryKey {
+		// Derived from the rest under rules 5 (electorate.go): the root check computes it again.
+		if l.electorate {
+			return fmt.Errorf("snapshot: leaf %q twice", lf.Key)
+		}
+		l.electorate = true
 		return nil
 	}
 	known := false

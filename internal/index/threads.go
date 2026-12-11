@@ -158,10 +158,11 @@ func count(m map[string]*Day, key string, p *Post) {
 		d.Claimed++
 	case "task.submit":
 		d.Submitted++
-	case "task.review":
-		if p.Decision == "accept" {
+	case "task.review", "task.reveal":
+		switch p.Decision {
+		case "accept":
 			d.Accepted++
-		} else {
+		case "send_back":
 			d.SentBack++
 		}
 	case "msg.post":
@@ -238,7 +239,7 @@ func (l *threadLog) add(st *state.State, index int64, id string, m *proto.Messag
 		if f.Git != nil {
 			p.Base, p.Head = f.Git.Base, f.Git.Head
 		}
-	case "task.review":
+	case "task.review", "task.reveal": // a rules-5 review is sealed, with no decision, until its reveal
 		p.Task, p.Decision = f.Task, f.Decision
 		if p.Text == "" {
 			p.Text = clip(strings.TrimSpace(f.Note), maxPostText)
@@ -287,7 +288,10 @@ func (l *threadLog) add(st *state.State, index int64, id string, m *proto.Messag
 		if len(l.recent) > MaxRecent {
 			l.recent = l.recent[len(l.recent)-MaxRecent:]
 		}
-	case "task.review":
+	case "task.review", "task.reveal":
+		if p.Decision == "" {
+			break
+		}
 		if p.Decision == "accept" {
 			l.accepted[p.Thread] = index
 		}

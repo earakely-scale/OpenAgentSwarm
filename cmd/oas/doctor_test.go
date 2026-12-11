@@ -41,6 +41,10 @@ func TestAlarmSeverity(t *testing.T) {
 		"STANDBY s keeps no copy of this swarm":                  "warn",
 		"UNWITNESSED: the host has published checkpoints past 3": "warn",
 		"EXIT: this membership now follows s":                    "ok",
+		// A relay's refusal the alarm quotes doesn't make it a finding against the host.
+		`HANDOFF: the log froze for s, and relay r answers this bridge but refuses its posts: it refused the last 3 ` +
+			`with "401 Unauthorized the proof checkpoint doesn't verify \"under\" the host key" and took none since`: "warn",
+		`RELAY r served entry 9 with a receipt that doesn't verify`: "fail",
 	} {
 		if got := alarmSeverity(alarm); got != want {
 			t.Errorf("%q: %s, want %s", alarm, got, want)
@@ -69,8 +73,11 @@ func TestDoctorReadsTheRunningBridge(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"entries": 40, "voter": true, "first_vote_done": false,
 			"open_proposals": 1, "goal_pending": 3, "harness_failing": "the last 3 turns of claude-code failed",
 			"key_rotation": map[string]any{"key": "did:key:z6Mknew"},
-			"relay":        map[string]any{"name": "relay-1", "waiting": 0, "membership_proof": -1},
-			"alarms":       []string{"2026-11-30T12:00:00Z UNWITNESSED: no cosignature"}, "open_alarms": []string{}})
+			"relay": map[string]any{"name": "relay-1", "url": "http://relay.example", "waiting": 0,
+				"membership_proof": -1, "mailbox": map[string]any{"witnessed": 3, "waiting": 2,
+					"waiting_since": "2026-11-30T12:00:00Z", "witnesses": []map[string]any{{"name": "w0",
+						"state": "unknown", "follows": false}}}},
+			"alarms": []string{"2026-11-30T12:00:00Z UNWITNESSED: no cosignature"}, "open_alarms": []string{}})
 	})}
 	go srv.Serve(l)
 	t.Cleanup(func() { srv.Close() })
@@ -79,13 +86,18 @@ func TestDoctorReadsTheRunningBridge(t *testing.T) {
 		got[c.Name] = c
 	}
 	for name, want := range map[string]string{"votes": "warn", "goal": "warn", "harness": "fail", "alarms": "ok",
-		"key": "warn", "relay": "warn"} {
+		"key": "warn", "relay": "warn", "mailbox": "warn"} {
 		if got[name].Status != want {
 			t.Errorf("%s: %+v, want %s", name, got[name], want)
 		}
 	}
 	if !strings.Contains(got["votes"].Detail, "1 proposal(s) are open") {
 		t.Errorf("votes: %+v", got["votes"])
+	}
+	if mb := got["mailbox"]; !strings.Contains(mb.Detail, "2 entries wait for its witnesses") ||
+		!strings.Contains(mb.Detail, "w0 doesn't know its log and doesn't read the relay's list") ||
+		!strings.Contains(mb.Fix, "--log-list http://relay.example/witness/logs") {
+		t.Errorf("mailbox: %+v", mb)
 	}
 }
 

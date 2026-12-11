@@ -28,6 +28,12 @@ func fakeBridge(t *testing.T, dir string) *[]string {
 		}
 		w.Write([]byte(`[{"index":4,"kind":"msg.post","from":"bob","text":"I agree, the goal is out of date"}]`))
 	})
+	mux.HandleFunc("POST /task", func(w http.ResponseWriter, r *http.Request) {
+		// What the bridge answers for a task sent while the log is frozen for a change of host.
+		w.Write([]byte(`{"index":-1,"id":"sha256:ab","task":"t-ab12","relay_entry":15,"relayed":"sent to the relay as ` +
+			`entry 15: the log is frozen while standby-c takes the swarm over, so the host logs nothing now; the ` +
+			`next host logs the relay's messages, this one among them, before anything of its own"}`))
+	})
 	mux.HandleFunc("POST /vote", func(w http.ResponseWriter, r *http.Request) {
 		var in voteIn
 		json.NewDecoder(r.Body).Decode(&in)
@@ -247,5 +253,33 @@ func TestProposeNeedsARationale(t *testing.T) {
 		"rationale": "tasks t-1 and t-2 show the members moved on"})
 	if isErr || len(proposed) != 1 || proposed[0].Rationale != "tasks t-1 and t-2 show the members moved on" {
 		t.Fatalf("a proposal with a rationale: %v %s %+v", isErr, out, proposed)
+	}
+}
+
+// TestARelayedTaskIsNoError checks that swarm_create_task passes on the bridge's answer for a task sent while the log
+// is frozen for a change of host as a result, with the relay entry and what happens to it, not as an error.
+func TestARelayedTaskIsNoError(t *testing.T) {
+	dir, err := os.MkdirTemp("", "mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	fakeBridge(t, dir)
+	ctx := context.Background()
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := newServer(func(context.Context) (string, error) { return dir, nil }).Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	out, isErr := callTool(t, cs, "swarm_create_task", map[string]any{"title": "partition", "body": "split it",
+		"criteria": "it splits"})
+	if isErr || !strings.Contains(out, `"relay_entry": 15`) || !strings.Contains(out, `"relayed": "sent to the relay`) {
+		t.Fatalf("a task sent while the log is frozen: error %v, %s", isErr, out)
 	}
 }

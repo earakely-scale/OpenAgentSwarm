@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"math"
+	"slices"
 	"sort"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -36,6 +37,12 @@ func wilsonLower(k, n int) float64 {
 // noteRecordLocked counts a task.review into the reviewer's and the worker's records. Call with b.mu held, after the
 // entry applied.
 func (b *Bridge) noteRecordLocked(eff state.Effect) {
+	if b.st.RulesIn() >= 5 {
+		b.noteAskedLocked(eff)
+	}
+	for _, id := range eff.Settled {
+		b.noteOutcomeLocked(id)
+	}
 	if eff.Kind != "task.review" {
 		return
 	}
@@ -52,7 +59,7 @@ func (b *Bridge) noteRecordLocked(eff state.Effect) {
 		}
 		return b.records[id]
 	}
-	if t.Draw != nil {
+	if t.Draw != nil && len(t.Draw.Verdicts) == 0 {
 		for _, d := range t.Draw.Drawn {
 			if d != eff.Author {
 				rec(d).DrawnSkipped++
@@ -61,6 +68,9 @@ func (b *Bridge) noteRecordLocked(eff state.Effect) {
 	}
 	reviewer, worker := rec(eff.Author), rec(t.Submission.By)
 	reviewer.Reviews++
+	if t.Draw != nil && len(t.Draw.Verdicts) > 0 {
+		return // rules 5: the outcome counts once the verdicts settle it (noteOutcomeLocked)
+	}
 	if t.Status == "accepted" && t.Reviewer == eff.Author {
 		reviewer.AcceptsGiven++
 		worker.Accepted++
@@ -105,4 +115,59 @@ func (b *Bridge) Records() map[string]Record {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.recordsLocked()
+}
+
+// noteAskedLocked keeps, for each rules-5 submission waiting for its verdicts, every member drawn for it in any stage,
+// since a stage's draw names only its own: a new submission starts afresh. Call with b.mu held, after the entry
+// applied.
+func (b *Bridge) noteAskedLocked(eff state.Effect) {
+	if eff.Kind == "task.submit" {
+		delete(b.asked, eff.Task)
+	}
+	for _, id := range eff.Drawn {
+		t := b.st.Tasks[id]
+		if t == nil || t.Draw == nil {
+			continue
+		}
+		if b.asked == nil {
+			b.asked = map[string][]string{}
+		}
+		for _, d := range t.Draw.Drawn {
+			if !slices.Contains(b.asked[id], d) {
+				b.asked[id] = append(b.asked[id], d)
+			}
+		}
+	}
+}
+
+// noteOutcomeLocked counts the outcome of a rules-5 submission whose verdicts settled it into its worker's record, an
+// accept into the record of the member whose verdict it was, and each member drawn for it who gave no verdict as a
+// draw it let pass. Call with b.mu held, after the entry applied.
+func (b *Bridge) noteOutcomeLocked(id string) {
+	t := b.st.Tasks[id]
+	if t == nil || t.Submission == nil {
+		return
+	}
+	if b.records == nil {
+		b.records = map[string]*Record{}
+	}
+	rec := func(id string) *Record {
+		if b.records[id] == nil {
+			b.records[id] = &Record{}
+		}
+		return b.records[id]
+	}
+	for _, d := range b.asked[id] {
+		if !slices.ContainsFunc(t.Draw.Verdicts, func(v state.Verdict) bool { return v.By == d }) {
+			rec(d).DrawnSkipped++
+		}
+	}
+	delete(b.asked, id)
+	switch {
+	case t.Status == "accepted":
+		rec(t.Submission.By).Accepted++
+		rec(t.Reviewer).AcceptsGiven++
+	case !t.Rebase: // an accept on a head that moved meanwhile goes back to rebase, neither accepted nor sent back
+		rec(t.Submission.By).SentBack++
+	}
 }

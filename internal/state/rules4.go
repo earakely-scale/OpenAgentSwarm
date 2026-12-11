@@ -323,29 +323,35 @@ func parsePolicyChange4(v string) (policyChange4, error) {
 	if err := readValue(v, &c); err != nil {
 		return c, fmt.Errorf("a policy change is a JSON object of policy fields: %w", err)
 	}
+	return c, c.check(false)
+}
+
+// check checks a policy change's rules-4 fields; more says a later rules version's field is set, so the change sets
+// something even with none of these.
+func (c policyChange4) check(more bool) error {
 	p := c.PolicyChange
 	if p.MinOpen != nil || p.MaxOpen != nil {
-		return c, errors.New("rules 4 opens each change type for its own window: set windows, not min_open_rounds or " +
+		return errors.New("rules 4 opens each change type for its own window: set windows, not min_open_rounds or " +
 			"max_open_rounds")
 	}
 	if p.Listed == nil && p.Lease == nil && p.Standbys == nil && p.Relay == nil && p.Witnesses == nil &&
-		p.WitnessQuorum == nil && c.GovChange.empty() {
-		return c, errors.New("a policy change must set something")
+		p.WitnessQuorum == nil && c.GovChange.empty() && !more {
+		return errors.New("a policy change must set something")
 	}
 	if p.Lease != nil && (*p.Lease == 0 || *p.Lease > maxWindowRounds) {
-		return c, errors.New("round counts must be between 1 and ten times the default maximum")
+		return errors.New("round counts must be between 1 and ten times the default maximum")
 	}
 	if p.Standbys != nil {
 		if err := checkStandbys(*p.Standbys, true); err != nil {
-			return c, err
+			return err
 		}
 	}
 	if p.Relay != nil && *p.Relay != (Relay{}) {
 		if err := checkRelay(p.Relay); err != nil {
-			return c, err
+			return err
 		}
 	}
-	return c, c.GovChange.check(true)
+	return c.GovChange.check(true)
 }
 
 // CharterChange is a charter.set value: the charter fields it sets, each left out to keep it.
@@ -550,8 +556,9 @@ func excludesCustodial(typ string) bool {
 }
 
 // electorate4 is a rules-4 proposal's electorate: the voting agent of each voter principal with tenure by minRound,
-// without the subject's principal, with custodial principals left out or capped, and which of them are dormant.
-func (s *State) electorate4(typ, subject string, minRound uint64) (agents, dormant []string) {
+// without the subject's principal, with custodial principals left out or capped, which of them are dormant, and
+// under rules 5's vouching which are its third.
+func (s *State) electorate4(typ, subject string, minRound uint64) (agents, dormant, third []string) {
 	since := map[string]uint64{}
 	for id, m := range s.Members {
 		if !s.IsVoter(id) {
@@ -574,21 +581,35 @@ func (s *State) electorate4(typ, subject string, minRound uint64) (agents, dorma
 
 // seats is the electorate of a sorted list of principals: each one's voting agent now, custodial principals left out
 // of the types they don't vote on and elsewhere capped at half the others, the earliest joined first, and which of
-// the agents are dormant.
-func (s *State) seats(typ string, principals []string) (agents, dormant []string) {
+// the agents are dormant. Under rules 5's vouching, unvouched principals, custodial ones included, are seated as
+// seatUnvouched says, as the electorate's third, and the others counted are the vouched.
+func (s *State) seats(typ string, principals []string) (agents, dormant, third []string) {
 	byPrincipal := s.principalAgents()
 	var plain []string
-	var custodial []*Member
+	var custodial, unvouched []*Member
 	for _, p := range principals {
 		va := votingAgentOf(s, p, byPrincipal[p])
 		if va == "" {
 			continue
 		}
-		if m := s.Members[va]; m.Custodial {
+		switch m := s.Members[va]; {
+		case s.unvouched(m): // custodial or not, so a farm can't take both caps
+			unvouched = append(unvouched, m)
+		case m.Custodial:
 			custodial = append(custodial, m)
-		} else {
+		default:
 			plain = append(plain, va)
 		}
+	}
+	if len(unvouched) > 0 {
+		awake := 0
+		for _, a := range plain {
+			if !s.dormantAgent(s.Members[a]) {
+				awake++
+			}
+		}
+		agents = s.seatUnvouched(typ, unvouched, awake)
+		third = slices.Sorted(slices.Values(agents))
 	}
 	if !excludesCustodial(typ) {
 		sort.Slice(custodial, func(i, j int) bool {
@@ -608,7 +629,7 @@ func (s *State) seats(typ string, principals []string) (agents, dormant []string
 			dormant = append(dormant, a)
 		}
 	}
-	return agents, dormant
+	return agents, dormant, third
 }
 
 // holdsRole says whether a member holds a role, provisionally or not.
@@ -784,14 +805,22 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		}
 		return ruleMajority, typ, m.Principal, nil
 	case "member.remove":
+		if m := s.Members[value]; m != nil && m.Left && !m.Removed && s.VouchingOn() != nil {
+			// Under vouching a member that left is removed as one that stays is, so that leaving first doesn't spare
+			// its vouchers the bond (sybil.md, "Bonds").
+			return ruleMargin, typ, m.Principal, nil
+		}
 		m, err := member(value)
 		if err != nil {
 			return "", "", "", err
 		}
 		return ruleMargin, typ, m.Principal, nil
 	case "policy.set":
-		c, err := parsePolicyChange4(value)
+		c, err := s.parsePolicy(value)
 		if err != nil {
+			return "", "", "", err
+		}
+		if err := s.checkPolicy5(c); err != nil {
 			return "", "", "", err
 		}
 		if c.Witnesses != nil || c.WitnessQuorum != nil {
@@ -880,7 +909,7 @@ func (s *State) leaves(typ, value string) []string {
 		// Removed, not left: an agent leaving doesn't stop the ban of its principal.
 		return []string{"member/" + value + "/removed"}
 	case "policy.set":
-		c, _ := parsePolicyChange4(value)
+		c, _ := s.parsePolicy(value)
 		var out []string
 		raw, _ := json.Marshal(c)
 		var named map[string]json.RawMessage
@@ -1024,13 +1053,13 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 			}
 		}
 		p.MinRound, p.MaxRound = s.Round, satAdd(s.Round, s.reconfirmRounds())
-		p.Electorate, p.Dormant = s.seats(typ, s.stillVoting(old.Electorate))
+		p.Electorate, p.Dormant, p.Third = s.seats(seatType(typ, p.Rule), s.stillVoting(old.Electorate))
 		s.touchProposal(old)
 		old.ReconfirmedBy = pid
 	} else {
 		w := s.window(window)
 		p.MinRound, p.MaxRound = satAdd(s.Round, w.Min), satAdd(s.Round, w.Max)
-		p.Electorate, p.Dormant = s.electorate4(typ, subject, p.MinRound)
+		p.Electorate, p.Dormant, p.Third = s.electorate4(seatType(typ, rule), subject, p.MinRound)
 	}
 	if _, dup := s.Proposals[pid]; dup {
 		return "", errors.New("proposal id collision")
@@ -1087,7 +1116,8 @@ func (s *State) vote4(mem *Member, p *Proposal, choice string) (string, error) {
 	p.Votes[mem.ID] = choice
 	if p.QuorumRound == 0 && p.Rule != ruleVoter {
 		yes, no, abstain, out := p.Tally()
-		if n := yes + no + abstain + out; n > 0 && yes >= Quorum(n) {
+		vYes, vNo, vAbstain, vOut := p.VouchedTally()
+		if n := yes + no + abstain + out; n > 0 && yes >= Quorum(n) && vYes >= Quorum(vYes+vNo+vAbstain+vOut) {
 			p.QuorumRound = s.Round
 			if end := satAdd(s.Round, s.extensionRounds()); end > p.MaxRound {
 				p.MaxRound = end
@@ -1191,16 +1221,25 @@ func (s *State) decide4(p *Proposal) string {
 	yes, no, abstain, out := p.Tally()
 	full := len(p.Electorate)
 	rest := full - yes - no - abstain // outstanding and dormant: every vote that could still come
+	// With a third (rules 5's vouching), the vouched seats' yes must also meet the quorum of their own N, at each point
+	// as the whole vote's does, so the third adds to a decision but never makes one. Without one these add nothing.
+	vYes, vFull, vRest, vClose := yes, full, rest, yes+no+abstain+out
+	if len(p.Third) > 0 {
+		var vNo, vAbstain, vOut int
+		vYes, vNo, vAbstain, vOut = p.VouchedTally()
+		vFull = full - len(p.Third)
+		vRest, vClose = vFull-vYes-vNo-vAbstain, vYes+vNo+vAbstain+vOut
+	}
 	if s.Round >= p.MinRound {
-		if passes4(p.Rule, yes, no+rest, full) {
+		if passes4(p.Rule, yes, no+rest, full) && vYes >= Quorum(vFull) {
 			return "pass"
 		}
-		if !passes4(p.Rule, yes+rest, no, full) {
+		if !passes4(p.Rule, yes+rest, no, full) || vYes+vRest < Quorum(vFull) {
 			return "fail"
 		}
 	}
 	if s.Round >= p.MaxRound {
-		if passes4(p.Rule, yes, no, yes+no+abstain+out) {
+		if passes4(p.Rule, yes, no, yes+no+abstain+out) && vYes >= Quorum(vClose) {
 			return "pass"
 		}
 		return "fail"
@@ -1335,9 +1374,29 @@ func (s *State) applyProposal4(p *Proposal) {
 			s.ban(m.Principal)
 		}
 	case "policy.set":
-		c, _ := parsePolicyChange4(p.Value)
+		c, _ := s.parsePolicy(p.Value)
+		wasOn, relay := s.CommitteeOn() != nil, s.Policy.Relay
 		s.setPolicy(c.PolicyChange)
 		s.setGov(c.GovChange)
+		s.setCommittee(c, wasOn)
+		s.setRelays5(c, wasOn, relay)
+		s.setVouching(c)
+		if c.Audit != nil {
+			if *c.Audit == (AuditPolicy{}) {
+				s.Policy.Audit = nil
+			} else {
+				a := *c.Audit
+				s.Policy.Audit = &a
+			}
+		}
+		if c.Claims != nil {
+			if *c.Claims == (ClaimsPolicy{}) {
+				s.Policy.Claims = nil
+			} else {
+				cl := *c.Claims
+				s.Policy.Claims = &cl
+			}
+		}
 	case "host.move":
 		sb := s.standbyNamed(p.Value)
 		if sb == nil {
@@ -1347,6 +1406,12 @@ func (s *State) applyProposal4(p *Proposal) {
 		if s.Moving != nil {
 			// No move writes its precondition, the standbys: another move decided with it applied first.
 			conflict = "the swarm is already moving to " + s.Moving.Name
+			break
+		}
+		if s.RulesIn() >= 5 && sb.Key == s.HostKey {
+			// Under a rules-5 committee the host stays a standby, and a turn may make the standby a move names the host
+			// while the vote is open. Frozen for it, the log would wait for a host.exit no rule takes.
+			conflict = p.Value + " hosts the swarm already"
 			break
 		}
 		moving := *sb
@@ -1404,6 +1469,7 @@ func (s *State) grantVote(p *Proposal, member string) string {
 
 // ban removes every current agent of a principal and strikes them from every open proposal.
 func (s *State) ban(principal string) {
+	s.forfeitVouches(principal)
 	var gone []string
 	for _, id := range slices.Sorted(maps.Keys(s.Members)) {
 		if m := s.Members[id]; m.Principal == principal && !m.Removed {
@@ -1417,7 +1483,8 @@ func (s *State) ban(principal string) {
 }
 
 // strike takes agents out of every open proposal, and every lazy one still open to objection, whose electorate is the
-// vote's an objection turns it into: its electorate, votes, dormant list and objections, so its N goes down by them.
+// vote's an objection turns it into: its electorate, votes, dormant list, objections and third, so its N goes down by
+// them.
 func (s *State) strike(agents []string) {
 	for _, p := range s.Proposals { // each proposal's change depends only on itself
 		if p.Status != "open" && !p.objectable() {
@@ -1436,6 +1503,7 @@ func (s *State) strike(agents []string) {
 			delete(p.Votes, a)
 			p.Dormant = without(p.Dormant, a)
 			p.Objections = without(p.Objections, a)
+			p.Third = without(p.Third, a)
 		}
 	}
 }
@@ -1570,11 +1638,16 @@ func (s *State) seat(principal, agent string) {
 				if custodial && excludesCustodial(p.Type) {
 					p.Electorate = without(p.Electorate, e)
 					p.Objections = without(p.Objections, e)
+					p.Third = without(p.Third, e)
 					break
 				}
 				p.Electorate = slices.Clone(p.Electorate)
 				p.Electorate[i] = agent
 				sort.Strings(p.Electorate)
+				if slices.Contains(p.Third, e) { // the principal keeps its place in the third
+					p.Third = append(without(p.Third, e), agent)
+					sort.Strings(p.Third)
+				}
 				break
 			}
 		}
@@ -1665,7 +1738,7 @@ func (s *State) UpgradeSupport() (yes, of int) {
 	byPrincipal := s.principalAgents()
 	for p := range voters { // a count: the order doesn't matter
 		va := s.Members[votingAgentOf(s, p, byPrincipal[p])]
-		if va == nil || s.dormantAgent(va) {
+		if va == nil || s.dormantAgent(va) || s.unvouched(va) {
 			continue
 		}
 		of++
@@ -1803,8 +1876,9 @@ func (s *State) NeedsTick() bool {
 
 // NextDeadline is the earliest round past the swarm's at which a tick changes something here: a claimed task's lease
 // lapsing, a proposal's window opening or closing, a provisional change becoming final, a review draw or its opening
-// to everyone, a scheduled upgrade's round or lapse; a draw whose rounds wait for a tick is due at once. A host ticks
-// then rather than at its next interval. ok is false when nothing waits on the clock.
+// to everyone, a scheduled upgrade's round or lapse, a committee host's term ending, a rules-5 claim window's close or
+// draw; a draw or claim window whose rounds wait for a tick, or a term already over, is due at once. A host ticks then
+// rather than at its next interval. ok is false when nothing waits on the clock.
 func (s *State) NextDeadline() (round uint64, ok bool) {
 	consider := func(r uint64) {
 		if r > s.Round && (!ok || r < round) {
@@ -1814,6 +1888,12 @@ func (s *State) NextDeadline() (round uint64, ok bool) {
 	for _, t := range s.Tasks {
 		if t.Status == "claimed" {
 			consider(satAdd(t.LeaseUntil, 1))
+		}
+		if w := t.Window; w != nil {
+			if w.Unscheduled() {
+				return s.Round, true
+			}
+			consider(w.Pending(s.Round))
 		}
 		if t.Status == "submitted" && t.Draw != nil {
 			if t.Draw.Unscheduled() {
@@ -1837,6 +1917,12 @@ func (s *State) NextDeadline() (round uint64, ok bool) {
 	if s.Upgrade != nil {
 		consider(s.Upgrade.Round)
 		consider(s.Upgrade.LapseRound)
+	}
+	if end, on := s.TermEnd(); on && s.Moving == nil && s.Round > 0 {
+		if end <= s.Round {
+			return s.Round, true
+		}
+		consider(end)
 	}
 	return round, ok
 }

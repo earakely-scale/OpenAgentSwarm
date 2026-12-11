@@ -18,12 +18,16 @@ func (v *vw) drawTask(worker *actor) string {
 	return tid
 }
 
-// submitted has the founder create a task and worker claim and submit it, with no tick after, and returns its id.
+// submitted has the founder create a task and worker claim and submit it, with no tick after (under rules 5, none after
+// the tick at its claim window's close), and returns its id.
 func (v *vw) submitted(worker *actor) string {
 	v.t.Helper()
 	mustOK(v.t, v.apply(v.founder, map[string]any{"oas": "task.create", "title": "Drawn"}, ""))
 	tid := ShortID("t-", v.founder.last)
 	mustOK(v.t, v.apply(worker, map[string]any{"oas": "task.claim", "task": tid}, ""))
+	if v.st.Tasks[tid].Window != nil {
+		v.settle(tid) // rules 5 holds a submission until its claim window closes
+	}
 	mustOK(v.t, v.apply(worker, map[string]any{"oas": "task.submit", "task": tid, "claim": v.st.Tasks[tid].Claim,
 		"summary": "done"}, ""))
 	return tid
@@ -221,7 +225,7 @@ func drawVectors() []vector {
 			t2 := v.drawTask(v.by["m01"])
 			id, m := v.host.msg(c.t, v.st.SwarmID, map[string]any{"oas": "clock.tick",
 				"round": v.drawOf(t1).Rounds[0], "signature": sigFor(v.drawOf(t1).Rounds[0]), "root": v.st.Root()}, "")
-			eff, err := v.st.ApplyTx(v.index, id, m)
+			eff, err := v.applyTx(v.index, id, m)
 			mustOK(c.t, err)
 			v.index++
 			v.host.n, v.host.last = v.host.n+1, id

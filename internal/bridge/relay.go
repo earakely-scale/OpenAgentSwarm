@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
 // HostRefusal is a JSON-RPC error the host answered a message with.
@@ -57,6 +59,7 @@ type RelayedEntry struct {
 	entry    relay.Entry
 	m        proto.Message
 	key      string // the did:key that signed it
+	n        uint64 // its place in its author's chain
 	searched int64  // how much of the log was looked through for it
 }
 
@@ -77,17 +80,50 @@ type tickAt struct {
 	round uint64
 }
 
-// replicaRejects reports whether the rules, as this replica stands, would refuse m.
+// replicaRejects reports whether the rules, as this replica stands, would refuse m. Under rules 5 a log frozen for a
+// takeover (a committee's handoff, a passed move) refuses every member's message only until the next host's host.exit,
+// which logs what the relay holds before its first tick: m is checked as it applies once the log moves on, after this
+// member's messages the relay holds ahead of it, so a message sent during a handoff goes to the relay rather than back
+// to its author.
 func (b *Bridge) replicaRejects(m proto.Message) bool {
 	b.mu.Lock()
 	c, idx := b.st.Clone(), b.entries.len()
+	var ahead []*pendingMsg
+	if c.Moving != nil && c.RulesIn() >= 5 {
+		c.Moving, c.Handoff = nil, nil
+		ahead = b.pendingChainLocked()
+	}
 	b.mu.Unlock()
 	id, _, err := proto.ID(m)
 	if err != nil {
 		return true
 	}
+	for _, p := range ahead {
+		if p.id == id {
+			break
+		}
+		if _, err := c.ApplyTx(idx, p.id, p.m); err != nil {
+			return true
+		}
+		idx++
+	}
 	_, err = c.ApplyTx(idx, id, m)
 	return err != nil
+}
+
+// pendingChainLocked is this member's messages the relay holds and the log doesn't yet, in chain order: the pending one,
+// then those sent after it while the log was frozen. Call with b.mu held.
+func (b *Bridge) pendingChainLocked() []*pendingMsg {
+	if b.pending == nil {
+		return nil
+	}
+	return append([]*pendingMsg{b.pending}, b.later...)
+}
+
+// handingOnLocked says whether the log is frozen for a change of host under rules 5, with a relay to send to: the host
+// takes no member's message until the next host's host.exit, which logs the relay's first. Call with b.mu held.
+func (b *Bridge) handingOnLocked() bool {
+	return b.st.Moving != nil && b.st.RulesIn() >= 5 && b.st.Policy.Relay != nil
 }
 
 // deliver sends a signed message to the host and waits for it in the log. When the host refuses a message this
@@ -131,42 +167,70 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 		}
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if !b.holdsLocked(res.Index, res.ID) {
 		b.alarm(fmt.Sprintf("the host put another entry at index %d than the one it acknowledged", res.Index))
+		b.mu.Unlock()
 		return res, errors.New("log index mismatch")
 	}
+	b.mu.Unlock()
+	b.forgetUploads(m)
 	return res, nil
 }
 
-// toRelay posts m to the policy's relay and keeps it pending, or returns cause when there is no relay.
+// toRelay posts m to the policy's relay and keeps it pending, or returns cause when there is no relay. While the log
+// is frozen for a change of host (rules 5), that is how a message is sent: it is chained after this member's messages
+// the relay already holds, and the answer says the relay took it, not that sending failed.
 func (b *Bridge) toRelay(ctx context.Context, m proto.Message, id string, cause error) (Result, error) {
 	b.mu.Lock()
-	rp := b.st.Policy.Relay
+	rp := b.orderingRelayLocked()
+	handing := b.handingOnLocked()
+	moving := ""
+	if b.st.Moving != nil {
+		moving = b.st.Moving.Name
+	}
 	b.mu.Unlock()
 	if rp == nil {
 		return Result{}, cause
 	}
 	// Recorded before the post, so a bridge stopped right after it still resends what the relay holds. A message it
 	// can't record (a full disk) isn't relayed: a restart would forget it, and the host would be found censoring it.
-	if err := b.setPending(&pendingMsg{m: m, id: id, relayIndex: -1}); err != nil {
+	if err := b.holdPending(&pendingMsg{m: m, id: id, relayIndex: -1}); err != nil {
 		return Result{}, fmt.Errorf("%v; and it can't be relayed, since this bridge can't record it: %w", cause, err)
 	}
 	e, err := b.postRelay(ctx, *rp, m, id)
 	if err != nil {
-		b.setPending(nil)
+		b.dropPending(id)
 		return Result{}, fmt.Errorf("%v; the relay didn't take it either: %w", cause, err)
 	}
-	b.setPending(&pendingMsg{m: m, id: id, relayIndex: e.Index})
+	b.holdPending(&pendingMsg{m: m, id: id, relayIndex: e.Index})
 	b.log.Printf("relay: posted %s as entry %d: %v", id, e.Index, cause)
+	if handing {
+		entry := e.Index
+		return Result{ID: id, Index: -1, RelayEntry: &entry, Relayed: fmt.Sprintf("sent to the relay as entry %d: the log "+
+			"is frozen while %s takes the swarm over, so the host logs nothing now; the next host logs the relay's "+
+			"messages, this one among them, before anything of its own, and your bridge checks that it does", e.Index,
+			moving)}, nil
+	}
 	return Result{ID: id, Index: -1}, fmt.Errorf("the host didn't log this message (%v). It is on the relay as entry "+
 		"%d, where every member sees it, and your bridge keeps resending it to the host; nothing else can be sent "+
 		"until the host logs it", cause, e.Index)
 }
 
 // postRelay posts m to the relay with the swarm's genesis and, under rules 4, this member's proof of membership. When
-// the relay asks for a newer proof than this replica's, it catches up and proves again once.
+// the relay asks for a newer proof than this replica's, it catches up and proves again once. How the relay answered in
+// the end is noted for the handoff alarm (noteRelayPostLocked).
 func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message, id string) (relay.Entry, error) {
+	e, status, proved, err := b.submitProved(ctx, rp, m, id)
+	b.mu.Lock()
+	b.noteRelayPostLocked(rp, status, proved, err)
+	b.mu.Unlock()
+	return e, err
+}
+
+// submitProved is postRelay but for noting the answer: the entry, the status of the relay's last answer, and whether
+// the post it answered carried a proof of membership.
+func (b *Bridge) submitProved(ctx context.Context, rp state.Relay, m proto.Message, id string) (relay.Entry, int, bool,
+	error) {
 	sub := relay.Submission{Message: m}
 	sub.Genesis, sub.Proof = b.relayCredentials()
 	sub.Proof = b.withBase(m, sub.Proof)
@@ -176,10 +240,270 @@ func (b *Bridge) postRelay(ctx context.Context, rp state.Relay, m proto.Message,
 		b.CheckCheckpoint(ctx)
 		if _, p := b.relayCredentials(); p != nil && (sub.Proof == nil || p.Tick.Index != sub.Proof.Tick.Index) {
 			sub.Proof = b.withBase(m, p)
-			e, _, err = b.submitRelay(ctx, rp, sub, id)
+			e, status, err = b.submitRelay(ctx, rp, sub, id)
 		}
 	}
-	return e, err
+	if status == http.StatusConflict {
+		// A relay the swarm named after its genesis takes it up from the follow note of the relay before.
+		if boot := b.bootstrapFor(ctx, rp); boot != nil {
+			sub.Bootstrap = boot
+			e, status, err = b.submitRelay(ctx, rp, sub, id)
+		}
+	}
+	proved := sub.Proof != nil
+	b.mu.Lock()
+	before := b.relayProofBefore
+	b.mu.Unlock()
+	if (status == http.StatusUnauthorized || status == http.StatusConflict) && before != nil {
+		// A relay that hasn't followed the swarm to this tenure yet takes the proof under the host before; it asks for a
+		// note (409) on a proof of a tenure past its own, which only another relay's note answers. Should it refuse that
+		// one too, the refusal of this tenure's proof is the one that says which log the relay follows.
+		sub.Proof = b.withBase(m, before)
+		if e2, _, err2 := b.submitRelay(ctx, rp, sub, id); err2 == nil {
+			e, err = e2, nil
+		}
+	}
+	return e, status, proved, err
+}
+
+// relayFollow is a relay's follow note, as this bridge last fetched it, and the bridge's own evidence of the first
+// notice of the note's next tenure in that relay's mailbox, from the witnessed copy it read (relay.NoticeEvidence). It
+// is kept in relay-follow.json, so that a bridge restarted once that relay is gone can still take the next one up.
+//
+// Next is the same of the first notice of the tenure after that one: a skip of the next tenure's winner, or the tenure
+// after a decided one, which a relay taken up from the note inherits only on that evidence.
+type relayFollow struct {
+	Relay  state.Relay           `json:"relay"`
+	Follow relay.Follow          `json:"follow"`
+	Own    *relay.NoticeEvidence `json:"own,omitempty"`
+	Next   *relay.NoticeEvidence `json:"next,omitempty"`
+}
+
+// loadFollow reads the follow note this bridge kept, if any.
+func (b *Bridge) loadFollow() {
+	raw, err := os.ReadFile(filepath.Join(b.Dir, "relay-follow.json"))
+	var f relayFollow
+	if err != nil || json.Unmarshal(raw, &f) != nil || f.Follow.Note == "" {
+		return
+	}
+	b.mu.Lock()
+	b.follow = &f
+	b.mu.Unlock()
+}
+
+// keepFollowLocked keeps f as the latest follow note, on disk first when it is new. Evidence of its next tenure's
+// first notice that this bridge found before, for the same relay, is kept with it unless f brings its own. Call with
+// b.mu held.
+func (b *Bridge) keepFollowLocked(f relayFollow) {
+	if !b.keepsNoteLocked(f) {
+		return
+	}
+	if old := b.follow; f.Own == nil && old != nil && old.Relay == f.Relay && old.Own != nil &&
+		evidenceOf(old.Own, f, 1) {
+		f.Own = old.Own
+	}
+	if old := b.follow; f.Next == nil && old != nil && old.Relay == f.Relay && old.Next != nil &&
+		evidenceOf(old.Next, f, 2) {
+		f.Next = old.Next
+	}
+	if b.follow != nil && b.follow.Relay == f.Relay && b.follow.Follow.Note == f.Follow.Note &&
+		b.follow.Own == f.Own && b.follow.Next == f.Next {
+		return
+	}
+	raw, _ := json.Marshal(f)
+	if err := durable.WriteFile(filepath.Join(b.Dir, "relay-follow.json"), raw, 0o600); err != nil {
+		b.log.Printf("relay: can't keep the relay's follow note: %v", err)
+	}
+	b.follow = &f
+}
+
+// keepsNoteLocked says whether f, a follow note just fetched, may replace the note kept. A relay that lies may sign a
+// note at any tenure of a log it makes up, and take a relay that only waits up from it (relay.takesUp); the note
+// such a relay then signs is no bootstrap that takes it back to the swarm. So a note isn't kept when it is of a tenure
+// past the one this replica follows, of this replica's tenure under another log than this replica's, or before the
+// kept note's tenure, or of that tenure under another log: the kept note, which a relay can be taken back with, stays.
+// Call with b.mu held.
+func (b *Bridge) keepsNoteLocked(f relayFollow) bool {
+	v, err := relay.ViewFollow(f.Follow.Note, f.Relay.VKey)
+	if err != nil || v.Tenure > b.st.Tenure {
+		return false
+	}
+	name, _, _ := strings.Cut(b.cfg.HostVKey, "+")
+	if v.Tenure == b.st.Tenure && v.Origin != name+"/s/"+b.cfg.SwarmID+"/"+strconv.Itoa(b.st.Tenure) {
+		return false
+	}
+	if old := b.follow; old != nil {
+		if o, err := relay.ViewFollow(old.Follow.Note, old.Relay.VKey); err == nil &&
+			(v.Tenure < o.Tenure || v.Tenure == o.Tenure && v.Origin != o.Origin) {
+			return false
+		}
+	}
+	return true
+}
+
+// fetchFollow fetches rp's follow note for the swarm and checks its signature.
+func (b *Bridge) fetchFollow(ctx context.Context, rp state.Relay) (relay.Follow, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(rp.URL, "/")+"/relay/v1/"+
+		b.cfg.SwarmID+"/follow", nil)
+	if err != nil {
+		return relay.Follow{}, err
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return relay.Follow{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return relay.Follow{}, fmt.Errorf("relay answered %s", resp.Status)
+	}
+	var f relay.Follow
+	if err := json.NewDecoder(io.LimitReader(resp.Body, relay.MaxBody)).Decode(&f); err != nil {
+		return relay.Follow{}, err
+	}
+	text, err := tlog.OpenNote([]byte(f.Note), rp.VKey)
+	if err != nil || !strings.HasPrefix(text, relay.FollowHeader+"\n") {
+		return relay.Follow{}, errors.New("the relay's follow note doesn't verify")
+	}
+	return f, nil
+}
+
+// keepFollow fetches the follow note of the relay this bridge reads, when the policy names a relay to come after it
+// (a voted change waiting for the next takeover, or a backup), or a committee hosts the swarm: that relay takes the
+// swarm up from it, and once this one is gone, from the copy kept here. Under a committee it is kept before any relay
+// after is named: a vote may name one while the relay is lost before this bridge reads it again, and a relay taken up
+// from a note kept before the vote finds itself named by the proof the bridge posts it. A relay's note changes only
+// with a post, so it is fetched again only after a read that took entries (grew), so that it carries any decision this
+// bridge acted on, or when the note kept isn't this relay's. Each note is checked against the entries this bridge took
+// (judgeFollowLocked).
+func (b *Bridge) keepFollow(ctx context.Context, rp state.Relay, grew bool) {
+	b.mu.Lock()
+	after := b.st.Policy.NextRelay != nil || b.st.Policy.BackupRelay != nil || b.st.Policy.Committee != nil
+	stale := b.follow == nil || b.follow.Relay != rp
+	b.mu.Unlock()
+	if !after || !grew && !stale {
+		return
+	}
+	if f, err := b.fetchFollow(ctx, rp); err == nil {
+		b.mu.Lock()
+		own, next := b.judgeFollowLocked(rp, f)
+		b.keepFollowLocked(relayFollow{Relay: rp, Follow: f, Own: own, Next: next})
+		b.mu.Unlock()
+	}
+}
+
+// judgeFollowLocked checks a follow note of rp, the relay this bridge reads, against the entries it took from rp's
+// mailbox, each under a checkpoint the witness quorum cosigned: it returns the evidence of the first notice of the
+// note's next tenure there, the one this bridge acted on, which a relay taken up from the note inherits as its
+// decision (relay.Bootstrap), unless the note names another relay's decision. A note that claims its decision is
+// that first notice while the entries show another lies: the bridge raises FORK and keeps the portable proof in
+// relay-fork.json, unless that holds a proof that rp showed two histories of its mailbox. It goes on reading rp: the
+// lie misleads only a relay taken up from the note, which this bridge's evidence corrects, while rp's witnessed
+// mailbox still orders the swarm; finding rp lost for it mid-handoff would race a replacement against the incoming
+// member's move. It also returns the evidence of the first notice of the tenure after (next), which a successor
+// inherits a skip or a Then of that tenure by. Call with b.mu held.
+func (b *Bridge) judgeFollowLocked(rp state.Relay, f relay.Follow) (*relay.NoticeEvidence, *relay.NoticeEvidence) {
+	v, err := relay.ViewFollow(f.Note, rp.VKey)
+	if err != nil || b.mailbox == nil || b.mailbox.VKey != rp.VKey || b.relayName != rp.Name {
+		return nil, nil
+	}
+	evidence := func(i int64) *relay.NoticeEvidence {
+		for _, r := range b.relayed {
+			if r.Index == i {
+				return b.mailbox.Evidence(i, r.entry.Message)
+			}
+		}
+		return nil
+	}
+	firstOf := func(k int) *RelayedEntry {
+		for _, r := range b.relayed {
+			if tenure, ok := relay.NoticeTenure(r.m); ok && tenure == k {
+				return r
+			}
+		}
+		return nil
+	}
+	var next *relay.NoticeEvidence
+	if r := firstOf(v.Tenure + 2); r != nil {
+		next = evidence(r.Index)
+	}
+	first := firstOf(v.Tenure + 1)
+	if first == nil {
+		return nil, next
+	}
+	// Kept for a note that names rp's own decision, or one that names no deciding relay: a note without firsts (an old
+	// relay's, or a relay that stamps disowning its decision), or a decision with no By (taken over from an old note, or
+	// disowned). The successor takes it only where the note's own word doesn't stand (relay.inheritWitnessed).
+	own := evidence(first.Index)
+	if own == nil || v.Decided != "" && v.By != rp.VKey && v.By != "" {
+		return nil, next
+	}
+	if v.Claim >= 0 {
+		proof := own
+		if v.Claim < first.Index {
+			proof = evidence(v.Claim) // the claimed entry, which isn't the first notice
+		}
+		if proof != nil {
+			fork := &relay.Fork{Swarm: b.cfg.SwarmID, Relay: rp.VKey, Checkpoint: proof.Checkpoint, Note: f.Note,
+				Entry: proof}
+			if fork.Check() == nil && !b.lied[rp.VKey] && !b.forkedLocked(&rp) {
+				if werr := b.keepLieLocked(fork); werr != nil {
+					b.log.Printf("relay: can't keep the proof of the relay's lying note: %v", werr)
+				}
+				b.alarm(fmt.Sprintf("FORK: relay %s signed a follow note whose decision of tenure %d isn't the first "+
+					"notice of that tenure in its witnessed mailbox, %s at entry %d, which this bridge acted on. "+
+					"relay-fork.json holds the proof, which anyone with the relay's key can check. A relay that takes "+
+					"the swarm up from the note inherits that first notice instead; voters can replace the relay",
+					rp.Name, v.Tenure+1, first.ID, first.Index))
+			}
+		}
+	}
+	return own, next
+}
+
+// evidenceOf says whether e is evidence of a notice of the tenure ahead tenures past f's note's: the first of the next
+// one (ahead 1), which f's own decision, or one it names no deciding relay of, takes; or of the one after (ahead 2).
+func evidenceOf(e *relay.NoticeEvidence, f relayFollow, ahead int) bool {
+	v, err := relay.ViewFollow(f.Follow.Note, f.Relay.VKey)
+	var m proto.Message
+	if err != nil || json.Unmarshal(e.Message, &m) != nil ||
+		ahead == 1 && v.Decided != "" && v.By != f.Relay.VKey && v.By != "" {
+		return false
+	}
+	tenure, ok := relay.NoticeTenure(m)
+	return ok && tenure == v.Tenure+ahead
+}
+
+// bootstrapFor is the bootstrap that takes rp to the swarm: the follow note of the relay this bridge read before rp,
+// fetched again when that relay answers and this bridge holds no proof against it, else as kept; with this bridge's
+// own evidence of the first notice of its next tenure, and of the tenure after, when it found that relay's, else the
+// relay's. The note kept may be rp's own: a relay that only waits, which a note a relay that lies made up took
+// elsewhere, takes the swarm up again from its own note as it stood when this bridge read it (relay.takesUp).
+func (b *Bridge) bootstrapFor(ctx context.Context, rp state.Relay) *relay.Bootstrap {
+	b.mu.Lock()
+	kept := b.follow
+	forked := kept != nil && b.forkedLocked(&kept.Relay)
+	b.mu.Unlock()
+	if kept == nil {
+		return nil
+	}
+	if kept.Relay.VKey != rp.VKey {
+		if f, err := b.fetchFollow(ctx, kept.Relay); err == nil && !forked {
+			b.mu.Lock()
+			b.keepFollowLocked(relayFollow{Relay: kept.Relay, Follow: f})
+			kept = b.follow
+			b.mu.Unlock()
+		}
+	}
+	boot := kept.Follow.Bootstrap()
+	if kept.Own != nil && evidenceOf(kept.Own, *kept, 1) {
+		boot.Evidence = kept.Own
+	}
+	if kept.Next != nil && evidenceOf(kept.Next, *kept, 2) {
+		boot.Next = kept.Next
+	}
+	return boot
 }
 
 func (b *Bridge) submitRelay(ctx context.Context, rp state.Relay, sub relay.Submission, id string) (relay.Entry, int,
@@ -237,12 +561,18 @@ func (b *Bridge) RelayProof() *relay.Proof {
 // covers with the tick's inclusion proof, and the map proofs of this member's leaf and the policy against the tick's
 // root. A tick past the final checkpoint can't be proven yet, so the proof built at the last tick that could is kept
 // for it, as it is for a tick from before the current tenure's base, which the new host's checkpoint covers but the old
-// host signed. After an exit or a move the proof also shows the checkpoint's tree extends the tenure's base, and the
-// tick's host_key leaf, so a relay still on the old host can follow the swarm here. Call with b.mu held.
+// host signed, until that checkpoint passes the base; under rules 5 the proof then names that tick under the new
+// host's checkpoint, which a relay takes, so a tenure that logs no tick of its own doesn't leave the relay behind.
+// After an exit or a move the proof also shows the checkpoint's tree extends the tenure's base, and the tick's host_key
+// leaf, so a relay still on the old host can follow the swarm here. Call with b.mu held.
 func (b *Bridge) relayProofLocked() *relay.Proof {
 	tick, _, ok := b.st.LatestTick()
+	before := b.st.Tenure > 0 && tick.Index <= b.tenureBase
+	// A proof against a tick before the base is built again once, under the new host's checkpoint.
+	stale := before && b.relayProof != nil && (b.relayProof.Base == nil || b.relayProof.Base.Size != b.tenureBase)
 	if !ok || b.cp == nil || tick.Index >= b.cp.Size || b.st.Policy.Relay == nil ||
-		(b.relayProof != nil && b.relayProof.Tick.Index == tick.Index) || (b.st.Tenure > 0 && tick.Index <= b.tenureBase) {
+		(b.relayProof != nil && b.relayProof.Tick.Index == tick.Index && !stale) ||
+		(before && (b.st.RulesIn() < 5 || b.cp.Size <= b.tenureBase)) {
 		return b.relayProof
 	}
 	mem, err1 := b.st.ProveLeaf("members/" + b.cfg.Agent)
@@ -274,40 +604,99 @@ func (b *Bridge) relayProofLocked() *relay.Proof {
 	leaf := func(lp state.LeafProof) relay.Leaf {
 		return relay.Leaf{Key: lp.Key, Found: lp.Found, Value: lp.Value, Proof: lp.Proof}
 	}
+	if stale {
+		b.relayProofBefore = b.relayProof
+	}
 	b.relayProof = &relay.Proof{Checkpoint: b.cpRaw, Tick: relay.TickProof{Index: tick.Index, Message: bytes.Clone(msg),
 		Inclusion: incl}, Member: leaf(mem), Policy: leaf(pol), Base: base, Host: host}
+	if base != nil {
+		b.relayProof.Exit = b.tenureCertLocked()
+		if b.relayProof.Exit != nil {
+			b.relayProof.BaseNote = b.tenureBaseNote
+		}
+	}
 	return b.relayProof
 }
 
 // pendingFile is pending.json: the message the bridge keeps resending, so a restart keeps resending it. Without it a
-// restarted bridge would forget a message the relay holds, and every member would find the host censoring it.
+// restarted bridge would forget a message the relay holds, and every member would find the host censoring it. Later
+// holds the messages sent after it while a rules-5 log was frozen for a change of host, chained after it.
 type pendingFile struct {
 	Message    proto.Message `json:"message"`
 	RelayIndex int64         `json:"relay_index"`
+	Later      []pendingFile `json:"later,omitempty"`
 }
 
-// setPending holds p (or nothing) as the message to resend, on disk first. It returns an error, holding nothing, when
-// it can't record p.
+// setPending holds p (or nothing) as the message to resend, and nothing after it, on disk first. It returns an error,
+// holding nothing new, when it can't record p.
 func (b *Bridge) setPending(p *pendingMsg) error {
-	path := filepath.Join(b.Dir, "pending.json")
 	if p == nil {
+		return b.savePending(nil)
+	}
+	return b.savePending([]*pendingMsg{p})
+}
+
+// holdPending holds p: as the message to resend when nothing else is pending or p is the one pending, else, sent while
+// the log is frozen for a change of host, after those pending, in place of a copy of it there.
+func (b *Bridge) holdPending(p *pendingMsg) error {
+	b.mu.Lock()
+	chain := b.pendingChainLocked()
+	b.mu.Unlock()
+	for i, q := range chain {
+		if q.id == p.id {
+			chain[i] = p
+			return b.savePending(chain)
+		}
+	}
+	return b.savePending(append(chain, p))
+}
+
+// dropPending stops holding the message id and those chained after it, which the relay didn't take.
+func (b *Bridge) dropPending(id string) {
+	b.mu.Lock()
+	chain := b.pendingChainLocked()
+	b.mu.Unlock()
+	for i, q := range chain {
+		if q.id == id {
+			b.savePending(chain[:i])
+			return
+		}
+	}
+}
+
+// savePending holds chain, this member's messages the relay holds and the log doesn't, in chain order, on disk first.
+func (b *Bridge) savePending(chain []*pendingMsg) error {
+	path := filepath.Join(b.Dir, "pending.json")
+	if len(chain) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			b.log.Printf("relay: %v", err)
 		}
 	} else {
-		raw, _ := json.Marshal(pendingFile{Message: p.m, RelayIndex: p.relayIndex})
+		f := pendingFile{Message: chain[0].m, RelayIndex: chain[0].relayIndex}
+		for _, p := range chain[1:] {
+			f.Later = append(f.Later, pendingFile{Message: p.m, RelayIndex: p.relayIndex})
+		}
+		raw, _ := json.Marshal(f)
 		if err := durable.WriteFile(path, raw, 0o600); err != nil {
 			b.log.Printf("relay: can't record the pending message: %v", err)
 			b.mu.Lock()
-			held := b.pending != nil && b.pending.id == p.id // already on disk, under its earlier relay index
+			held := map[string]bool{}
+			for _, q := range b.pendingChainLocked() {
+				held[q.id] = true // already on disk, under an earlier relay index
+			}
 			b.mu.Unlock()
-			if !held {
-				return err
+			for _, p := range chain {
+				if !held[p.id] {
+					return err
+				}
 			}
 		}
 	}
 	b.mu.Lock()
-	b.pending = p
+	b.pending, b.later = nil, nil
+	if len(chain) > 0 {
+		b.pending, b.later = chain[0], chain[1:]
+	}
 	b.mu.Unlock()
 	return nil
 }
@@ -328,42 +717,97 @@ func (b *Bridge) loadPending() {
 		return
 	}
 	b.pending = &pendingMsg{m: f.Message, id: id, relayIndex: f.RelayIndex}
+	for _, l := range f.Later {
+		if id, _, err := proto.ID(l.Message); err == nil {
+			b.later = append(b.later, &pendingMsg{m: l.Message, id: id, relayIndex: l.RelayIndex})
+		}
+	}
 }
 
 // flushPending resends a pending message to the host. It returns nil once the message is logged, or once the rules
 // can no longer take it (the relay keeps the evidence either way), and an error while it still waits.
 func (b *Bridge) flushPending(ctx context.Context) error {
-	b.mu.Lock()
-	p := b.pending
-	b.mu.Unlock()
-	if p == nil {
-		return nil
+	for {
+		b.mu.Lock()
+		p := b.pending
+		b.mu.Unlock()
+		if p == nil {
+			return nil
+		}
+		b.catchUp(ctx)
+		b.mu.Lock()
+		_, logged := b.loggedLocked(p.id, &p.searched)
+		// Under rules 5 a log frozen for a change of host refuses every member's entry for now, not for good: the next
+		// host takes the message, from the relay first.
+		frozen := b.st.Moving != nil && b.st.RulesIn() >= 5
+		b.mu.Unlock()
+		if !logged && !frozen && b.replicaRejects(p.m) {
+			b.log.Printf("relay: dropping %s, which the rules can no longer take; relay entry %d keeps it", p.id,
+				p.relayIndex)
+			b.popPending(p.id)
+			continue
+		}
+		if !logged {
+			// The relay carries no files: a host that took the swarm over since lacks those the message names.
+			b.uploadNamed(ctx, p.m)
+			if _, err := SendMessage(ctx, b.client, b.swarmURL(), p.m); err == nil {
+				b.catchUp(ctx)
+				b.mu.Lock()
+				_, logged = b.loggedLocked(p.id, &p.searched)
+				b.mu.Unlock()
+			}
+		}
+		if !logged {
+			return fmt.Errorf("your previous message is still waiting for the host; it is on the relay as entry %d",
+				p.relayIndex)
+		}
+		b.popPending(p.id)
 	}
-	b.catchUp(ctx)
+}
+
+// popPending stops holding the pending message id, logged or dropped, and holds the next in its chain in its place.
+func (b *Bridge) popPending(id string) {
 	b.mu.Lock()
-	_, logged := b.loggedLocked(p.id, &p.searched)
+	chain := b.pendingChainLocked()
 	b.mu.Unlock()
-	if !logged && b.replicaRejects(p.m) {
-		b.setPending(nil)
-		b.log.Printf("relay: dropping %s, which the rules can no longer take; relay entry %d keeps it", p.id,
-			p.relayIndex)
-		return nil
+	if len(chain) > 0 && chain[0].id == id {
+		b.savePending(chain[1:])
+		b.forgetUploads(chain[0].m)
 	}
-	if !logged {
-		if _, err := SendMessage(ctx, b.client, b.swarmURL(), p.m); err == nil {
-			b.catchUp(ctx)
-			b.mu.Lock()
-			_, logged = b.loggedLocked(p.id, &p.searched)
-			b.mu.Unlock()
+}
+
+// maxCarrySteps bounds how many exit steps (following, carrying or fetching a tenure) a relay pass takes while each
+// moves the replica on; the next pass goes on from there.
+const maxCarrySteps = 8
+
+// resendCarried sends again this member's own messages from after the bases a carry went back to, once the replica
+// follows a host that serves the swarm by a lifted pause rather than a repoint, which sends them itself.
+func (b *Bridge) resendCarried(ctx context.Context) {
+	if !b.sendMu.TryLock() {
+		return
+	}
+	defer b.sendMu.Unlock()
+	b.mu.Lock()
+	var mine []proto.Message
+	if b.carryCap == 0 {
+		mine, b.carriedMine = b.carriedMine, nil
+	}
+	b.mu.Unlock()
+	for _, m := range mine {
+		if _, err := b.deliver(ctx, m); err != nil {
+			b.log.Printf("exit: resending a message from after a carried base: %v", err)
+			return
 		}
 	}
-	if logged {
-		b.setPending(nil)
-		return nil
-	}
-	return fmt.Errorf("your previous message is still waiting for the host; it is on the relay as entry %d",
-		p.relayIndex)
 }
+
+// faultUnwitnessed, set only in a build with the faults tag (faults.go), has bridges take the relay's entries as it
+// serves them, witnessed or not.
+var faultUnwitnessed func() bool
+
+// RelayChecked says whether this bridge has read the relay and taken the exits and moves it holds into account since
+// it opened: every entry it read then, under a rules-5 committee, under a witnessed checkpoint.
+func (b *Bridge) RelayChecked() bool { return b.relayChecked.Load() }
 
 // relayLoop reads the policy's relay and checks its entries against the log, and resends a pending message.
 func (b *Bridge) relayLoop(ctx context.Context) {
@@ -376,77 +820,120 @@ func (b *Bridge) relayLoop(ctx context.Context) {
 			b.flushPending(ctx)
 			b.sendMu.Unlock()
 		}
-		if err := b.ReadRelay(ctx); err != nil {
-			b.log.Printf("relay: %v", err)
+		read := b.ReadRelay(ctx)
+		if read != nil && !errors.Is(read, errRelayForked) {
+			b.log.Printf("relay: %v", read)
 		}
 		b.pollDrand(ctx)
-		b.progressExit(ctx)
+		b.mu.Lock()
+		b.noteRelayReadLocked(read != nil)
+		b.refusalAlarmLocked()
+		b.mu.Unlock()
+		b.probeLostRelay(ctx)
+		b.watchMailbox(ctx)
+		b.readReplacement(ctx)
+		b.carrySignature(ctx)
+		// A replica that missed tenures follows them one step a pass (carryTenure, then the next notice's entries):
+		// up to maxCarrySteps at once while each moves it on.
+		for i := 0; i < maxCarrySteps; i++ {
+			b.mu.Lock()
+			tenure, size := b.st.Tenure, b.entries.len()
+			b.mu.Unlock()
+			b.progressExit(ctx)
+			b.mu.Lock()
+			moved := b.st.Tenure != tenure || b.entries.len() != size
+			b.mu.Unlock()
+			if !moved || ctx.Err() != nil {
+				break
+			}
+		}
+		if read == nil && !b.relayBehind.Load() {
+			b.relayChecked.Store(true)
+		}
+		b.resendCarried(ctx)
 		b.waitOn(ctx, nil, every)
 	}
 }
 
 // ReadRelay fetches new relay entries, checks each one (the relay's receipt, the author's signature, the swarm), and
-// then checks every entry still waiting against the log.
+// then checks every entry still waiting against the log. Under a rules-5 committee, where the relay's order decides
+// each tenure, it takes an entry only once a checkpoint of the relay's mailbox that the policy's witness quorum
+// cosigned covers it (mailbox.go), so every bridge acts on one history of the mailbox.
 func (b *Bridge) ReadRelay(ctx context.Context) error {
+	ctx = relay.ReaderContext(ctx, b.cfg.Agent)
 	b.mu.Lock()
-	rp := b.st.Policy.Relay
-	if rp != nil && b.relayName != rp.Name {
+	rp := b.readingRelayLocked()
+	rule := b.mailboxRuleLocked()
+	if rp != nil && (b.relayName != rp.Name || b.mailbox == nil || b.mailbox.VKey != rp.VKey ||
+		b.relayRule != rule.key()) {
+		if b.relayName == rp.Name && b.mailbox != nil {
+			b.exitMsgs = nil // read again under another witness rule: its notices come again
+		}
 		b.relayName, b.relayNext, b.relayed = rp.Name, 0, nil
+		b.relayRule, b.mailbox = rule.key(), relay.NewWitnessed(b.cfg.SwarmID, rp.VKey)
+		if b.st.CommitteeOn() != nil {
+			// Another relay orders the swarm from here (a takeover applied a relay change, or the relay is lost): the
+			// notices of the one before decide no tenure it doesn't order.
+			b.exitMsgs = nil
+		}
 	}
-	from := b.relayNext
+	from, mbox := b.relayNext, b.mailbox
+	forced, below := b.forcedState, b.forcedBelow
+	forked := b.forkedLocked(rp)
 	b.mu.Unlock()
 	if rp == nil {
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/relay/v1/%s/messages?from=%d",
-		strings.TrimSuffix(rp.URL, "/"), b.cfg.SwarmID, from), nil)
+	if forked {
+		return errRelayForked
+	}
+	entries, err := relay.FetchEntries(ctx, b.client, rp.URL, b.cfg.SwarmID, from)
 	if err != nil {
 		return err
 	}
-	resp, err := b.client.Do(req)
-	if err != nil {
-		return err
+	if len(entries) == 0 {
+		b.keepFollow(ctx, *rp, false)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("relay answered %s", resp.Status)
-	}
-	var entries []relay.Entry
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&entries); err != nil {
-		return err
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, e := range entries {
-		if e.Index != b.relayNext {
-			return fmt.Errorf("relay served entry %d where %d was due", e.Index, b.relayNext)
-		}
-		rec, err := relay.OpenReceipt(e.Receipt, rp.VKey)
-		if err != nil || rec.Index != e.Index || rec.Swarm != b.cfg.SwarmID {
-			b.alarm(fmt.Sprintf("RELAY %s served entry %d with a receipt that doesn't verify", rp.Name, e.Index))
-			return errors.New("bad relay receipt")
-		}
-		var m proto.Message
-		if err := json.Unmarshal(e.Message, &m); err != nil {
-			return err
-		}
-		id, _, _ := proto.ID(m)
-		meta, err := proto.Verify(m)
-		if id != rec.ID || err != nil || meta.Swarm != b.cfg.SwarmID {
-			b.alarm(fmt.Sprintf("RELAY %s served entry %d whose message doesn't match its receipt", rp.Name, e.Index))
+	var checked []*RelayedEntry
+	for i, e := range entries {
+		r, why := b.checkRelayEntry(*rp, e, from+int64(i))
+		if why != "" {
+			b.mu.Lock()
+			b.alarm(fmt.Sprintf("RELAY %s served entry %d %s", rp.Name, e.Index, why))
+			b.mu.Unlock()
 			return errors.New("bad relay entry")
 		}
-		r := &RelayedEntry{Index: e.Index, ID: id, Author: meta.Author, Round: rec.Round, Status: "waiting", entry: e,
-			m: m, key: meta.Key}
-		if a, ok := m.Action(); ok {
-			r.Kind = a.Kind
-			var v struct {
-				Proposal string `json:"proposal"`
-			}
-			if a.Kind == "vote.cast" && a.Decode(&v) == nil {
-				r.Proposal = v.Proposal
-			}
+		checked = append(checked, r)
+	}
+	var waiting []relay.Entry // read, and not yet under a witnessed checkpoint
+	if rule.on && (faultUnwitnessed == nil || !faultUnwitnessed()) {
+		n, err := b.witnessedPrefix(ctx, *rp, rule, mbox, entries)
+		if err != nil {
+			return err
 		}
+		waiting, checked = entries[n:], checked[:n]
+	} else if err := mbox.TakeUnchecked(entries); err != nil {
+		return err
+	}
+	b.relayBehind.Store(len(waiting) > 0)
+	if b.takeRelayed(rp, mbox, from, checked, waiting, forced, below) {
+		// After the entries are taken, so the note kept carries any decision this bridge acted on.
+		b.keepFollow(ctx, *rp, len(entries) > 0)
+	}
+	return nil
+}
+
+// takeRelayed takes the entries ReadRelay checked into this bridge's view of the relay, unless it was read again
+// meanwhile, and says whether it did.
+func (b *Bridge) takeRelayed(rp *state.Relay, mbox *relay.Witnessed, from int64, checked []*RelayedEntry,
+	waiting []relay.Entry, forced *state.State, below uint64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.mailbox != mbox || b.relayNext != from {
+		return false // read again meanwhile, from the start or by another read
+	}
+	b.noteMailboxLocked(waiting)
+	for _, r := range checked {
 		if r.Kind == "host.failure" || r.Kind == "exit.sign" || r.Kind == "host.move" {
 			r.Status = "exit" // signed outside any author chain; these move an exit, they never enter the log
 			b.exitMsgs = append(b.exitMsgs, r)
@@ -454,25 +941,123 @@ func (b *Bridge) ReadRelay(ctx context.Context) error {
 		b.relayed = append(b.relayed, r)
 		b.relayNext++
 	}
+	owed := false // a message the new host owed, which no witnessed checkpoint covers yet
+	for _, e := range waiting {
+		if rec, err := relay.OpenReceipt(e.Receipt, rp.VKey); err == nil && rec.Round < below {
+			owed = true
+		}
+	}
+	if forced != nil && forced == b.forcedState && !owed {
+		b.forcedRead = true // read after the takeover: it holds every message the new host owed
+	}
 	b.checkRelayedLocked(rp.Name)
-	return nil
+	return true
+}
+
+// checkRelayEntry checks a relay entry read at index want: the relay's receipt of it, and the author's signature on a
+// message of this swarm with the receipt's id. It returns the entry as read, or why it fails.
+func (b *Bridge) checkRelayEntry(rp state.Relay, e relay.Entry, want int64) (*RelayedEntry, string) {
+	if e.Index != want {
+		return nil, fmt.Sprintf("where %d was due", want)
+	}
+	rec, err := relay.OpenReceipt(e.Receipt, rp.VKey)
+	if err != nil || rec.Index != e.Index || rec.Swarm != b.cfg.SwarmID {
+		return nil, "with a receipt that doesn't verify"
+	}
+	var m proto.Message
+	if err := json.Unmarshal(e.Message, &m); err != nil {
+		return nil, "that isn't a message"
+	}
+	id, _, _ := proto.ID(m)
+	meta, err := proto.Verify(m)
+	if id != rec.ID || err != nil || meta.Swarm != b.cfg.SwarmID {
+		return nil, "whose message doesn't match its receipt"
+	}
+	r := &RelayedEntry{Index: e.Index, ID: id, Author: meta.Author, Round: rec.Round, Status: "waiting", entry: e, m: m,
+		key: meta.Key, n: meta.N}
+	if a, ok := m.Action(); ok {
+		r.Kind = a.Kind
+		var v struct {
+			Proposal string `json:"proposal"`
+		}
+		if a.Kind == "vote.cast" && a.Decode(&v) == nil {
+			r.Proposal = v.Proposal
+		}
+	}
+	return r, ""
+}
+
+// mailboxRule is the rule a bridge takes relay entries under: on under a rules-5 committee, with the policy's witness
+// rule and where its witnesses serve.
+type mailboxRule struct {
+	on        bool
+	witnesses []string
+	quorum    int
+	urls      []string
+}
+
+func (r mailboxRule) key() string {
+	if !r.on {
+		return "off"
+	}
+	return fmt.Sprintf("%d %s", r.quorum, strings.Join(r.witnesses, " "))
+}
+
+// mailboxRuleLocked is the rule this bridge takes the relay's entries under now. Call with b.mu held.
+func (b *Bridge) mailboxRuleLocked() mailboxRule {
+	if b.st.CommitteeOn() == nil {
+		return mailboxRule{}
+	}
+	ws, q := b.st.Policy.WitnessRule()
+	r := mailboxRule{on: true, witnesses: ws, quorum: q}
+	for _, w := range b.st.Policy.Witnesses {
+		r.urls = append(r.urls, w.URL)
+	}
+	return r
+}
+
+// witnessedPrefix takes into the bridge's copy of the relay's mailbox log the entries read that a witnessed
+// checkpoint covers, and returns how many: by the relay's checkpoint, and when that one lacks the quorum's
+// cosignatures, by the newest one the witnesses themselves hold. A checkpoint the relay signed that contradicts its
+// receipts raises a FORK alarm with the portable proof, kept in relay-fork.json.
+func (b *Bridge) witnessedPrefix(ctx context.Context, rp state.Relay, rule mailboxRule, mbox *relay.Witnessed,
+	entries []relay.Entry) (int, error) {
+	prove := relay.FetchConsistency(ctx, b.client, rp.URL, b.cfg.SwarmID)
+	cp, _ := relay.FetchCheckpoint(ctx, b.client, rp.URL, b.cfg.SwarmID)
+	n, err := mbox.Take(entries, cp, rule.witnesses, rule.quorum, prove)
+	if err == nil && n < len(entries) && (cp == nil || tlog.Cosigners(cp, rule.witnesses) < rule.quorum) &&
+		len(rule.urls) > 0 {
+		if alt := relay.FetchFromWitnesses(ctx, b.client, rp.VKey, b.cfg.SwarmID, rule.urls); alt != nil {
+			var more int
+			more, err = mbox.Take(entries[n:], alt, rule.witnesses, rule.quorum, prove)
+			n += more
+		}
+	}
+	var fork *relay.Fork
+	if errors.As(err, &fork) {
+		b.mu.Lock()
+		if werr := b.keepForkLocked(fork); werr != nil {
+			b.log.Printf("relay: can't keep the proof of the relay's fork: %v", werr)
+		}
+		b.alarm(fmt.Sprintf("FORK: relay %s showed this bridge a mailbox that a checkpoint it signed contradicts: %v. "+
+			"This bridge takes nothing more from it; relay-fork.json holds the proof, which anyone with the relay's "+
+			"key can check. Voters can replace the relay", rp.Name, fork))
+		b.mu.Unlock()
+	}
+	return n, err
 }
 
 // checkRelayedLocked settles each waiting relay entry: logged, superseded, or, once the log has ticked RelayGrace
 // rounds past its receipt without it, omitted, which is a failure proof. A vote the relay held before its proposal
 // closed, missing from the log, makes the proposal disputed. Call with b.mu held.
 func (b *Bridge) checkRelayedLocked(relayName string) {
+	b.checkForcedLocked(relayName)
 	for _, r := range b.relayed {
 		if r.Status == "logged" || r.Status == "superseded" || r.Status == "exit" {
 			continue
 		}
 		if idx, ok := b.loggedLocked(r.ID, &r.searched); ok {
 			r.Status, r.Logged = "logged", idx
-			continue
-		}
-		if len(state.NamedFiles(r.m)) > 0 {
-			// The relay carries no files: a host that took the swarm over since the author uploaded them lacks them and
-			// can't log the message until its author uploads them again, so leaving it out proves nothing against it.
 			continue
 		}
 		if r.Proposal != "" {
@@ -496,20 +1081,40 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 		if r.Status == "omitted" || b.frozen != nil {
 			continue // frozen on newer rules: it can't say whether the host should log it
 		}
+		if b.st.Moving != nil && b.st.RulesIn() >= 5 {
+			continue // a log frozen for a change of host takes nothing now; the next host owes it
+		}
+		if mem := b.st.Members[r.Author]; mem != nil && r.n > mem.N+1 {
+			// This replica lacks the author's earlier messages, which the host logged and didn't serve it, or didn't
+			// log: it can't judge this one yet, which waits until it catches up rather than counting as superseded.
+			continue
+		}
 		c, idx := b.st.Clone(), b.entries.len()
 		_, err := c.ApplyTx(idx, r.ID, r.m)
 		if errors.Is(err, state.ErrNewerRules) {
 			continue // newer rules than this build applies: it can't say whether the host should log it
 		}
 		if err != nil && r.Proposal == "" {
-			r.Status = "superseded" // the author's chain moved on, or the action no longer applies
+			// The author's chain moved on, or the action no longer applies: so too for a message naming a file, which
+			// would otherwise wait, and stall every host, for good.
+			r.Status = "superseded"
 			continue
 		}
-		// Count the grace from the receipt, or from the current host's first tick if the message reached the relay
-		// before that host took over: it could only have logged the message from then on.
+		if len(state.NamedFiles(r.m)) > 0 {
+			// The relay carries no files: the host can't log a message naming one until its author uploads it, so
+			// leaving it out proves nothing against the host (its author's bridge uploads it and resends).
+			continue
+		}
+		// Count the grace from the receipt, or, for a message that reached the relay before the current host took
+		// over, from this bridge's first drand read in its tenure: it could only have logged the message from then on.
+		// Its first ticks don't say when that was: a host that takes the swarm over ticks first at the rounds its
+		// clock owed, from before it took over (tickUp), as the frozen clock's measure allows.
 		from := r.Round
-		if len(b.tickRounds) > 0 && b.st.Tenure > 0 {
-			from = max(from, b.tickRounds[0].round)
+		if b.st.Tenure > 0 {
+			if b.tenureUnread {
+				continue // no drand read in this tenure yet: it can't say when the host could log the message
+			}
+			from = max(from, b.tenureFrom)
 		}
 		for _, t := range b.tickRounds {
 			if t.round >= from+state.RelayGrace {
@@ -523,6 +1128,68 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 			}
 		}
 	}
+}
+
+// checkForcedLocked holds a rules-5 host that took the swarm over to forced inclusion: right after its host.exit it
+// logs the relay's messages in the relay's order, each the rules take at its turn, through the last one the relay
+// received by the base's round (forcedBelow). A message received later may be left out of that run, or logged in its
+// place in the order, as may one that names files; a forced one the rules take at its turn and the log doesn't hold
+// there is omitted at once, with no grace, and the entry in its place names where (TickIndex). It runs once the log has the run, or more, and this
+// bridge has read the relay since the takeover. Call with b.mu held.
+func (b *Bridge) checkForcedLocked(relayName string) {
+	if b.forcedState == nil || !b.forcedRead || b.frozen != nil {
+		return
+	}
+	var walk []*RelayedEntry
+	last := -1
+	for _, r := range b.relayed {
+		if meta, err := r.m.SwarmMeta(); err != nil || meta.N == 0 || r.Status == "exit" ||
+			(r.Status == "logged" && r.Logged < b.forcedFrom) {
+			continue
+		}
+		walk = append(walk, r)
+		if r.Round < b.forcedBelow {
+			last = len(walk) - 1
+		}
+	}
+	walk = walk[:last+1]
+	st, at := b.forcedState.Clone(), b.forcedFrom
+	rd := b.entries.reader(&b.tree)
+	defer rd.close()
+	for _, r := range walk {
+		next := st.Clone()
+		if _, err := next.ApplyTx(at, r.ID, r.m); err != nil {
+			if errors.Is(err, state.ErrNewerRules) {
+				b.forcedState = nil // newer rules than this build applies: it can't say what the host owed
+				return
+			}
+			continue // refused at its turn: its author's chain moved on, or the action no longer applies
+		}
+		if at >= b.entries.len() {
+			return // the log doesn't reach its turn yet
+		}
+		e, err := rd.entry(at)
+		if err != nil {
+			return
+		}
+		if e.ID == r.ID {
+			st, at = next, at+1
+			continue
+		}
+		if r.Round >= b.forcedBelow || len(state.NamedFiles(r.m)) > 0 {
+			// Received after the base's round, the new host owes it only within the grace; one naming files it may not
+			// hold, since the relay carries no files.
+			continue
+		}
+		r.Status = "omitted"
+		b.omissions = append(b.omissions, Omission{Relay: relayName, Entry: r.entry, Author: r.Author, Kind: r.Kind,
+			Round: r.Round, TickIndex: at, TickRound: st.Round})
+		b.alarm(fmt.Sprintf("CENSORED: the host took the swarm over without logging %s's %s in the relay's order "+
+			"right after its host.exit, which relay %s has held since round %d (relay entry %d); entry %d is another",
+			r.Author, r.Kind, relayName, r.Round, r.Index, at))
+		break
+	}
+	b.forcedState = nil
 }
 
 // Omissions are the failure proofs this bridge holds against the host.
