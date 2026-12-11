@@ -236,11 +236,13 @@ export async function homeAccepts(p: Page) {
   const big = swarmOf("big");
   const t = (big.detail.task_list as { id: string; title: string; status: string; worker?: string }[]).find((x) => x.status === "submitted" && x.worker)!;
   const accept = event("big", { kind: "task.review", actor: "e2e-reviewer", text: "accepted the submission", task: t.id, task_title: t.title });
-  let reads = 0;
+  // The accept comes in the reads after the reloaded page's first, the catch-up its proof leaves alone: counted by
+  // what the page has shown, not by requests, of which the page being reloaded can send one as it goes (WebKit).
+  let caughtUp = false;
   await p.route(/\/api\/live$/, async (route) => {
     const res = await route.fetch();
     const body = await res.json();
-    if (++reads > 1) body.events.unshift(accept);
+    if (caughtUp) body.events.unshift(accept);
     await route.fulfill({ response: res, json: body });
   });
   await p.reload();
@@ -249,6 +251,7 @@ export async function homeAccepts(p: Page) {
   const drawn = (await title.textContent())!;
   await expect(proof, "the feed's first read").toHaveAttribute("data-feed", "live", { timeout: 20_000 });
   await expect(title, "the catch-up leaves it as drawn").toHaveText(drawn);
+  caughtUp = true;
   await title.focus();
   await expect(title, "a task accepted while the page is open takes its place").toHaveAttribute("href", new RegExp(`/tasks/${t.id}$`), { timeout: 20_000 });
   await expect(proof, "with who did the work").toContainText(`by ${t.worker}, checked by e2e-reviewer`);

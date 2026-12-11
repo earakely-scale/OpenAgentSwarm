@@ -2850,7 +2850,15 @@ export const PAGES: Row[] = [
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
   // Each swarm page that follows its swarm's events, handed events of the test's own (e2e/live.mts): it changes in
   // place, with no read of the page.
-  { name: "tasks, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), before: holdFeed, act: boardLive },
+  // The tasks the test's feed brings aren't in the fake index: a row of one that takes focus fetches its page, a 404.
+  {
+    name: "tasks, live",
+    path: (s) => s.handle === "newborn" && `${s.base}/tasks`,
+    landmark: tab("Tasks"),
+    before: holdFeed,
+    act: boardLive,
+    allow: /^Failed to load resource: the server responded with a status of 404 \(Not Found\) https?:\/\/[^/]+\/s\/[^/]+\/newborn\/tasks\/t-feed\d+\?_rsc=/,
+  },
   { name: "task, live", path: (s) => s.handle === "newborn" && `${s.base}/tasks/${OPEN_TASK}`, landmark: h1(), before: holdFeed, act: all(taskLive, taskReadSoon) },
   { name: "tasks, a stream cut at every hello", path: (s) => s.handle === "newborn" && `${s.base}/tasks`, landmark: tab("Tasks"), act: streamCut },
   { name: "agents, live", path: (s) => s.handle === "newborn" && `${s.base}/agents`, landmark: tab("Agents"), before: holdFeed, act: agentsLive },
