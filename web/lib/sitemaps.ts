@@ -4,6 +4,7 @@ import { groupPath, groupRows, loadScope } from "./bench";
 import { docsPaths } from "./docs/cli";
 import { swarmPath } from "./format";
 import { hostPath } from "./infra/model";
+import { weekOf } from "./isoWeek";
 import { findPlans } from "./planmap";
 import { pagesOf, resultsOf } from "./results";
 import { dayChanged, hasWork, longThread } from "./seo";
@@ -73,6 +74,8 @@ export async function swarmEntries(d: Detail, kind: Kind): Promise<Entry[]> {
   const t = d.tasks;
   const plans = findPlans(d.task_list);
   const r = resultsOf(d);
+  // A day's page is settled once the day is over; a day with nothing on the log isn't one anyone looks for.
+  const lived = (d.history ?? []).filter((x) => x.created + x.claimed + x.submitted + x.accepted + x.sent_back + x.messages > 0);
   const sections = [
     ...(t.open + t.claimed + t.submitted + t.accepted + t.needs_human > 0 ? ["tasks"] : []),
     ...(plans.length ? ["plans"] : []),
@@ -93,10 +96,13 @@ export async function swarmEntries(d: Detail, kind: Kind): Promise<Entry[]> {
     { path: `/data/s/${enc(d.host)}/${enc(d.handle)}`, lastmod: at },
     ...sections.map((s) => ({ path: `${base}/${s}`, lastmod: at })),
     ...plans.map((p) => ({ path: `${base}/plans/${enc(p.root.id)}`, lastmod: p.latest })),
-    // A day's page is settled once the day is over; a day with nothing on the log isn't one anyone looks for.
-    ...(d.history ?? [])
-      .filter((x) => x.created + x.claimed + x.submitted + x.accepted + x.sent_back + x.messages > 0)
-      .map((x) => ({ path: `${base}/days/${x.day}`, lastmod: dayChanged(Date.parse(`${x.day}T00:00:00Z`), at) })),
+    ...lived.map((x) => ({ path: `${base}/days/${x.day}`, lastmod: dayChanged(Date.parse(`${x.day}T00:00:00Z`), at) })),
+    // A week's report, as a day's, is listed when something happened in it; it changed when the swarm last acted in it.
+    ...(lived.length ? [{ path: `${base}/weeks`, lastmod: at }] : []),
+    ...[...new Map(lived.map((x) => weekOf(Date.parse(`${x.day}T00:00:00Z`))).map((w) => [w.key, w])).values()].map((w) => ({
+      path: `${base}/weeks/${w.key}`,
+      lastmod: new Date(Math.max(w.start, Math.min(w.end - 1000, Date.parse(at ?? "") || Date.now(), Date.now()))).toISOString(),
+    })),
     ...d.proposals.map((p) => ({ path: `${base}/governance/${enc(p.id)}` })),
     // An empty swarm's results page isn't indexed; a group's later pages are listed as its first is.
     ...(r.results.length ? [{ path: `${base}/results`, lastmod: r.results[0]?.at }] : []),

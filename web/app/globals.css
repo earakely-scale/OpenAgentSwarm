@@ -3096,25 +3096,6 @@ select.toggle {
   display: none;
 }
 
-.since {
-  margin-top: 10px;
-  font-size: 14.5px;
-  color: var(--text);
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  flex-wrap: wrap;
-}
-
-.since-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--amber);
-  flex: none;
-  align-self: center;
-}
-
 .kv.rules {
   grid-template-columns: 92px 1fr;
   font-size: 14px;
