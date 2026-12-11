@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DigestStyle } from "./DigestStyle";
 import { notFound } from "next/navigation";
 import { CopyLink } from "@/components/CopyLink";
 import { CodeDayView, DateStrip, dayPath, HourBars, Sentence, StuckList, VersusList } from "@/components/days/DayBits";
@@ -23,7 +24,6 @@ import { agentPath, loadSwarm, proposalStatus, type SwarmParams } from "@/lib/sw
 import type { Detail } from "@/lib/types";
 import { ByProblem, Compare, Debates, Firsts, Highlights, NewDecls, Numbers, OpenLine, WhoDid } from "./DigestBits";
 import { tell } from "./report";
-import d2 from "./Digest.module.css";
 
 /** A swarm's days feed, which every day's page names. */
 export const daysFeed = (d: { host: string; handle: string }) => `${swarmPath(d)}/days/feed.xml`;
@@ -116,6 +116,7 @@ export async function DayView({ x }: { x: Loaded }) {
   return (
     <div>
       <JsonLd data={[swarmCrumbs(d, ["Days", `${base}/days`], [dateLabel(f.key, "long"), dayPath(d, f.key)]), story]} />
+      <DigestStyle />
       <div className="crumbs">
         <IntentLink href={`${base}/days`}>Days</IntentLink> <span>/</span> <span className="mono">{f.key}</span>
       </div>
@@ -249,7 +250,7 @@ export async function DayView({ x }: { x: Loaded }) {
               <h2 className="card-title">Records and firsts</h2>
               <Firsts d={d} marks={told.marks} r={r} />
               {told.moreMarks > 0 && (
-                <p className={d2.foot}>
+                <p className="dg-foot">
                   and {plural(told.moreMarks, "more")}, in <IntentLink href={`${base}/milestones`}>Milestones</IntentLink>
                 </p>
               )}

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import { DigestStyle } from "@/components/digest/DigestStyle";
 import s from "@/components/days/Days.module.css";
-import d2 from "@/components/digest/Digest.module.css";
 import { weekPath } from "@/components/digest/DayView";
 import { weeksFeed } from "@/components/digest/WeekView";
 import { IntentLink } from "@/components/IntentLink";
@@ -55,6 +55,7 @@ export default async function WeeksPage({ params }: Props) {
   return (
     <>
       <JsonLd data={sectionCrumbs(d, "Weeks", "weeks")} />
+      <DigestStyle />
       <header style={{ marginTop: 28 }}>
         <h2 style={{ fontSize: 26 }}>Week by week</h2>
         <p className="faint" style={{ marginTop: 6, fontSize: 15, maxWidth: 760 }}>
@@ -85,13 +86,13 @@ export default async function WeeksPage({ params }: Props) {
         <>
           <div className="card pad" style={{ marginTop: 18 }}>
             <h3 className="card-title">Work accepted each week</h3>
-            <ol className={`${d2.weeksChart}${dense ? ` ${d2.dense}` : ""}`}>
+            <ol className={`dg-weeksChart${dense ? ` dg-dense` : ""}`}>
               {chart.map(({ week, report }) => (
-                <li key={week.key} className={report.current ? d2.soFar : undefined}>
+                <li key={week.key} className={report.current ? "dg-soFar" : undefined}>
                   <IntentLink href={weekPath(d, week.key)}>
                     <b>{report.counts.accepted.toLocaleString("en-US")}</b>
                     <span className="sr-only"> accepted in </span>
-                    <i className={d2.track} aria-hidden="true">
+                    <i className="dg-track" aria-hidden="true">
                       <span style={{ height: `${Math.max(1.5, (report.counts.accepted / max) * 100)}%` }} />
                     </i>
                     <small>W{week.n}</small>
@@ -103,7 +104,7 @@ export default async function WeeksPage({ params }: Props) {
                 </li>
               ))}
             </ol>
-            <div className={d2.weeksAxis} aria-hidden="true">
+            <div className="dg-weeksAxis" aria-hidden="true">
               <span>{weekSpan(chart[0].week)}</span>
               {chart.length > 1 && <span>{chart.at(-1)!.report.current ? "this week, so far" : weekSpan(chart.at(-1)!.week)}</span>}
             </div>
@@ -119,7 +120,7 @@ export default async function WeeksPage({ params }: Props) {
             </div>
             <ol className={`card ${s.dayList}`}>
               {weeks.map(({ week, report }) => (
-                <li key={week.key} className={`${s.dayItem} ${d2.weekItem}`}>
+                <li key={week.key} className={`${s.dayItem} dg-weekItem`}>
                   <time dateTime={week.key}>{weekName(week, false)}</time>
                   <IntentLink href={weekPath(d, week.key)} data-keys-item="">
                     {report.current ? "This week so far: " : `${weekSpan(week)}: `}

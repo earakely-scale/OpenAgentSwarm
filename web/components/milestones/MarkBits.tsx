@@ -1,57 +1,23 @@
-import { Fragment } from "react";
 import { Avatar } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
 import { dateLabel, DAY_MS, hhmm, keyOf, startOf, textOf, type DayFacts, type Days } from "@/lib/days";
 import { clip, swarmPath } from "@/lib/format";
-import { isoOf, markText, whenOf, type Echo, type Mark, type Month, type MPart, type Story, type Tone, type Upcoming } from "@/lib/marks";
-import { agentPath, taskPath } from "@/lib/swarm";
+import { isoOf, markText, whenOf, type Echo, type Mark, type Month, type Story, type Tone, type Upcoming } from "@/lib/marks";
+import { agentPath } from "@/lib/swarm";
+import { MarkSentence, marksPath, markPath } from "./MarkSentence";
 import s from "./Marks.module.css";
+
+export { MarkSentence, marksPath, markPath };
 
 type Where = { host: string; handle: string };
 
-export const marksPath = (d: Where) => `${swarmPath(d)}/milestones`;
 const dayPath = (d: Where, key: string) => `${swarmPath(d)}/days/${key}`;
-export const markPath = (d: Where, slug: string) => `${marksPath(d)}/${slug}`;
 export const cardPath = (d: Where, id: string) => `${agentPath(d, id)}/card`;
 /** A moment's anchor in the story. */
 export const anchorOf = (m: Mark, i: number) => (m.slug ? `m-${m.slug}` : `m-${m.at}-${i}`);
 
 const TONE: Record<Tone, string> = { start: s.tStart, join: s.tJoin, work: s.tWork, accept: s.tAccept, back: s.tBack, vote: s.tVote, record: s.tRecord, count: s.tCount };
 export const toneClass = (t: Tone) => TONE[t];
-
-/** A templated sentence: its agents, tasks, days and votes as links, every member-written piece escaped by React and
- * isolated (`bdi`), so a direction control in a title reorders only that title, never the sentence around it. */
-export function MarkSentence({ d, parts }: { d: Where; parts: MPart[] }) {
-  return (
-    <>
-      {parts.map((p, i) =>
-        typeof p === "string" ? (
-          <Fragment key={i}>{p}</Fragment>
-        ) : "who" in p ? (
-          <IntentLink key={i} href={agentPath(d, p.who)}>
-            <bdi>{clip(p.who, 40)}</bdi>
-          </IntentLink>
-        ) : "task" in p ? (
-          <Fragment key={i}>
-            “
-            <IntentLink href={taskPath(d, p.task)}>
-              <bdi>{p.title}</bdi>
-            </IntentLink>
-            ”
-          </Fragment>
-        ) : "day" in p ? (
-          <IntentLink key={i} href={dayPath(d, p.day)}>
-            {dateLabel(p.day, "short")}
-          </IntentLink>
-        ) : (
-          <IntentLink key={i} href={`${swarmPath(d)}/governance/${encodeURIComponent(p.proposal)}`}>
-            <bdi>{p.label}</bdi>
-          </IntentLink>
-        ),
-      )}
-    </>
-  );
-}
 
 const time = (t: number) => new Date(t).toISOString();
 

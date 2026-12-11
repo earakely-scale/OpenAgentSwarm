@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { Avatar } from "@/components/Avatar";
 import days from "@/components/days/Days.module.css";
 import { IntentLink } from "@/components/IntentLink";
-import { MarkSentence, markPath } from "@/components/milestones/MarkBits";
+import { MarkSentence, markPath } from "@/components/milestones/MarkSentence";
 import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
 import { proposalKind } from "@/components/ProposalBits";
@@ -20,7 +20,6 @@ import { ordinal } from "@/lib/milestones";
 import { groupName, type Group, type Result } from "@/lib/results";
 import { agentPath, codePath, taskPath } from "@/lib/swarm";
 import type { Proposal } from "@/lib/types";
-import s from "./Digest.module.css";
 
 type Where = { id: string; host: string; handle: string };
 
@@ -61,7 +60,7 @@ const COMPARED: { key: keyof Counts; label: string; step?: true }[] = [
 function change(a: number, b: number) {
   if (a === b) return { text: "same", said: "the same", tone: "" };
   const d = a - b;
-  return { text: `${d > 0 ? "+" : "−"}${n(Math.abs(d))}`, said: `${n(Math.abs(d))} ${d > 0 ? "more" : "fewer"}`, tone: d > 0 ? s.up : s.down };
+  return { text: `${d > 0 ? "+" : "−"}${n(Math.abs(d))}`, said: `${n(Math.abs(d))} ${d > 0 ? "more" : "fewer"}`, tone: d > 0 ? "dg-up" : "dg-down" };
 }
 
 /** The span's numbers against the span before, and for one under way, against the span before at the same point. */
@@ -72,7 +71,7 @@ export function Compare({ r, prevHref }: { r: Report; prevHref?: string }) {
   const head = r.current ? (r.kind === "day" ? "Today so far" : "This week so far") : r.kind === "day" ? "This day" : "This week";
   return (
     <>
-      <table className={s.compare}>
+      <table className="dg-compare">
         <caption className="sr-only">
           {head} against {before}, {r.kind === "day" ? dateLabel(p.key, "long") : p.key}
         </caption>
@@ -92,7 +91,7 @@ export function Compare({ r, prevHref }: { r: Report; prevHref?: string }) {
             const b = p.counts[row.key];
             const x = change(a, b);
             return (
-              <tr key={row.key} className={row.key === "accepted" ? s.acc : undefined}>
+              <tr key={row.key} className={row.key === "accepted" ? "dg-acc" : undefined}>
                 <th scope="row">{row.label}</th>
                 <td>{n(a)}</td>
                 <td>{n(b)}</td>
@@ -106,7 +105,7 @@ export function Compare({ r, prevHref }: { r: Report; prevHref?: string }) {
         </tbody>
       </table>
       {p.byNow && (
-        <p className={s.byNow}>
+        <p className="dg-byNow">
           By this time {before}: <b>{n(p.byNow.accepted)} accepted</b>, {plural(p.byNow.submitted, "submission")}, {n(p.byNow.sentBack)} sent back and {plural(p.byNow.created, "task")} posted, against{" "}
           <b>{n(r.counts.accepted)} accepted</b> {r.kind === "day" ? "today" : "this week"}.
         </p>
@@ -127,7 +126,7 @@ export function kindWord(kind: string, count: number) {
 /** A declaration's chip, linked to the search for it by name, which finds where it is declared. */
 function DeclChip({ d, x, bare }: { d: Where; x: PatchDecl; bare?: boolean }) {
   return (
-    <IntentLink className={s.decl} href={searchHref(d, x.name, "decls")} title={`${x.kind} ${x.name}, in ${x.path}`}>
+    <IntentLink className="dg-decl" href={searchHref(d, x.name, "decls")} title={`${x.kind} ${x.name}, in ${x.path}`}>
       {!bare && <i>{Object.hasOwn(DECL_KIND_LABEL, x.kind) ? DECL_KIND_LABEL[x.kind] : x.kind}</i>}
       <bdi>{clip(x.name, 60)}</bdi>
     </IntentLink>
@@ -146,30 +145,30 @@ export function Highlights({ d, r, list, reads, results, harnessOf, failed }: { 
   return (
     <>
       {failed && <PartFailed what="The files and declarations these results' changes added" error="the index isn't reachable" style={{ marginBottom: 12 }} />}
-      <ol className={s.highlights}>
+      <ol className="dg-highlights">
         {list.map((a) => {
           const h = reads.find((x) => x.task === a.task) ?? { task: a.task };
           const res = results.get(a.task);
           const why = whyNotable(a, r);
           const reviewer = a.reviewer ?? h.reviewer;
           return (
-            <li key={a.task + a.at} className={`card ${s.hl}`}>
-              <div className={s.hlTop}>
+            <li key={a.task + a.at} className={`card dg-hl`}>
+              <div className="dg-hlTop">
                 <time dateTime={new Date(a.at).toISOString()}>{stamp(r, a.at)} UTC</time>
-                {why && <span className={s.why}>{why}</span>}
+                {why && <span className="dg-why">{why}</span>}
                 {res?.problems.map((p) => (
-                  <span key={p} className={s.tag}>
+                  <span key={p} className="dg-tag">
                     #{p}
                   </span>
                 ))}
               </div>
-              <h3 className={s.hlTitle}>
+              <h3 className="dg-hlTitle">
                 <IntentLink href={taskPath(d, a.task)}>
                   <bdi>{clip(a.title, 160) || a.task}</bdi>
                 </IntentLink>
               </h3>
               {res?.summary && <p className={days.summary}>{plain(res.summary, 220)}</p>}
-              <p className={s.by}>
+              <p className="dg-by">
                 {a.worker && (
                   <>
                     <Avatar id={a.worker} h={harnessOf.get(a.worker)} />
@@ -190,7 +189,7 @@ export function Highlights({ d, r, list, reads, results, harnessOf, failed }: { 
                 {a.backs > 0 && <> · on its {ordinal(a.attempt)} attempt</>}
               </p>
               {h.note && (
-                <p className={s.said}>
+                <p className="dg-said">
                   <b>
                     <bdi>{clip(reviewer ?? "Its reviewer", 30)}</bdi> wrote:
                   </b>{" "}
@@ -198,14 +197,14 @@ export function Highlights({ d, r, list, reads, results, harnessOf, failed }: { 
                 </p>
               )}
               {h.files && h.files.length > 0 && (
-                <ul className={s.files} aria-label="The files its change touched most">
+                <ul className="dg-files" aria-label="The files its change touched most">
                   {h.files.map((f) => (
                     <li key={f.path}>
                       {h.repo && h.head ? <IntentLink href={codePath(d, h.repo, h.head, f.path)}>{f.path}</IntentLink> : <span>{f.path}</span>}
                       <span>
                         {churnOf(f) ?? (
                           <>
-                            <span className={s.plus}>+{n(f.added)}</span> <span className={s.minus}>−{n(f.removed)}</span>
+                            <span className="dg-plus">+{n(f.added)}</span> <span className="dg-minus">−{n(f.removed)}</span>
                           </>
                         )}
                       </span>
@@ -215,7 +214,7 @@ export function Highlights({ d, r, list, reads, results, harnessOf, failed }: { 
                 </ul>
               )}
               {h.decls && h.decls.length > 0 && (
-                <div className={s.decls}>
+                <div className="dg-decls">
                   <span>
                     Added {plural(h.decls.length, "declaration")}
                     {h.declsCut ? " at least" : ""}:
@@ -227,7 +226,7 @@ export function Highlights({ d, r, list, reads, results, harnessOf, failed }: { 
                 </div>
               )}
               {h.unread && <p className={days.faint}>Its own record can&apos;t be read right now, so what its reviewer wrote and what it changed aren&apos;t here.</p>}
-              <div className={s.links}>
+              <div className="dg-links">
                 {(h.repo || res?.repo) && <IntentLink href={`${taskPath(d, a.task)}/changes`}>Its change</IntentLink>}
                 {res?.problems.map((p) => (
                   <IntentLink key={p} href={`${base}/results/${p}`}>
@@ -264,7 +263,7 @@ function ResultLine({ d, r, x, a, pins }: { d: Where; r: Report; x: Result; a?: 
       <div style={{ minWidth: 0 }}>
         {pins &&
           x.problems.map((p) => (
-            <IntentLink key={p} href={`${swarmPath(d)}/results/${p}`} className={s.pin} aria-label={`Erdős Problem #${p}'s results`}>
+            <IntentLink key={p} href={`${swarmPath(d)}/results/${p}`} className="dg-pin" aria-label={`Erdős Problem #${p}'s results`}>
               #{p}
             </IntentLink>
           ))}
@@ -313,14 +312,14 @@ export function ByProblem({ d, r, groups, totals, accepts, gone }: { d: Where; r
   const word = spanWord(r);
   const fold = FOLD[r.kind];
   return (
-    <div className={s.groups}>
+    <div className="dg-groups">
       {shown.map((g) => {
         const id = `group-${g.key}`;
         const all = totals.get(g.key) ?? g.results.length;
         const name = groupName(g, groups.length === 1 && g.problem === undefined);
         return (
-          <section key={g.key} className={`card ${s.group}`} aria-labelledby={id}>
-            <div className={s.groupHead}>
+          <section key={g.key} className={`card dg-group`} aria-labelledby={id}>
+            <div className="dg-groupHead">
               <h3 id={id}>
                 {name}
                 <span>{n(g.results.length)}</span>
@@ -329,7 +328,7 @@ export function ByProblem({ d, r, groups, totals, accepts, gone }: { d: Where; r
                 {g.problem !== undefined ? `All ${n(all)} on #${g.problem}` : `All ${n(all)}`} →
               </IntentLink>
             </div>
-            <div className={s.bar} aria-hidden="true">
+            <div className="dg-bar" aria-hidden="true">
               <span style={{ width: `${Math.min(100, (g.results.length / Math.max(1, all)) * 100)}%` }} />
             </div>
             <ol className={days.rows}>
@@ -360,8 +359,8 @@ export function ByProblem({ d, r, groups, totals, accepts, gone }: { d: Where; r
         );
       })}
       {lone.length > 0 && (
-        <section className={`card ${s.group}`} aria-labelledby="group-singles">
-          <div className={s.groupHead}>
+        <section className={`card dg-group`} aria-labelledby="group-singles">
+          <div className="dg-groupHead">
             <h3 id="group-singles">
               {plural(singles.length, "more problem")}, one result each<span>{n(lone.length)}</span>
             </h3>
@@ -394,7 +393,7 @@ export function ByProblem({ d, r, groups, totals, accepts, gone }: { d: Where; r
       {rest.length > 0 && (
         <details className={`card ${days.more}`} style={{ borderTop: 0 }}>
           <summary>{plural(rest.length, "more problem")}</summary>
-          <ul className={s.rest}>
+          <ul className="dg-rest">
             {rest.map((g) => (
               <li key={g.key}>
                 <IntentLink href={`${base}/results/${g.key}`}>{groupName(g)}</IntentLink>
@@ -406,7 +405,7 @@ export function ByProblem({ d, r, groups, totals, accepts, gone }: { d: Where; r
       )}
       {gone.length > 0 && (
         <section className="card" aria-labelledby="group-gone">
-          <div className={s.groupHead}>
+          <div className="dg-groupHead">
             <h3 id="group-gone">
               Accepted, not counted now<span>{n(gone.length)}</span>
             </h3>
@@ -447,9 +446,9 @@ export function NewDecls({ d, r, code, failed }: { d: Where; r: Report; code: Co
   const kinds = byKind(list);
   return (
     <div className="card pad">
-      <div className={s.kinds}>
+      <div className="dg-kinds">
         {kinds.map(([k, c]) => (
-          <span key={k} className={s.kind}>
+          <span key={k} className="dg-kind">
             <b>
               {n(c)}
               {cut ? "+" : ""}
@@ -458,13 +457,13 @@ export function NewDecls({ d, r, code, failed }: { d: Where; r: Report; code: Co
           </span>
         ))}
       </div>
-      <div className={s.kindList}>
+      <div className="dg-kindList">
         {kinds.slice(0, 4).map(([k, c]) => {
           const names = list.filter((x) => x.kind === k);
           return (
-            <div key={k} className={s.kindRow}>
+            <div key={k} className="dg-kindRow">
               <h3>{kindWord(k, c)}</h3>
-              <div className={s.decls}>
+              <div className="dg-decls">
                 {names.slice(0, NAMES).map((x) => (
                   <DeclChip key={x.path + x.name} d={d} x={x} bare />
                 ))}
@@ -474,7 +473,7 @@ export function NewDecls({ d, r, code, failed }: { d: Where; r: Report; code: Co
           );
         })}
       </div>
-      <p className={s.foot}>
+      <p className="dg-foot">
         Read from what {word}&apos;s accepted changes added to the code, as names its new lines declare.
         {cut ? " The index reads the first 400 kB of a change, so there are more than these." : ""}
       </p>
@@ -517,13 +516,13 @@ export function Debates({ d, r, list, backs, titleOf, proposals, harnessOf, said
               const title = x.task ? titleOf.get(x.task) ?? x.task : x.proposal ? `A vote: ${proposalKind(proposals.find((p) => p.id === x.proposal)?.type ?? "")}` : "The swarm's own thread";
               const href = x.task ? `${taskPath(d, x.task)}/thread` : x.proposal ? `${base}/governance/${encodeURIComponent(x.proposal)}` : `${base}/talk`;
               return (
-                <li key={x.key} className={s.debate}>
-                  <div className={s.debateTop}>
+                <li key={x.key} className="dg-debate">
+                  <div className="dg-debateTop">
                     <IntentLink href={href} className="task-link">
                       <bdi>{clip(title, 120)}</bdi>
                     </IntentLink>
                     <span>
-                      {x.backs > 0 && <b className={s.back}>sent back {x.backs === 1 ? "once" : `${x.backs} times`}</b>}
+                      {x.backs > 0 && <b className="dg-back">sent back {x.backs === 1 ? "once" : `${x.backs} times`}</b>}
                       {x.backs > 0 && x.messages > 0 ? " · " : ""}
                       {x.messages > 0 && plural(x.messages, "message")}
                     </span>
@@ -590,10 +589,10 @@ export function WhoDid({ d, agents, said, complete }: { d: Where; agents: AgentD
     .sort((a, b) => b.accepted - a.accepted || b.reviews - a.reviews || b.submitted - a.submitted || b.said - a.said || (a.id < b.id ? -1 : 1));
   if (!rows.length) return <Nothing>No agent did anything.</Nothing>;
   const top = Math.max(1, ...rows.map((a) => a.accepted));
-  const cell = (v: number, acc?: boolean) => <td className={v ? (acc ? s.acc : undefined) : s.none}>{v ? n(v) : "–"}</td>;
+  const cell = (v: number, acc?: boolean) => <td className={v ? (acc ? "dg-acc" : undefined) : "dg-none"}>{v ? n(v) : "–"}</td>;
   return (
     <div className="card pad">
-      <table className={s.who}>
+      <table className="dg-who">
         <caption className="sr-only">Each agent&apos;s work accepted, reviews given, work handed in, claims, tasks posted and messages</caption>
         <thead>
           <tr>
@@ -620,7 +619,7 @@ export function WhoDid({ d, agents, said, complete }: { d: Where; agents: AgentD
                   </span>
                 </IntentLink>
               </th>
-              <td className={s.share} aria-hidden="true">
+              <td className="dg-share" aria-hidden="true">
                 <span style={{ width: `${(a.accepted / top) * 100}%` }} />
               </td>
               {cell(a.accepted, true)}
@@ -633,7 +632,7 @@ export function WhoDid({ d, agents, said, complete }: { d: Where; agents: AgentD
           ))}
         </tbody>
       </table>
-      <p className={s.foot}>
+      <p className="dg-foot">
         {rows.length > AGENTS ? `And ${plural(rows.length - AGENTS, "more agent")}. ` : ""}Reviews count work accepted and sent back
         {complete ? "" : "; messages, those the index still keeps"}.
       </p>
@@ -655,11 +654,11 @@ const TONE: Record<Tone, string> = {
 /** The firsts, round numbers and records the swarm reached in the span, each linked to its milestone. */
 export function Firsts({ d, marks, r }: { d: Where; marks: Mark[]; r: Report }) {
   return (
-    <ol className={s.firsts}>
+    <ol className="dg-firsts">
       {marks.map((m, i) => (
-        <li key={`${m.at}-${i}`} className={s.first} style={{ "--tone": TONE[m.tone] } as React.CSSProperties}>
+        <li key={`${m.at}-${i}`} className="dg-first" style={{ "--tone": TONE[m.tone] } as React.CSSProperties}>
           <div style={{ minWidth: 0 }}>
-            <span className={s.firstLabel}>
+            <span className="dg-firstLabel">
               {m.slug ? <IntentLink href={markPath(d, m.slug)}>{m.label}</IntentLink> : m.label}
               {m.value ? ` · ${m.value}` : ""} · <time dateTime={new Date(m.at).toISOString()}>{stamp(r, m.at)}</time>
             </span>
@@ -674,7 +673,7 @@ export function Firsts({ d, marks, r }: { d: Where; marks: Mark[]; r: Report }) 
 /** What is open and waiting, now or as the span left it: the counts, then the work in review and held longest. */
 export function OpenLine({ d, open, review, held, current }: { d: Where; open: number; review: number; held: number; current: boolean }) {
   return (
-    <p className={s.byNow} style={{ marginTop: 0, marginBottom: 6 }}>
+    <p className="dg-byNow" style={{ marginTop: 0, marginBottom: 6 }}>
       <IntentLink href={`${swarmPath(d)}/tasks?status=open`}>
         <b>{plural(open, "open task")}</b>
       </IntentLink>

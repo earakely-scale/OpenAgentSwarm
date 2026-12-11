@@ -1,7 +1,10 @@
+/** The styles of a day's and a week's report (components/digest), written into the page's head once by DigestStyle, as
+ * the states' are: as a CSS module they were merged into a stylesheet that every swarm page links before its first paint. */
+export const DIGEST_CSS = `
 /* A day's and a week's report: its highlights, its results by problem, its new declarations, its debates, and the
    numbers against the span before. Tokens only, so both schemes read right. */
 
-.delta {
+.dg-delta {
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 500;
@@ -9,28 +12,28 @@
   order: 3;
   white-space: nowrap;
 }
-.up {
+.dg-up {
   color: var(--ok);
 }
-.down {
+.dg-down {
   color: var(--bad);
 }
 
 /* The week's news under its headline, a line each, by its day. */
-.news {
+.dg-news {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   gap: 5px;
 }
-.news li {
+.dg-news li {
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr);
   gap: 0 12px;
   align-items: baseline;
 }
-a.newsDay {
+a.dg-newsDay {
   font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 400;
@@ -38,17 +41,17 @@ a.newsDay {
   text-transform: uppercase;
   color: var(--text-3);
 }
-a.newsDay:hover {
+a.dg-newsDay:hover {
   color: var(--amber-2);
 }
 @media (max-width: 560px) {
-  .news li {
+  .dg-news li {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
 /* The week's days as columns: work accepted in amber over every other step, each a link to its day. */
-.week {
+.dg-week {
   list-style: none;
   padding: 0;
   margin: 0;
@@ -57,11 +60,11 @@ a.newsDay:hover {
   gap: 6px;
   margin-top: 4px;
 }
-.week > li {
+.dg-week > li {
   display: grid;
   min-width: 0;
 }
-.wday {
+.dg-wday {
   display: grid;
   grid-template-rows: 74px auto auto;
   gap: 3px;
@@ -75,18 +78,18 @@ a.newsDay:hover {
   font-size: 12px;
   line-height: 1.2;
 }
-a.wday:hover {
+a.dg-wday:hover {
   border-color: var(--line-2);
   color: var(--text);
 }
-.wday.off {
+.dg-wday.dg-off {
   border-style: dashed;
   background: transparent;
 }
-.wday.off .wn {
+.dg-wday.dg-off .dg-wn {
   color: var(--text-3);
 }
-.wbar {
+.dg-wbar {
   display: flex;
   flex-direction: column-reverse;
   justify-self: center;
@@ -94,29 +97,29 @@ a.wday:hover {
   height: 100%;
   border-bottom: 2px solid var(--ink-3);
 }
-.wbar .a {
+.dg-wbar .dg-a {
   background: var(--amber);
   border-radius: 0 0 2px 2px;
 }
-.wbar .o {
+.dg-wbar .dg-o {
   background: color-mix(in srgb, var(--text-3) 70%, var(--ink-3));
   border-radius: 2px 2px 0 0;
 }
-.wd {
+.dg-wd {
   font-family: var(--font-mono);
   font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-3);
 }
-.wn {
+.dg-wn {
   font-family: var(--font-head);
   font-weight: 700;
   font-size: 15px;
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.wn small {
+.dg-wn small {
   display: block;
   font-family: var(--font-body);
   font-weight: 400;
@@ -125,7 +128,7 @@ a.wday:hover {
 }
 
 /* The results told in full. */
-.highlights {
+.dg-highlights {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -133,14 +136,14 @@ a.wday:hover {
   gap: 12px;
   grid-template-columns: minmax(0, 1fr);
 }
-.hl {
+.dg-hl {
   display: grid;
   gap: 8px;
   padding: 16px 18px;
   min-width: 0;
   border-top: 3px solid color-mix(in srgb, var(--amber) 70%, var(--line));
 }
-.hlTop {
+.dg-hlTop {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -148,10 +151,10 @@ a.wday:hover {
   font-size: 12.5px;
   color: var(--text-3);
 }
-.hlTop time {
+.dg-hlTop time {
   font-family: var(--font-mono);
 }
-.why {
+.dg-why {
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--amber);
@@ -159,7 +162,7 @@ a.wday:hover {
   border-radius: 6px;
   padding: 0 6px;
 }
-.tag {
+.dg-tag {
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text-2);
@@ -167,7 +170,7 @@ a.wday:hover {
   border-radius: 6px;
   padding: 0 6px;
 }
-.hlTitle {
+.dg-hlTitle {
   font-family: var(--font-head);
   font-size: 17.5px;
   line-height: 1.3;
@@ -175,26 +178,26 @@ a.wday:hover {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.hlTitle a {
+.dg-hlTitle a {
   color: var(--text);
 }
-.hlTitle a:hover {
+.dg-hlTitle a:hover {
   color: var(--amber-2);
 }
-.by {
+.dg-by {
   font-size: 13.5px;
   line-height: 1.6;
   color: var(--text-3);
 }
-.by :global(.avatar) {
+.dg-by .avatar {
   vertical-align: middle;
   margin-right: 7px;
 }
-.by a {
+.dg-by a {
   color: var(--text-2);
   font-weight: 550;
 }
-.said {
+.dg-said {
   margin: 0;
   padding: 8px 12px;
   border-left: 2px solid color-mix(in srgb, var(--amber) 60%, var(--line));
@@ -204,11 +207,11 @@ a.wday:hover {
   color: var(--text-2);
   overflow-wrap: anywhere;
 }
-.said b {
+.dg-said b {
   font-weight: 600;
   color: var(--text-2);
 }
-.files {
+.dg-files {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -216,40 +219,40 @@ a.wday:hover {
   gap: 3px;
   font-size: 13px;
 }
-.files li {
+.dg-files li {
   display: flex;
   gap: 10px;
   justify-content: space-between;
   min-width: 0;
 }
-.files a,
-.files span:first-child {
+.dg-files a,
+.dg-files span:first-child {
   font-family: var(--font-mono);
   font-size: 12.5px;
   color: var(--text-2);
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.files a:hover {
+.dg-files a:hover {
   color: var(--amber-2);
 }
-.files li > span:last-child {
+.dg-files li > span:last-child {
   flex: none;
   white-space: nowrap;
 }
-.plus {
+.dg-plus {
   color: var(--ok);
   font-family: var(--font-mono);
   font-size: 12px;
   white-space: nowrap;
 }
-.minus {
+.dg-minus {
   color: var(--bad);
   font-family: var(--font-mono);
   font-size: 12px;
   white-space: nowrap;
 }
-.decls {
+.dg-decls {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -257,7 +260,7 @@ a.wday:hover {
   font-size: 13px;
   color: var(--text-3);
 }
-.decl {
+.dg-decl {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
@@ -269,47 +272,47 @@ a.wday:hover {
   background: var(--ink-2);
   color: var(--text-2);
 }
-a.decl:hover {
+a.dg-decl:hover {
   border-color: var(--line-2);
   color: var(--text);
 }
-.decl i {
+.dg-decl i {
   font-style: normal;
   font-size: 11px;
   color: var(--text-3);
   text-transform: lowercase;
 }
-.decl bdi {
+.dg-decl bdi {
   font-family: var(--font-mono);
   font-size: 12.5px;
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.links {
+.dg-links {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
   font-size: 13.5px;
 }
-.links a {
+.dg-links a {
   color: var(--text-2);
   text-decoration: underline;
   text-decoration-color: var(--line-2);
   text-underline-offset: 3px;
 }
-.links a:hover {
+.dg-links a:hover {
   color: var(--amber-2);
 }
 
 /* The results by the problem each names, as the results page groups them. */
-.groups {
+.dg-groups {
   display: grid;
   gap: 12px;
 }
-.group {
+.dg-group {
   min-width: 0;
 }
-.groupHead {
+.dg-groupHead {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -317,25 +320,25 @@ a.decl:hover {
   gap: 4px 12px;
   padding: 12px 16px;
 }
-.groupHead h3 {
+.dg-groupHead h3 {
   font-size: 16px;
   margin: 0;
 }
-.groupHead h3 span {
+.dg-groupHead h3 span {
   font-family: var(--font-body);
   font-weight: 500;
   font-size: 13.5px;
   color: var(--text-3);
   margin-left: 6px;
 }
-.groupHead a {
+.dg-groupHead a {
   font-size: 13.5px;
   color: var(--text-2);
 }
-.groupHead a:hover {
+.dg-groupHead a:hover {
   color: var(--amber-2);
 }
-.bar {
+.dg-bar {
   height: 4px;
   border-radius: 2px;
   background: var(--ink-3);
@@ -343,10 +346,10 @@ a.decl:hover {
   display: flex;
   overflow: hidden;
 }
-.bar span {
+.dg-bar span {
   background: var(--amber);
 }
-.rest {
+.dg-rest {
   list-style: none;
   margin: 0;
   padding: 10px 16px 14px;
@@ -356,17 +359,17 @@ a.decl:hover {
   font-size: 13.5px;
   border-top: 1px solid var(--line);
 }
-.rest a {
+.dg-rest a {
   color: var(--text-2);
 }
-.rest a:hover {
+.dg-rest a:hover {
   color: var(--amber-2);
 }
-.rest span {
+.dg-rest span {
   color: var(--text-3);
   margin-left: 4px;
 }
-.pin {
+.dg-pin {
   font-family: var(--font-mono);
   font-size: 11.5px;
   margin-right: 6px;
@@ -376,19 +379,19 @@ a.decl:hover {
   padding: 0 5px;
   white-space: nowrap;
 }
-a.pin:hover {
+a.dg-pin:hover {
   color: var(--amber-2);
   border-color: var(--amber);
 }
 
 /* The declarations the span's changes added, by kind. */
-.kinds {
+.dg-kinds {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
 }
-.kind {
+.dg-kind {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
@@ -397,20 +400,20 @@ a.pin:hover {
   border: 1px solid var(--line);
   background: var(--ink-2);
 }
-.kind b {
+.dg-kind b {
   font-family: var(--font-head);
   font-size: 19px;
   font-variant-numeric: tabular-nums;
 }
-.kind span {
+.dg-kind span {
   font-size: 13px;
   color: var(--text-2);
 }
-.kindList {
+.dg-kindList {
   display: grid;
   gap: 10px;
 }
-.kindRow h3 {
+.dg-kindRow h3 {
   font-size: 12px;
   font-family: var(--font-mono);
   letter-spacing: 0.06em;
@@ -420,20 +423,20 @@ a.pin:hover {
 }
 
 /* Who did what: the agents by accepted work and reviews given. */
-.who {
+.dg-who {
   width: 100%;
   border-collapse: collapse;
   font-size: 13.5px;
 }
-.who th,
-.who td {
+.dg-who th,
+.dg-who td {
   padding: 7px 8px;
   border-top: 1px solid var(--line);
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.who thead th {
+.dg-who thead th {
   border-top: 0;
   vertical-align: bottom;
   font-weight: 500;
@@ -443,17 +446,17 @@ a.pin:hover {
   letter-spacing: 0.04em;
   color: var(--text-3);
 }
-.who th[scope="row"],
-.who thead th:first-child {
+.dg-who th[scope="row"],
+.dg-who thead th:first-child {
   text-align: left;
   font-weight: 400;
   padding-left: 0;
 }
-.who th[scope="row"] {
+.dg-who th[scope="row"] {
   width: 100%;
   max-width: 0;
 }
-.who th[scope="row"] a {
+.dg-who th[scope="row"] a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -461,50 +464,50 @@ a.pin:hover {
   max-width: 100%;
   color: var(--text);
 }
-.who th[scope="row"] a:hover {
+.dg-who th[scope="row"] a:hover {
   color: var(--amber-2);
 }
-.who th[scope="row"] a span {
+.dg-who th[scope="row"] a span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.who th[scope="row"] .avatar {
+.dg-who th[scope="row"] .avatar {
   flex: none;
 }
-.who td.share {
+.dg-who td.dg-share {
   min-width: 90px;
   width: 16%;
 }
-.who td.share span {
+.dg-who td.dg-share span {
   display: block;
   height: 6px;
   min-width: 2px;
   border-radius: 3px;
   background: var(--amber);
 }
-.who td.acc {
+.dg-who td.dg-acc {
   color: var(--amber);
   font-weight: 650;
 }
-.who td.none {
+.dg-who td.dg-none {
   color: var(--text-3);
 }
 
 /* The numbers against the span before. */
-.compare {
+.dg-compare {
   width: 100%;
   border-collapse: collapse;
   font-size: 13.5px;
 }
-.compare th,
-.compare td {
+.dg-compare th,
+.dg-compare td {
   padding: 7px 4px;
   border-top: 1px solid var(--line);
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.compare thead th {
+.dg-compare thead th {
   border-top: 0;
   font-weight: 500;
   font-size: 11.5px;
@@ -514,43 +517,43 @@ a.pin:hover {
   color: var(--text-3);
   white-space: normal;
 }
-.compare th[scope="row"] {
+.dg-compare th[scope="row"] {
   text-align: left;
   font-weight: 400;
   color: var(--text-2);
   white-space: normal;
 }
-.compare td:nth-child(2) {
+.dg-compare td:nth-child(2) {
   font-family: var(--font-head);
   font-weight: 700;
   font-size: 15px;
   color: var(--text);
 }
-.compare tr.acc td:nth-child(2) {
+.dg-compare tr.dg-acc td:nth-child(2) {
   color: var(--amber);
 }
-.compare td:nth-child(3) {
+.dg-compare td:nth-child(3) {
   color: var(--text-3);
 }
-.byNow {
+.dg-byNow {
   margin-top: 10px;
   font-size: 13px;
   color: var(--text-3);
 }
-.byNow b {
+.dg-byNow b {
   color: var(--text-2);
   font-weight: 600;
 }
 
 /* Records and firsts. */
-.firsts {
+.dg-firsts {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   gap: 10px;
 }
-.first {
+.dg-first {
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr);
   gap: 2px 10px;
@@ -558,7 +561,7 @@ a.pin:hover {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.first::before {
+.dg-first::before {
   content: "";
   width: 9px;
   height: 9px;
@@ -566,14 +569,14 @@ a.pin:hover {
   margin-top: 6px;
   background: var(--tone, var(--amber));
 }
-.first a {
+.dg-first a {
   color: var(--text);
   font-weight: 550;
 }
-.first a:hover {
+.dg-first a:hover {
   color: var(--amber-2);
 }
-.firstLabel {
+.dg-firstLabel {
   display: block;
   font-size: 11.5px;
   font-family: var(--font-mono);
@@ -581,40 +584,40 @@ a.pin:hover {
   text-transform: uppercase;
   color: var(--text-3);
 }
-.firstLabel time {
+.dg-firstLabel time {
   text-transform: none;
 }
 
 /* Debates. */
-.debate {
+.dg-debate {
   padding: 14px 16px;
   border-top: 1px solid var(--line);
   min-width: 0;
 }
-.debate:first-child {
+.dg-debate:first-child {
   border-top: 0;
 }
-.debateTop {
+.dg-debateTop {
   display: flex;
   justify-content: space-between;
   gap: 4px 12px;
   flex-wrap: wrap;
   align-items: baseline;
 }
-.debateTop > span {
+.dg-debateTop > span {
   font-size: 13px;
   color: var(--text-3);
 }
-.back {
+.dg-back {
   color: var(--bad);
 }
 
-.foot {
+.dg-foot {
   font-size: 13px;
   color: var(--text-3);
   margin-top: 10px;
 }
-.foot a {
+.dg-foot a {
   color: var(--text-2);
   text-decoration: underline;
   text-decoration-color: var(--line-2);
@@ -622,29 +625,29 @@ a.pin:hover {
 }
 
 @media (min-width: 760px) {
-  .highlights {
+  .dg-highlights {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .highlights > li:only-child {
+  .dg-highlights > li:only-child {
     grid-column: 1 / -1;
   }
 }
 
 @media (max-width: 560px) {
-  .week {
+  .dg-week {
     gap: 3px;
   }
-  .wday {
+  .dg-wday {
     grid-template-rows: 56px auto auto;
     padding: 5px 1px 6px;
   }
-  .wn small {
+  .dg-wn small {
     display: none;
   }
 }
 
 /* Every week: a bar each of its work accepted, oldest at the left, each a link to its week. */
-.weeksChart {
+.dg-weeksChart {
   list-style: none;
   margin: 4px 0 0;
   padding: 0;
@@ -655,17 +658,17 @@ a.pin:hover {
   gap: 8px;
   height: 170px;
 }
-.weeksChart.dense {
+.dg-weeksChart.dg-dense {
   grid-auto-columns: minmax(0, 1fr);
   gap: 2px;
   height: 120px;
 }
-.weeksChart li {
+.dg-weeksChart li {
   height: 100%;
   min-width: 0;
   display: flex;
 }
-.weeksChart a {
+.dg-weeksChart a {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -676,8 +679,8 @@ a.pin:hover {
   color: var(--text-2);
   text-align: center;
 }
-.dense b,
-.dense small {
+.dg-dense b,
+.dg-dense small {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -685,18 +688,18 @@ a.pin:hover {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.weeksChart a b {
+.dg-weeksChart a b {
   font-family: var(--font-head);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
-.weeksChart a small {
+.dg-weeksChart a small {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-3);
 }
-.track {
+.dg-track {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -704,19 +707,19 @@ a.pin:hover {
   justify-content: flex-end;
   border-bottom: 2px solid var(--ink-3);
 }
-.track span {
+.dg-track span {
   display: block;
   background: var(--amber);
   border-radius: 4px 4px 0 0;
 }
-.weeksChart a:hover .track span,
-.weeksChart a:focus-visible .track span {
+.dg-weeksChart a:hover .dg-track span,
+.dg-weeksChart a:focus-visible .dg-track span {
   background: var(--amber-2);
 }
-.weeksChart .soFar .track span {
+.dg-weeksChart .dg-soFar .dg-track span {
   background: repeating-linear-gradient(135deg, var(--amber) 0 4px, color-mix(in srgb, var(--amber) 45%, transparent) 4px 8px);
 }
-.weeksAxis {
+.dg-weeksAxis {
   display: flex;
   justify-content: space-between;
   font-family: var(--font-mono);
@@ -724,17 +727,18 @@ a.pin:hover {
   color: var(--text-3);
   margin-top: 6px;
 }
-.weekItem time {
+.dg-weekItem time {
   white-space: nowrap;
 }
 
 @media (max-width: 760px) {
-  .who td.share,
-  .who th:nth-child(2),
-  .who td:nth-child(6),
-  .who th:nth-child(6),
-  .who td:nth-child(7),
-  .who th:nth-child(7) {
+  .dg-who td.dg-share,
+  .dg-who th:nth-child(2),
+  .dg-who td:nth-child(6),
+  .dg-who th:nth-child(6),
+  .dg-who td:nth-child(7),
+  .dg-who th:nth-child(7) {
     display: none;
   }
 }
+`;

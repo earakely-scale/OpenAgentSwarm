@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DigestStyle } from "./DigestStyle";
 import { notFound } from "next/navigation";
 import { CopyLink } from "@/components/CopyLink";
 import { dayPath, Sentence, StuckList } from "@/components/days/DayBits";
@@ -20,7 +21,6 @@ import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import type { Detail } from "@/lib/types";
 import { CodeSection, Joins, Votes, weekPath, withSpeakers } from "./DayView";
 import { ByProblem, Compare, Debates, Firsts, Highlights, NewDecls, Numbers, OpenLine, WhoDid } from "./DigestBits";
-import d2 from "./Digest.module.css";
 import { tell } from "./report";
 
 /** A swarm's weeks feed, which every week's page names. */
@@ -74,18 +74,18 @@ export function WeekBars({ d, w, days, now }: { d: Detail; w: IsoWeek; days: Day
   const max = Math.max(1, ...facts.map((f) => f?.counts.steps ?? 0));
   const total = facts.reduce((n, f) => n + (f?.counts.accepted ?? 0), 0);
   return (
-    <ol className={d2.week} aria-label={`The week's days: ${total.toLocaleString("en-US")} accepted in all`}>
+    <ol className="dg-week" aria-label={`The week's days: ${total.toLocaleString("en-US")} accepted in all`}>
       {w.days.map((k, i) => {
         const f = facts[i];
         const wd = dateLabel(k, "short").slice(0, 3);
         const body = (
           <>
-            <span className={d2.wbar} aria-hidden="true">
-              {f && f.counts.accepted > 0 && <span className={d2.a} style={{ height: `${(f.counts.accepted / max) * 100}%` }} />}
-              {f && f.counts.steps - f.counts.accepted > 0 && <span className={d2.o} style={{ height: `${((f.counts.steps - f.counts.accepted) / max) * 100}%` }} />}
+            <span className="dg-wbar" aria-hidden="true">
+              {f && f.counts.accepted > 0 && <span className="dg-a" style={{ height: `${(f.counts.accepted / max) * 100}%` }} />}
+              {f && f.counts.steps - f.counts.accepted > 0 && <span className="dg-o" style={{ height: `${((f.counts.steps - f.counts.accepted) / max) * 100}%` }} />}
             </span>
-            <span className={d2.wd}>{wd}</span>
-            <span className={d2.wn}>
+            <span className="dg-wd">{wd}</span>
+            <span className="dg-wn">
               {f ? f.counts.accepted.toLocaleString("en-US") : "–"}
               <small>{f ? "accepted" : w.start + i * DAY_MS > now ? "to come" : "before it"}</small>
             </span>
@@ -95,11 +95,11 @@ export function WeekBars({ d, w, days, now }: { d: Detail; w: IsoWeek; days: Day
         return (
           <li key={k}>
             {f ? (
-              <IntentLink href={dayPath(d, k)} className={d2.wday}>
+              <IntentLink href={dayPath(d, k)} className="dg-wday">
                 {body}
               </IntentLink>
             ) : (
-              <span className={`${d2.wday} ${d2.off}`}>{body}</span>
+              <span className={`dg-wday dg-off`}>{body}</span>
             )}
           </li>
         );
@@ -112,7 +112,7 @@ export function WeekBars({ d, w, days, now }: { d: Detail; w: IsoWeek; days: Day
 function DayLine({ d, h }: { d: Detail; h: DayNews }) {
   return (
     <>
-      <IntentLink href={dayPath(d, h.day)} className={d2.newsDay}>
+      <IntentLink href={dayPath(d, h.day)} className="dg-newsDay">
         {dateLabel(h.day, "short")}
       </IntentLink>
       <span>
@@ -161,6 +161,7 @@ export async function WeekView({ x }: { x: Loaded }) {
   return (
     <div>
       <JsonLd data={[swarmCrumbs(d, ["Weeks", `${base}/weeks`], [`${weekName(w)}`, weekPath(d, w.key)]), story]} />
+      <DigestStyle />
       <div className="crumbs">
         <IntentLink href={`${base}/weeks`}>Weeks</IntentLink> <span>/</span> <span className="mono">{w.key}</span>
       </div>
@@ -179,7 +180,7 @@ export async function WeekView({ x }: { x: Loaded }) {
           <Sentence d={d} parts={r.headline.parts} />
         </h1>
         {r.also.length > 0 && (
-          <ul className={`${s.dek} ${d2.news}`} aria-label="Also this week">
+          <ul className={`${s.dek} dg-news`} aria-label="Also this week">
             {r.also.map((h, i) => (
               <li key={`${h.kind}-${i}`}>{"day" in h ? <DayLine d={d} h={h} /> : <Sentence d={d} parts={h.parts} />}</li>
             ))}
@@ -290,7 +291,7 @@ export async function WeekView({ x }: { x: Loaded }) {
               <h2 className="card-title">Records and firsts</h2>
               <Firsts d={d} marks={told.marks} r={r} />
               {told.moreMarks > 0 && (
-                <p className={d2.foot}>
+                <p className="dg-foot">
                   and {plural(told.moreMarks, "more")}, in <IntentLink href={`${base}/milestones`}>Milestones</IntentLink>
                 </p>
               )}
