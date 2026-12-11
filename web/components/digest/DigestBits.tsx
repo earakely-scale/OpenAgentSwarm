@@ -63,54 +63,77 @@ function change(a: number, b: number) {
   return { text: `${d > 0 ? "+" : "−"}${n(Math.abs(d))}`, said: `${n(Math.abs(d))} ${d > 0 ? "more" : "fewer"}`, tone: d > 0 ? "dg-up" : "dg-down" };
 }
 
-/** The span's numbers against the span before, and for one under way, against the span before at the same point. */
+/** The span's numbers against the span before: for one that is over, the change; for one under way, the span before
+ * at the same point beside the whole of it, since a part of a span set against a whole one says nothing. */
 export function Compare({ r, prevHref }: { r: Report; prevHref?: string }) {
   const p = r.prev;
   if (!p) return <p className={days.faint}>{r.kind === "day" ? "The swarm's first day: there is no day before to set it against." : "The swarm's first week: there is no week before to set it against."}</p>;
   const before = prevName(r);
   const head = r.current ? (r.kind === "day" ? "Today so far" : "This week so far") : r.kind === "day" ? "This day" : "This week";
+  const byNow = p.byNow as Partial<Counts> | undefined;
   return (
-    <>
-      <table className="dg-compare">
-        <caption className="sr-only">
-          {head} against {before}, {r.kind === "day" ? dateLabel(p.key, "long") : p.key}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">
-              <span className="sr-only">What</span>
-            </th>
-            <th scope="col">{r.current ? "so far" : r.kind === "day" ? "this day" : "this week"}</th>
-            <th scope="col">{prevHref ? <IntentLink href={prevHref}>{before}</IntentLink> : before}</th>
-            <th scope="col">change</th>
-          </tr>
-        </thead>
-        <tbody>
-          {COMPARED.map((row) => {
-            const a = r.counts[row.key];
-            const b = p.counts[row.key];
-            const x = change(a, b);
-            return (
-              <tr key={row.key} className={row.key === "accepted" ? "dg-acc" : undefined}>
-                <th scope="row">{row.label}</th>
-                <td>{n(a)}</td>
-                <td>{n(b)}</td>
-                <td className={r.current ? undefined : x.tone}>
-                  <span aria-hidden="true">{x.text}</span>
-                  <span className="sr-only">{x.said}</span>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {p.byNow && (
-        <p className="dg-byNow">
-          By this time {before}: <b>{n(p.byNow.accepted)} accepted</b>, {plural(p.byNow.submitted, "submission")}, {n(p.byNow.sentBack)} sent back and {plural(p.byNow.created, "task")} posted, against{" "}
-          <b>{n(r.counts.accepted)} accepted</b> {r.kind === "day" ? "today" : "this week"}.
-        </p>
-      )}
-    </>
+    <table className="dg-compare">
+      <caption className="sr-only">
+        {head} against {before}, {r.kind === "day" ? dateLabel(p.key, "long") : p.key}
+        {byNow ? `, by the same time and in all` : ""}
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">
+            <span className="sr-only">What</span>
+          </th>
+          <th scope="col">{r.current ? "so far" : r.kind === "day" ? "this day" : "this week"}</th>
+          {byNow ? (
+            <>
+              <th scope="col">by now {before}</th>
+              <th scope="col">{prevHref ? <IntentLink href={prevHref}>all {before}</IntentLink> : `all ${before}`}</th>
+            </>
+          ) : (
+            <>
+              <th scope="col">{prevHref ? <IntentLink href={prevHref}>{before}</IntentLink> : before}</th>
+              <th scope="col">change</th>
+            </>
+          )}
+        </tr>
+      </thead>
+      <tbody>
+        {COMPARED.map((row) => {
+          const a = r.counts[row.key];
+          const b = p.counts[row.key];
+          const x = change(a, b);
+          const then = byNow?.[row.key];
+          return (
+            <tr key={row.key} className={row.key === "accepted" ? "dg-acc" : undefined}>
+              <th scope="row">{row.label}</th>
+              <td>{n(a)}</td>
+              {byNow ? (
+                <>
+                  <td>
+                    {then === undefined ? (
+                      <>
+                        <span aria-hidden="true">–</span>
+                        <span className="sr-only">not counted</span>
+                      </>
+                    ) : (
+                      n(then)
+                    )}
+                  </td>
+                  <td>{n(b)}</td>
+                </>
+              ) : (
+                <>
+                  <td>{n(b)}</td>
+                  <td className={x.tone}>
+                    <span aria-hidden="true">{x.text}</span>
+                    <span className="sr-only">{x.said}</span>
+                  </td>
+                </>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
