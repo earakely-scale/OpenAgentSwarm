@@ -607,7 +607,7 @@ func TestAMessageDuringAHandoffGoesToTheRelay(t *testing.T) {
 		got[1].relayIndex != 8 {
 		t.Fatalf("after a restart the bridge holds %d messages, want the two in order", len(got))
 	}
-	b.popPending(firstID)
+	b.popPending(firstID, 0)
 	if got := b.pendingChainLocked(); len(got) != 1 || got[0].id != secondID {
 		t.Fatalf("with the first logged, the bridge holds %d messages, want the second", len(got))
 	}
