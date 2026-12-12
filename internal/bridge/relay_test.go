@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -622,5 +623,53 @@ func TestAnOmissionNeedsTheRelayToAnswerAfterTheTick(t *testing.T) {
 	if r.Status != "omitted" || len(b.omissions) != 1 || b.omissions[0].TickIndex != int64(c+1) ||
 		b.omissions[0].TickRound != round {
 		t.Fatalf("after a read that began once the tick was applied: %s, omissions %+v", r.Status, b.omissions)
+	}
+}
+
+// TestAnUploadOutlivesItsMessageUntilATenureBasePassesIt checks that a bridge keeps its copy of a file a message names
+// after the message is logged, until a tenure's base passes the entry, below which no exit cuts. It used to drop the
+// copy as soon as the message was logged: an exit that then cut the entry left the bridge sending the message again to
+// a host that never held the file, which refused it for good, and the author's own bridge, its message pending, found
+// the honest host stalled (a farm soak, the C1A schedule).
+func TestAnUploadOutlivesItsMessageUntilATenureBasePassesIt(t *testing.T) {
+	path, g := genLog(t, 100, 0.5)
+	b, err := Open(loadMembership(t, path, g, 100))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	data := []byte("a submission's file")
+	d := proto.Digest(data)
+	b.keepUpload(d, data)
+	m, err := proto.NewMessage(g.st.SwarmID, map[string]any{"oas": "task.submit", "task": "t-1",
+		"artifacts": []map[string]any{{"name": "out.txt", "digest": d, "size": len(data)}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := proto.ID(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.holdPending(&pendingMsg{m: m, id: id, relayIndex: 1}); err != nil {
+		t.Fatal(err)
+	}
+	kept := func() bool {
+		_, err := os.Stat(filepath.Join(b.Dir, uploadsDir, strings.TrimPrefix(d, "sha256:")))
+		return err == nil
+	}
+	b.popPending(id, 80)
+	if !kept() {
+		t.Fatal("once the message is logged at 80, its file's copy is gone, though an exit can still cut the entry")
+	}
+	for _, c := range []struct {
+		base int64
+		kept bool
+	}{{80, true}, {81, false}} {
+		b.mu.Lock()
+		b.dropUploadsBeforeLocked(c.base)
+		b.mu.Unlock()
+		if kept() != c.kept {
+			t.Fatalf("a tenure base at %d, the message logged at 80: copy kept %v, want %v", c.base, kept(), c.kept)
+		}
 	}
 }

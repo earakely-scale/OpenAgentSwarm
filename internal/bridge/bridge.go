@@ -312,6 +312,8 @@ type Bridge struct {
 	mailbox   *relay.Witnessed
 	// relayReadFrom is the swarm round this replica stood at when the relay read checkRelayedLocked last settled began.
 	relayReadFrom uint64
+	// loggedUploads is, for each file this bridge keeps a copy of, the latest index a message naming it was logged at.
+	loggedUploads map[string]int64
 	follow        *relayFollow // the latest follow note of a relay this bridge read, for the relay after it
 	// forked holds the note keys of the relays this bridge holds a fork proof against (replace.go): it reads none of
 	// them again, and finds such a relay lost at once, and for good, whenever the log is frozen for a change of host.
@@ -992,6 +994,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 			}
 			b.frozenAt, b.handoffDrand, b.finalDrand, b.finalHeld = 0, 0, 0, false
 			b.tenureBase = e.Index
+			b.dropUploadsBeforeLocked(e.Index)
 			b.tenureBases = append(b.tenureBases, tenureAt{b.st.Tenure, e.Index})
 			if b.fraud != nil && b.fraud.Index < e.Index {
 				b.fraud = nil
@@ -2915,8 +2918,9 @@ func (b *Bridge) postFile(ctx context.Context, data []byte) (string, int64, erro
 	return out.Digest, out.Size, nil
 }
 
-// uploadsDir holds a copy of each file this member uploaded until the message naming it is logged: the relay carries
-// no files, so a message that waits on the relay goes to another host (a takeover's) with its files uploaded again.
+// uploadsDir holds a copy of each file this member uploaded until no exit can cut the entry naming it (a tenure's base
+// passes it), or for a week: the relay carries no files, so a message that waits on the relay, or that an exit cut and
+// this bridge sends again, goes to another host (a takeover's) with its files uploaded again.
 const uploadsDir = "uploads"
 
 // keepUpload keeps data, uploaded as digest, and drops copies kept longer than a week, whose messages are long gone.
@@ -2951,7 +2955,44 @@ func (b *Bridge) uploadNamed(ctx context.Context, m proto.Message) {
 	}
 }
 
-// forgetUploads drops the copies of the files m names, logged now, but those a message still pending names.
+// keepLoggedUploads notes that m, naming files this bridge keeps copies of, was logged at index: the copies stay until
+// a tenure's base passes it (dropUploadsBeforeLocked), since an exit can cut the entries after the base it carries over,
+// and the message is then sent again to a host that never held its files.
+func (b *Bridge) keepLoggedUploads(m proto.Message, index int64) {
+	named := state.NamedFiles(m)
+	if len(named) == 0 {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.loggedUploads == nil {
+		b.loggedUploads = map[string]int64{}
+	}
+	for _, d := range named {
+		b.loggedUploads[d] = max(b.loggedUploads[d], index)
+	}
+}
+
+// dropUploadsBeforeLocked drops the copies of files logged before base, a tenure's base no later exit goes below (an
+// exit's base is a checkpoint the current host signed), but those a message still pending names. Call with b.mu held.
+func (b *Bridge) dropUploadsBeforeLocked(base int64) {
+	held := map[string]bool{}
+	for _, p := range b.pendingChainLocked() {
+		for _, d := range state.NamedFiles(p.m) {
+			held[d] = true
+		}
+	}
+	for d, at := range b.loggedUploads {
+		if at < base {
+			if !held[d] {
+				os.Remove(filepath.Join(b.Dir, uploadsDir, strings.TrimPrefix(d, "sha256:")))
+			}
+			delete(b.loggedUploads, d)
+		}
+	}
+}
+
+// forgetUploads drops the copies of the files m names, dropped now, but those a message still pending names.
 func (b *Bridge) forgetUploads(m proto.Message) {
 	named := state.NamedFiles(m)
 	if len(named) == 0 {

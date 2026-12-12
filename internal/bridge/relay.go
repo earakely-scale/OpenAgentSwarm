@@ -213,7 +213,7 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 		return res, errors.New("log index mismatch")
 	}
 	b.mu.Unlock()
-	b.forgetUploads(m)
+	b.keepLoggedUploads(m, res.Index)
 	return res, nil
 }
 
@@ -776,7 +776,7 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 		}
 		b.catchUp(ctx)
 		b.mu.Lock()
-		_, logged := b.loggedLocked(p.id, &p.searched)
+		at, logged := b.loggedLocked(p.id, &p.searched)
 		// Under rules 5 a log frozen for a change of host refuses every member's entry for now, not for good: the next
 		// host takes the message, from the relay first.
 		frozen := b.st.Moving != nil && b.st.RulesIn() >= 5
@@ -784,7 +784,7 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 		if !logged && !frozen && b.replicaRejects(p.m) {
 			b.log.Printf("relay: dropping %s, which the rules can no longer take; relay entry %d keeps it", p.id,
 				p.relayIndex)
-			b.popPending(p.id)
+			b.popPending(p.id, -1)
 			continue
 		}
 		if !logged {
@@ -793,7 +793,7 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 			if _, err := SendMessage(ctx, b.client, b.swarmURL(), p.m); err == nil {
 				b.catchUp(ctx)
 				b.mu.Lock()
-				_, logged = b.loggedLocked(p.id, &p.searched)
+				at, logged = b.loggedLocked(p.id, &p.searched)
 				b.mu.Unlock()
 			}
 		}
@@ -801,18 +801,23 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 			return fmt.Errorf("your previous message is still waiting for the host; it is on the relay as entry %d",
 				p.relayIndex)
 		}
-		b.popPending(p.id)
+		b.popPending(p.id, at)
 	}
 }
 
-// popPending stops holding the pending message id, logged or dropped, and holds the next in its chain in its place.
-func (b *Bridge) popPending(id string) {
+// popPending stops holding the pending message id, logged at index loggedAt or dropped (-1), and holds the next in its
+// chain in its place.
+func (b *Bridge) popPending(id string, loggedAt int64) {
 	b.mu.Lock()
 	chain := b.pendingChainLocked()
 	b.mu.Unlock()
 	if len(chain) > 0 && chain[0].id == id {
 		b.savePending(chain[1:])
-		b.forgetUploads(chain[0].m)
+		if loggedAt >= 0 {
+			b.keepLoggedUploads(chain[0].m, loggedAt)
+		} else {
+			b.forgetUploads(chain[0].m)
+		}
 	}
 }
 
@@ -834,6 +839,7 @@ func (b *Bridge) resendCarried(ctx context.Context) {
 	}
 	b.mu.Unlock()
 	for _, m := range mine {
+		b.uploadNamed(ctx, m) // the host taking the swarm over holds only the files authors upload to it
 		if _, err := b.deliver(ctx, m); err != nil {
 			b.log.Printf("exit: resending a message from after a carried base: %v", err)
 			return
