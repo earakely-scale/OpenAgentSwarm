@@ -210,17 +210,6 @@ func hostEntries(t *testing.T, swarmURL string, from int64) []host.Entry {
 	}
 }
 
-// relayEntries reads a swarm's mailbox on a relay, from entry from on.
-func relayEntries(relayURL, id string, from int64) ([]relay.Entry, error) {
-	resp, err := http.Get(fmt.Sprintf("%s/relay/v1/%s/messages?from=%d", relayURL, id, from))
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	var es []relay.Entry
-	return es, json.NewDecoder(resp.Body).Decode(&es)
-}
-
 // inAnotherForm says whether m's swarm metadata isn't written as the rules read it.
 func inAnotherForm(m proto.Message) bool {
 	_, changed := proto.Normalized(m)
@@ -334,6 +323,7 @@ func TestChaosMetadataForms(t *testing.T) {
 	}()
 
 	voters := []string{"founder", "alice", "bob", "carol", "dave"}
+	deciders := []string{"founder", "dave", "alice"}
 	var made []string
 	erinSays := func(text string) {
 		t.Helper()
@@ -352,7 +342,8 @@ func TestChaosMetadataForms(t *testing.T) {
 		pid := state.ShortID("p-", c.send(c.bridges["founder"], map[string]any{"oas": "proposal.create",
 			"change": map[string]string{"type": "goal.set", "value": fmt.Sprintf("Goal %d", round)}}))
 		made = append(made, pid)
-		for _, n := range voters {
+		// Three yes votes of the five decide it; only those three are cast.
+		for _, n := range deciders {
 			for i := 0; i < 100 && c.bridges[n].State().Proposals[pid] == nil; i++ {
 				time.Sleep(20 * time.Millisecond)
 			}

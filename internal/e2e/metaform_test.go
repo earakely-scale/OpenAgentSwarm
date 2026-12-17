@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -54,6 +56,17 @@ func postRelay(t *testing.T, relayURL, id string, m proto.Message, genesis *prot
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("posting to the relay: %s %s", resp.Status, out)
 	}
+}
+
+// relayEntries reads a swarm's mailbox on a relay, from entry from on.
+func relayEntries(relayURL, id string, from int64) ([]relay.Entry, error) {
+	resp, err := http.Get(fmt.Sprintf("%s/relay/v1/%s/messages?from=%d", relayURL, id, from))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var es []relay.Entry
+	return es, json.NewDecoder(resp.Body).Decode(&es)
 }
 
 // loggedMessage is entry i of b's log.
@@ -272,5 +285,145 @@ func TestACopyThatReachesTheHostFirstIsLoggedAsItsAuthorSignedIt(t *testing.T) {
 	}
 	for _, b := range all {
 		settledAlarms(t, b)
+	}
+}
+
+// TestACopyOfAVoteRefusedAsItsProposalClosesIsTheSameRelayEntry has alice's vote reach the host just after the tick that
+// closes its proposal, so her bridge posts it to the relay. A copy of her vote with its metadata written another way,
+// posted to the relay after it, is the same relay entry: the log never holds her vote, and each bridge's findings on
+// the relay's entries name it once, not once per copy.
+func TestACopyOfAVoteRefusedAsItsProposalClosesIsTheSameRelayEntry(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var round atomic.Uint64
+	round.Store(1000)
+	drand := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serveDrand(w, r, round.Load())
+	}))
+	t.Cleanup(drand.Close)
+	// No clock loop: the host ticks only before a member's entry after 600 ms without one.
+	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: drand.URL,
+		AllowCreate: true, TickEvery: 300 * time.Millisecond})
+	rl, err := relay.Open(t.TempDir(), "relay-1", drand.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relaySrv := httptest.NewServer(rl.Handler())
+	t.Cleanup(relaySrv.Close)
+	founder := proto.NewKey()
+	swarmURL, id := createSwarmPolicy(t, r, founder, state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000,
+		Relay: &state.Relay{Name: rl.Name(), URL: relaySrv.URL, VKey: rl.VKey()}})
+	fb := member(t, swarmURL, id, "founder", founder, r.url, "")
+	goWait(t, ctx, func(ctx context.Context) { fb.Follow(ctx) })
+	// Alice reaches the host through a proxy that, once armed, keeps her message and has the proposal closed before
+	// passing it on.
+	var closeFirst atomic.Pointer[func()]
+	var held atomic.Pointer[proto.Message]
+	target, _ := url.Parse(r.url)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.FlushInterval = -1
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/a2a") {
+			if f := closeFirst.Swap(nil); f != nil {
+				body, _ := io.ReadAll(req.Body)
+				var rpc struct {
+					Params struct{ Message proto.Message }
+				}
+				if json.Unmarshal(body, &rpc) == nil {
+					held.Store(&rpc.Params.Message)
+				}
+				(*f)()
+				req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+			}
+		}
+		proxy.ServeHTTP(w, req)
+	}))
+	t.Cleanup(front.Close)
+	alice := joined(t, ctx, front.URL+"/s/integrity", id, "alice", r.url, t.TempDir())
+	bob := joined(t, ctx, swarmURL, id, "bob", r.url, t.TempDir())
+	for _, b := range []*bridge.Bridge{alice, bob} {
+		res, err := fb.Send(ctx, map[string]any{"oas": "task.create", "title": "say hello", "starter": true}, "", nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		task := state.ShortID("t-", res.ID)
+		if _, err := b.Send(ctx, map[string]any{"oas": "task.claim", "task": task}, "", nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		tk := waitTask(t, b, task, "claimed")
+		if _, err := b.Send(ctx, map[string]any{"oas": "task.submit", "task": task, "claim": tk.Claim, "summary": "hi"},
+			"", nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		waitTask(t, fb, task, "submitted")
+		if _, err := fb.Send(ctx, map[string]any{"oas": "task.review", "task": task, "decision": "accept"}, "", nil,
+			""); err != nil {
+			t.Fatal(err)
+		}
+		waitTask(t, fb, task, "accepted")
+	}
+	res, err := fb.Send(ctx, map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "goal.set",
+		"value": "A goal"}}, "", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := state.ShortID("p-", res.ID)
+	for _, b := range []*bridge.Bridge{fb, bob} {
+		if _, err := b.Send(ctx, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"}, "", nil,
+			""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closeIt := func() {
+		round.Store(1005)
+		for i := 0; i < 10 && fb.State().Proposals[pid].Status == "open"; i++ {
+			time.Sleep(700 * time.Millisecond)
+			if _, err := bob.Send(ctx, map[string]any{"oas": "msg.post"}, "after the votes", nil, ""); err != nil {
+				t.Error(err)
+			}
+			for j := 0; j < 40 && fb.State().Proposals[pid].Status == "open"; j++ {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		if fb.State().Proposals[pid].Status == "open" {
+			t.Error("the proposal didn't close")
+		}
+	}
+	closeFirst.Store(&closeIt)
+	_, err = alice.Send(ctx, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"}, "", nil, "")
+	if err == nil || !strings.Contains(err.Error(), "on the relay as entry 0") {
+		t.Fatalf("alice's vote, refused as its proposal closed, should be on the relay: %v", err)
+	}
+	postRelay(t, relaySrv.URL, id, metaForm(1, *held.Load()), swarmGenesis(t, swarmURL))
+	es, err := relayEntries(relaySrv.URL, id, 0)
+	if err != nil || len(es) != 1 {
+		t.Fatalf("the relay holds %d entries (%v), want her vote once", len(es), err)
+	}
+
+	for i := 0; i < 100 && len(fb.Disputed()) == 0; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if d := fb.Disputed(); len(d) != 1 || d[pid] == "" {
+		t.Fatalf("founder's disputes: %v, want %s", d, pid)
+	}
+	round.Store(1005 + state.RelayGrace + 5)
+	time.Sleep(700 * time.Millisecond)
+	if _, err := bob.Send(ctx, map[string]any{"oas": "msg.post"}, "a minute on", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 100 && len(fb.Omissions()) == 0; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	time.Sleep(time.Second)
+	if o := fb.Omissions(); len(o) != 1 {
+		t.Fatalf("founder holds %d omissions, want one: %v", len(o), alarms(fb))
+	}
+	for i := int64(0); i < fb.State().Entries; i++ {
+		m := loggedMessage(t, fb, i)
+		if a, ok := m.Action(); ok && a.Kind == "vote.cast" {
+			if meta, err := m.SwarmMeta(); err == nil && meta.Author == "alice" {
+				t.Fatalf("entry %d is alice's vote", i)
+			}
+		}
 	}
 }
