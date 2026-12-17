@@ -12,13 +12,13 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
-// TestHonestWritersExact runs TestFederationParentAndChild on a host that logs each message as its writer wrote it,
-// its swarm metadata and signature spelling unchanged. The rules-6 replica the host applies each entry to refuses
-// any form but a message's exact one, so the run passes only if every writer it exercises writes exactly: the genesis
-// and join a client signs, the bridges' proposals, votes, task actions, anchors, citations and posts, with and without
-// a thread, recipients or a seen checkpoint, and the host's ticks and final checkpoints. The host then refuses a post
-// in another form, so the check is live.
-func TestHonestWritersExact(t *testing.T) {
+// TestFederationHonestWritersExact runs TestFederationParentAndChild on a host that logs each message as its writer
+// wrote it, its swarm metadata and signature spelling unchanged. The rules-6 replica the host applies each entry to
+// refuses any form but a message's exact one, so the run passes only if every writer it exercises writes exactly: the
+// genesis and join a client signs, the bridges' proposals, votes, task actions, anchors, citations and posts, with and
+// without a thread, recipients or a seen checkpoint, and the host's ticks and final checkpoints. The host then refuses
+// a post in another form, so the check is live.
+func TestFederationHonestWritersExact(t *testing.T) {
 	federationParentAndChild(t, func(r *hostRig) { r.h.LogAsSent(true) }, func(f fedRun) {
 		if _, err := f.worker.Send(f.ctx, map[string]any{"oas": "msg.post"}, "for the founder", []string{"founder"},
 			""); err != nil {

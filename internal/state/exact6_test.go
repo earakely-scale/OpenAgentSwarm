@@ -105,7 +105,10 @@ func sigForms() []sigForm {
 			return part(t, raw, func(p map[string]json.RawMessage) { p["note"] = json.RawMessage(`"x"`) })
 		}},
 		{"a message key in another case", false, func(t *testing.T, raw json.RawMessage) json.RawMessage {
-			return top(t, raw, func(m map[string]json.RawMessage) { m["MessageId"] = m["messageId"]; delete(m, "messageId") })
+			return top(t, raw, func(m map[string]json.RawMessage) {
+				m["MessageId"] = m["messageId"]
+				delete(m, "messageId")
+			})
 		}},
 		{"a part key in another case", false, func(t *testing.T, raw json.RawMessage) json.RawMessage {
 			return part(t, raw, func(p map[string]json.RawMessage) { p["Data"] = p["data"]; delete(p, "data") })
