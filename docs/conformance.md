@@ -98,12 +98,18 @@ are RFC 8032's test vectors 1–3). Verification is RFC 8032's with `S` required
 
 ### `message-signature` (`wire/message-signatures.json`)
 
-`message` (canonical bytes) and `valid`; a valid one carries `payload`, the canonical bytes it signs: the message
-with `sig` removed from the swarm metadata. The `sig` must be exactly `eyJhbGciOiJFZDI1NTE5In0` + `..` + the unpadded
-base64url of a 64-byte Ed25519 signature, over `eyJhbGciOiJFZDI1NTE5In0.` + base64url(`payload`), under the key in
-the metadata's `key`. Refused: a changed field, another key named, another JWS header, an attached payload, a
-signature that isn't base64url or is short, one over a non-canonical payload, `S` not reduced, no `sig`, no swarm
-metadata.
+`message` (canonical bytes) and `valid`; a valid one carries `payload`, the canonical bytes it signs: the message as
+Go's `encoding/json` reads it ([protocol.md](protocol.md#messages), Messages), its swarm metadata written from its
+fields as read, without `sig`. The `sig` must be exactly `eyJhbGciOiJFZDI1NTE5In0` + `..` + the unpadded base64url of
+a 64-byte Ed25519 signature (line breaks skipped, unused bits ignored, as Go decodes it), over
+`eyJhbGciOiJFZDI1NTE5In0.` + base64url(`payload`), under the key in the metadata's `key`. Refused: a changed field,
+another key named, another JWS header, an attached payload, a signature that isn't base64url or is short, one over a
+non-canonical payload, `S` not reduced, no `sig`, no swarm metadata, a metadata field of the wrong type, and a field
+named twice whose other name, read last, holds another value. Taken: a message written another way after it was
+signed, as Go reads it, the signature covering the fields as read: an unknown metadata, message or part key, a
+metadata field named in another case, or twice with the exact name last, `seen` or `to` written empty, and the
+signature's base64url spelled another way or broken across lines. Rules 6 refuses each of those as an entry (state
+vectors below); a signature doesn't.
 
 ### `author-chain` (`wire/author-chain.json`)
 
@@ -352,6 +358,7 @@ The edge logs, each a few dozen entries at most:
 | `edge-person.json` | Rules 3. Person keys ([protocol.md](protocol.md#person-keys)) logged as rules 7 will read them: a root binding with a recovery key, two admissions, a rotation with `strike`, and a proposal and votes carrying `person_sig`, among them bindings and signatures rules 7 will refuse (a binding signed by an unbound key, a key with a comment, a binding whose fields have the wrong types, a vote signed by another principal's key, a `person_sig` that isn't one). Every entry applies, a binding as an unknown kind and a `person_sig` as a field no rule reads, and the proposal passes. Rules 0 to 5 replay the same entries to the state their twins without the person fields reach, up to message ids (`TestPersonEntriesUnderOlderRules`) |
 | `state4/vectors-edge.json` | Rules 4. A voter losing its vote once its sponsor, and the reviewer of two of another's credits, is removed; a role grant whose member a removal decided at the same tick removes, conflicted (`the role or the member is gone`); a voter grant whose member left, conflicted (`the member is gone`); a delegation that keeps the old agent's objection; a rules-3 proposal still open on rules 4, struck by a removal and not reseated by a leave; an upgrade's support counted after the tick that seats a new voter settles the voters, so it doesn't activate; a reopened task losing its draw; `rules.support` of 2^20 + 1 refused; a `policy.set` of `windows: {}` taken, with no preconditions; a rules-4 genesis with `beacon: {}` refused |
 | `state4/vectors-person.json`, `state5/vectors-person.json` | Rules 4 and rules 5. Bindings and a proposal carrying `person_sig`, then its votes, as in `edge-person.json`: the proposal passes as it would without them, and the state holds nothing of them |
+| `state6/vectors-exact.json` | Rules 6's exact reading of every entry ([protocol.md](protocol.md#messages), Messages). Rules 5 applies posts and ticks in each form a signed message can take that rules 6 refuses: an unknown metadata key, a metadata key in another case, an empty optional field written out, the signature's base64url in another spelling, `extensions` null, a data part null, another data part naming `OAS`; rules 6 refuses each as a post, a tick, a join and an unknown kind (`rule`), then applies the exact ones, while a tick in a form that breaks the host's chain is `host_chain` and a message with no action `no_action`. A swarm moving from rules 5 to 6 by vote reads them until the activation and refuses them after. A genesis on rules 6 in each form is refused and on rules 5 applied. A `host.exit` and a `beacon.switch` whose signature is in one of the forms is refused whole on rules 6 and taken on rules 5. A signature with an unknown message or part key counts on rules 3 to 5 and is refused on rules 6; one with a message or part key in another case counts on rules 3 and is refused from rules 4. A child genesis with its signature respelled, or a data part naming `OAS`, is refused. Then the log of seed 71, every entry it applies first refused in another form |
 | `state5/vectors-edge.json` | Rules 5. An exit refused for `exit.sign` messages with random ids, then for ones over another statement, then taken with the certificate's form; a voted move under a committee, refused for a member it didn't name and for a takeover without its round, then taken at a round of its own; a worker's record back at zero after an accept, a send back and three accepts, kept as `{}`; a reset that reopens a task's need, sending its submitted dependent back to its worker, claimed, its pending audit dropped, until the need is accepted again |
 
 The classes name the checks `state.Apply` makes, in its order; the first that fails names the class:
@@ -395,7 +402,9 @@ signatures). It replays every rules 1–3 state log twice.
 
 First through a model of the chains alone, which checks what needs only signatures and chains:
 
-- each entry is canonical JSON and its id is its SHA-256; its `kind` is its action's;
+- each entry is canonical JSON of a message as Go writes one back (its message and parts in the shape
+  [Messages](protocol.md#messages) gives, its metadata values as written), and its id is its SHA-256; its `kind` is its
+  action's;
 - the swarm id is the genesis's, and the file's;
 - every outcome its chain model predicts, the vector has: `signature` exactly when the entry's signature fails,
   `no_action` exactly when it has no action, `no_genesis`, `wrong_swarm` exactly when it names another swarm, a

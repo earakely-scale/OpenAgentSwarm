@@ -614,8 +614,68 @@ func signatureVectors(t *testing.T) []signatureVector {
 			t.Fatalf("%s verifies", v.Name)
 		}
 	}
+	// A signed message written another way after signing, as encoding/json reads it: the signature covers the message
+	// and its swarm metadata as read, so another spelling of the metadata, or a key that names no field, still verifies.
+	signed, err := proto.Canonical(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewrite := func(name string, valid bool, edit func(msg, meta map[string]any)) {
+		var msg map[string]any
+		if err := json.Unmarshal(signed, &msg); err != nil {
+			t.Fatal(err)
+		}
+		edit(msg, msg["metadata"].(map[string]any)[proto.ExtURI].(map[string]any))
+		raw, err := json.Marshal(msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m proto.Message
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		before := len(out)
+		addV(name, m)
+		c, err := jcs.Transform(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[before].Message = string(c)
+		if out[before].Valid != valid {
+			t.Fatalf("%s: valid %v, want %v (%s)", name, out[before].Valid, valid, out[before].Error)
+		}
+	}
+	rewrite("an unknown swarm metadata key added after signing", true, func(_, meta map[string]any) {
+		meta["note"] = "x"
+	})
+	rewrite("a swarm metadata field named in another case after signing", true, func(_, meta map[string]any) {
+		meta["Author"] = meta["author"]
+		delete(meta, "author")
+	})
+	rewrite("a swarm metadata field also named in another case, the exact name last", true,
+		func(_, meta map[string]any) { meta["AUTHOR"] = "mallory" })
+	rewrite("a swarm metadata field also named in another case, that name last", false,
+		func(_, meta map[string]any) { meta["ſwarm"] = "oas1other" })
+	rewrite("seen written empty after signing", true, func(_, meta map[string]any) { meta["seen"] = "" })
+	rewrite("to written empty after signing", true, func(_, meta map[string]any) { meta["to"] = []any{} })
+	rewrite("the signature's base64url in another spelling", true, func(_, meta map[string]any) {
+		sig := meta["sig"].(string)
+		last := strings.IndexByte(b64url, sig[len(sig)-1])
+		meta["sig"] = sig[:len(sig)-1] + string(b64url[last^1])
+	})
+	rewrite("a line break in the signature's base64url", true, func(_, meta map[string]any) {
+		sig := meta["sig"].(string)
+		meta["sig"] = sig[:len(sig)-10] + "\n" + sig[len(sig)-10:]
+	})
+	rewrite("an unknown message key added after signing", true, func(msg, _ map[string]any) { msg["note"] = "x" })
+	rewrite("an unknown part key added after signing", true, func(msg, _ map[string]any) {
+		msg["parts"].([]any)[0].(map[string]any)["note"] = "x"
+	})
+	rewrite("a swarm metadata field of the wrong type", false, func(_, meta map[string]any) { meta["n"] = "1" })
 	return out
 }
+
+const b64url = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
 // The log
 

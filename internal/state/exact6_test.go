@@ -69,6 +69,50 @@ func signedForms() []form {
 
 func inexactForms() []form { return append(afterForms(), signedForms()...) }
 
+// A sigForm is a way of writing a message an action holds, its message or its first part, that encoding/json reads as
+// the message signed: a key that names no field (unknown), or one that names a field only up to case.
+type sigForm struct {
+	name    string
+	unknown bool
+	edit    func(t *testing.T, raw json.RawMessage) json.RawMessage
+}
+
+func sigForms() []sigForm {
+	top := func(t *testing.T, raw json.RawMessage, edit func(map[string]json.RawMessage)) json.RawMessage {
+		t.Helper()
+		var m map[string]json.RawMessage
+		mustOK(t, json.Unmarshal(raw, &m))
+		edit(m)
+		out, err := json.Marshal(m)
+		mustOK(t, err)
+		return out
+	}
+	part := func(t *testing.T, raw json.RawMessage, edit func(map[string]json.RawMessage)) json.RawMessage {
+		return top(t, raw, func(m map[string]json.RawMessage) {
+			var parts []map[string]json.RawMessage
+			mustOK(t, json.Unmarshal(m["parts"], &parts))
+			edit(parts[0])
+			var err error
+			m["parts"], err = json.Marshal(parts)
+			mustOK(t, err)
+		})
+	}
+	return []sigForm{
+		{"an unknown message key", true, func(t *testing.T, raw json.RawMessage) json.RawMessage {
+			return top(t, raw, func(m map[string]json.RawMessage) { m["note"] = json.RawMessage(`"x"`) })
+		}},
+		{"an unknown part key", true, func(t *testing.T, raw json.RawMessage) json.RawMessage {
+			return part(t, raw, func(p map[string]json.RawMessage) { p["note"] = json.RawMessage(`"x"`) })
+		}},
+		{"a message key in another case", false, func(t *testing.T, raw json.RawMessage) json.RawMessage {
+			return top(t, raw, func(m map[string]json.RawMessage) { m["MessageId"] = m["messageId"]; delete(m, "messageId") })
+		}},
+		{"a part key in another case", false, func(t *testing.T, raw json.RawMessage) json.RawMessage {
+			return part(t, raw, func(p map[string]json.RawMessage) { p["Data"] = p["data"]; delete(p, "data") })
+		}},
+	}
+}
+
 // editMeta rewrites m's swarm metadata as a map, in a metadata map of m's own.
 func editMeta(t *testing.T, m *proto.Message, edit func(map[string]json.RawMessage)) {
 	t.Helper()
@@ -302,6 +346,46 @@ func exactVectors() []vector {
 					}
 					mustFailWith(c.t, err, "beacon.switch: "+exactSigRefusal)
 					mustOK(c.t, v.beaconSwitch(v.founder, testBeacon, v.st.Round, v.founder, v.by["m00"], v.by["m01"]))
+				}
+			}
+		}},
+		{"exact/an action's signatures: rules 1 to 3 read them as encoding/json does, rules 4 and 5 by exact names, " +
+			"rules 6 exactly", func(c *vctx) {
+			for _, f := range sigForms() {
+				for _, rules := range []int{3, 5, 6} {
+					v, sb := c.exitWorld(rules)
+					x := v.statement()
+					sigs := exitSigs(c.t, x, -1, form{}, v.founder, v.by["m00"])
+					sigs[1] = f.edit(c.t, sigs[1])
+					err := v.apply(sb, exitOf(x, sigs), "")
+					switch {
+					case rules == 3 || (rules == 5 && f.unknown):
+						mustOK(c.t, err)
+					case rules == 5 || !f.unknown:
+						mustFailWith(c.t, err, "host.exit: in \"signatures\", the key ")
+					default:
+						mustFailWith(c.t, err, "host.exit: "+exactSigRefusal)
+					}
+				}
+				for _, rules := range []int{4, 6} {
+					v := c.world("all", 3, func(g *Genesis) { g.Rules = rules })
+					var sigs []json.RawMessage
+					for _, a := range []*actor{v.founder, v.by["m00"], v.by["m01"]} {
+						raw, err := json.Marshal(v.beaconSig(a, testBeacon, v.st.Round))
+						mustOK(c.t, err)
+						sigs = append(sigs, raw)
+					}
+					sigs[1] = f.edit(c.t, sigs[1])
+					err := v.apply(v.founder, map[string]any{"oas": "beacon.switch", "swarm": v.st.SwarmID,
+						"round": v.st.Round, "beacon": testBeacon, "signatures": sigs}, "")
+					switch {
+					case rules == 4 && f.unknown:
+						mustOK(c.t, err)
+					case rules == 4 || !f.unknown:
+						mustFailWith(c.t, err, "beacon.switch: in \"signatures\", the key ")
+					default:
+						mustFailWith(c.t, err, "beacon.switch: "+exactSigRefusal)
+					}
 				}
 			}
 		}},

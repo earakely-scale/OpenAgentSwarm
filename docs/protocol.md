@@ -100,7 +100,21 @@ still ignored, at any depth, and of a `msg.post`, a `member.leave` and an unknow
 is on rules 4 when its `rules`, read as above, is 4; it is then read by exact names. Such a refusal names the kind and
 the top-level field (`task.claim: "task" holds a value of the wrong type or out of its range`, `task.claim: the key
 "Task" names the field "task" only up to case`) rather than carry `encoding/json`'s message, which differs between Go
-releases.
+releases. Rules 4 and 5 read a message an action holds (an exit's or a beacon switch's `signatures`) the same way:
+its message and each part by exact names, a key that names no field ignored, and its metadata values as written.
+
+Rules 6 reads every entry exactly, as the logged bytes read, before it reads the entry's action: a `swarm.genesis` on
+rules 6 too, and every message an action holds (an exit's and a beacon switch's `signatures`, a `child.create`'s
+genesis). The message, each part and the swarm metadata hold only the fields above, by exact names: a key that names
+none, or one only up to case, refuses the entry, and so does a value of the wrong type. None is null, and each is
+written as Go writes it back: `messageId`, `role`, `parts`, `extensions` and `metadata` are there, as are `swarm`,
+`author`, `key` and `n`, while `contextId`, `taskId`, a part's `text`, `prev`, `to`, `seen` and `sig` are left out
+rather than written empty (`""`, `[]`). A part's `data` holds any value but null, and `metadata`'s other keys any
+value. `sig`'s base64url is in its canonical spelling (base64url of the bytes it decodes to), and no data part has a
+key that names `oas` only up to case (`OAS`, `oaſ`). An honest client writes every message this way already, so none
+of its entries changes. Such a refusal is `rule`, and names the kind (`msg.post: rules 6 reads an entry exactly: its
+swarm metadata: no field "note"`); an exit or a beacon switch whose signatures one refuses is refused whole. Rules 0
+to 5 read every entry as before.
 
 ## Signing
 

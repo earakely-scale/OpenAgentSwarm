@@ -286,8 +286,9 @@ def check_person_binding(v):
 
 
 def check_bytes(name, entries, final_state):
-    """What a rules-4 or rules-5 log's entries and final state must be before the state machine replays them: each
-    entry canonical JSON whose id is its SHA-256 and whose kind is its action's, and the final state canonical."""
+    """What a rules-4 or later log's entries and final state must be before the state machine replays them: each
+    entry canonical JSON of a message as Go writes one back, whose id is its SHA-256 and whose kind is its action's,
+    and the final state canonical."""
     problems = []
     for i, e in enumerate(entries):
         raw = e["entry"].encode("utf-8")
@@ -296,8 +297,8 @@ def check_bytes(name, entries, final_state):
         except jcs.JCSError as x:
             problems.append("%s entry %d: not JSON: %s" % (name, i, x))
             continue
-        if jcs.canonical(msg) != raw:
-            problems.append("%s entry %d: not canonical" % (name, i))
+        if not wire.canonical_entry(msg, raw):
+            problems.append("%s entry %d: not canonical, or not a message as Go writes one back" % (name, i))
         if wire.digest(raw) != e["id"]:
             problems.append("%s entry %d: its id isn't its hash" % (name, i))
         act = wire.action_of(msg)

@@ -11,6 +11,7 @@ import re
 from urllib.parse import urlsplit
 
 from . import bls, ed25519, exitcert, fed, jcs, note, smt, wire
+from .encoding import b64url_decode, b64url_encode
 
 SUPPORTED = 3
 WEEK = 201600
@@ -190,13 +191,11 @@ ACTIONS6 = {"child.anchor": dict(child=STR, checkpoint=STR, consistency=listof(S
             "task.cite": dict(task=STR, child_task=STR, leaf=LEAF),
             "task.create": dict(origin=ptr(ORIGIN))}
 REBIND = struct(child=STR, checkpoint=STR, consistency=listof(STR), leaves=listof(LEAF))
-# A child.create's genesis: its message, each part and its swarm metadata by exact names, each field with whether it
-# must be there and its type. A field that may be left out is never written empty, and a part's data is any value.
-GENESIS_MESSAGE = {"messageId": (True, str), "contextId": (False, str), "taskId": (False, str), "role": (True, str),
-                   "parts": (True, list), "extensions": (True, list), "metadata": (True, dict)}
-GENESIS_PART = {"text": (False, str), "data": (False, None)}
-GENESIS_META = {"swarm": (True, str), "author": (True, str), "key": (True, str), "n": (True, UINT),
-                "prev": (False, str), "to": (False, list), "seen": (False, str), "sig": (False, str)}
+# A message as rules 4 walks one an action holds, and as rules 6 reads every entry: its fields, each part's, and its
+# swarm metadata's. A part's data and other metadata values are read as written.
+MESSAGE_FIELDS = struct(messageId=STR, contextId=STR, taskId=STR, role=STR, parts=listof(struct(text=STR, data=ANY)),
+                        extensions=listof(STR), metadata=mapof(ANY))
+META_FIELDS = struct(swarm=STR, author=STR, key=STR, n=UINT, prev=STR, to=listof(STR), seen=STR, sig=STR)
 ADOPT = struct(child=STR, name=STR, checkpoint=STR, leaves=listof(LEAF))
 PARENT_SET = struct(parent=ptr(STR), parent_url=STR, checkpoint=STR, leaves=listof(LEAF))
 # Rules 5: an audit draws a panel of two, so a disagreement has a majority with no later draw.
@@ -234,9 +233,10 @@ def decode(v, t, strict=False):
             raise Bad("a hash is 64 hex digits")
         return v
     if t == MESSAGE:
-        if not isinstance(v, dict):
-            raise Bad("not a message")
-        return v
+        try:
+            return wire.go_message(v)
+        except ValueError as e:
+            raise Bad(str(e))
     if t == STR:
         if not isinstance(v, str):
             raise Bad("not a string")
@@ -288,6 +288,8 @@ def walk_exact(v, t, known, top=False):
     no field. Repeats are found when the text is parsed (jcs.Repeated)."""
     while isinstance(t, tuple) and t[0] == "ptr":
         t = t[1]
+    if t == MESSAGE:
+        t = MESSAGE_FIELDS
     if isinstance(v, list):
         elem = t[1] if isinstance(t, tuple) and t[0] == "list" else None
         for x in v:
@@ -668,53 +670,70 @@ def parse_rules_set(value):
     return int(ver), rnd
 
 
-def _fields(obj, fields):
-    """An object of a child genesis holding its fields by exact names: every one it must, no other, none null, and
-    none empty that it may leave out."""
-    if not isinstance(obj, dict):
-        raise Bad("not an object")
-    for k, (must, _) in fields.items():
-        if must and k not in obj:
-            raise Bad("no %r" % k)
-    for k, v in obj.items():
-        if k not in fields:
-            raise Bad("no field %r" % k)
-        must, typ = fields[k]
-        if v is None:
-            raise Bad("%r is null" % k)
-        if typ == UINT:
-            decode(v, UINT)
-        elif typ is not None and (not isinstance(v, typ) or (not must and not v)):
-            raise Bad("%r holds a value of the wrong type, or is empty" % k)
+def exact_message(c):
+    """Rules 6's reading of a message (docs/protocol.md, Messages): its message, each part and its swarm metadata hold
+    only their own fields, by exact names, each of its type and none null, and each is written as Go writes it back, so
+    none leaves out a field it must have or writes one empty that it may leave out; its signature's base64url is in its
+    canonical spelling; and no data part has a key that names oas only up to case. c is the message as its canonical
+    form reads; returns it in Go's view."""
+    try:
+        walk_exact(c, MESSAGE_FIELDS, known=True)
+        g = wire.go_message(c)
+    except (Bad, ValueError) as e:
+        raise Bad("its message: %s" % e)
+    md = g["metadata"]
+    if not isinstance(md, dict) or wire.EXT not in md:
+        raise Bad("message has no swarm extension metadata")
+    try:
+        walk_exact(md[wire.EXT], META_FIELDS, known=True)
+        meta = wire.go_meta(g)
+    except (Bad, ValueError) as e:
+        raise Bad("its swarm metadata: %s" % e)
+    null = g["parts"] is None or g["extensions"] is None or any(p.get("data", 0) is None for p in g["parts"])
+    if null or jcs.canonical(g) != jcs.canonical(c) or \
+            jcs.canonical(wire.meta_value(meta)) != jcs.canonical(md[wire.EXT]):
+        raise Bad("its message, a part or its swarm metadata leaves out a field it must have, or writes one null, or "
+                  "empty where it may leave it out")
+    sig = meta["sig"].split(".")
+    if len(sig) == 3 and sig[0] == wire.JWS_HEADER and sig[1] == "":
+        try:
+            spelled = b64url_encode(b64url_decode(sig[2]))
+        except ValueError:
+            spelled = sig[2]
+        if spelled != sig[2]:
+            raise Bad("its signature's base64url isn't in its canonical spelling")
+    for p in g["parts"]:
+        for k in p.get("data") if isinstance(p.get("data"), dict) else ():
+            if k != "oas" and wire.fold(k) == "oas":
+                raise Bad('a data part\'s key %r names "oas" only up to case' % k)
+    return g
 
 
 def genesis_message(g):
-    """A child genesis as its log will read its first entry, and by exact names: it has a canonical form, so no object
-    in it repeats a key, and its message, each part and its swarm metadata hold their fields as _fields reads them. Only
-    that canonical form is read: it is what the founder signs and what names the child."""
+    """A child genesis as its log will read its first entry: in its canonical form, so no object in it repeats a key,
+    and exactly (exact_message). Only that canonical form is read: it is what the founder signs and what names the
+    child."""
     try:
         msg = jcs.parse(jcs.canonical(g))
     except jcs.JCSError:
         raise rule("child genesis: it has no canonical form: an object in it repeats a key, or a number is out of "
                    "range")
     try:
-        _fields(msg, GENESIS_MESSAGE)
-        if wire.EXT not in msg["metadata"]:
-            raise rule("child genesis: message has no swarm extension metadata")
-        for part in msg["parts"]:
-            _fields(part, GENESIS_PART)
-        meta = msg["metadata"][wire.EXT]
-        _fields(meta, GENESIS_META)
-        if not all(isinstance(x, str) for x in msg["extensions"] + meta.get("to", [])):
-            raise Bad("an extension or a recipient isn't a string")
+        return exact_message(msg)
     except Bad as e:
         raise rule("child genesis: %s" % e)
-    return msg
 
 
-def decode_genesis(raw, act):
+def exact_entry(msg):
+    try:
+        exact_message(msg)
+    except Bad as e:
+        raise Bad("rules 6 reads an entry exactly: %s" % e)
+
+
+def decode_genesis(raw, act, msg):
     """A swarm.genesis as the rules its version names read it: rules 1 to 3 as Go's encoding/json does, rules 4 and
-    later by exact names, each version's fields and no later version's."""
+    later by exact names, each version's fields and no later version's, and rules 6 the whole entry exactly."""
     try:
         g = decode(act, GENESIS)
     except Bad as e:
@@ -725,6 +744,8 @@ def decode_genesis(raw, act):
     if g["rules"] >= 4:
         t = GENESIS6 if g["rules"] >= 6 else GENESIS5 if g["rules"] >= 5 else GENESIS4
         try:
+            if g["rules"] >= 6:
+                exact_entry(msg)
             walk_exact(raw, t, known=False, top=True)
             g = decode(act, t)
         except Bad as e:
@@ -1161,31 +1182,42 @@ class State:
         if self.rules_in() >= 6:
             t = extend(t, **ACTIONS6.get(kind, {}))
         try:
+            if self.rules_in() >= 6:
+                exact_entry(self._msg)
             if self.rules_in() >= 4:
                 walk_exact(self._raw, t, known=False, top=True)
             return decode(act, t)
         except Bad as e:
             raise rule("%s: %s" % (kind, e))
 
+    def exact_signatures(self, kind):
+        """Rules 6 reads each message an action's signatures hold exactly, as it reads every entry."""
+        for i, s in enumerate(self._raw.get("signatures") or []):
+            try:
+                exact_message(s)
+            except Bad as e:
+                raise rule("%s: rules 6 reads each signature exactly: signature %d: %s" % (kind, i, e))
+
     def _apply(self, index, raw):
         msg = jcs.parse(raw)
         eid = wire.digest(raw)
         if wire.verify(msg) is not None:
             raise Refused("signature", "bad signature")
+        msg = wire.go_message(msg)
         act, kind = action_of(msg)
         if act is None:
             raise Refused("no_action", "message carries no swarm action")
-        self._raw, self._act = raw_action(msg), act
-        meta = wire.meta_of(msg)
-        author, key, n, prev = meta.get("author", ""), meta.get("key", ""), int(meta.get("n", 0)), meta.get("prev", "")
+        self._raw, self._act, self._msg = raw_action(msg), act, msg
+        meta = wire.go_meta(msg)
+        author, key, n, prev = meta["author"], meta["key"], meta["n"], meta["prev"]
         if kind == "swarm.genesis":
             if self.swarm or index != 0:
                 raise rule("genesis must be the first entry")
             return self.genesis(index, eid, author, key, n, prev, act)
         if not self.swarm:
             raise Refused("no_genesis", "no genesis yet")
-        if meta.get("swarm") != self.swarm:
-            raise Refused("wrong_swarm", "message is for swarm %r" % meta.get("swarm"))
+        if meta["swarm"] != self.swarm:
+            raise Refused("wrong_swarm", "message is for swarm %r" % meta["swarm"])
         if self.rules_in() > self.supports:
             raise Refused("newer_rules", "this swarm runs newer rules than this oas applies (it moved to rules %d; "
                                          "this oas applies rules up to %d)" % (self.rules_in(), self.supports))
@@ -1258,7 +1290,7 @@ class State:
     # The genesis and the host's entries.
 
     def genesis(self, index, eid, author, key, n, prev, act):
-        g = decode_genesis(self._raw, act)
+        g = decode_genesis(self._raw, act, self._msg)
         if g["rules"] < 0:
             raise rule("rules version %d" % g["rules"])
         if g["rules"] > self.supports:
@@ -1416,6 +1448,8 @@ class State:
         return self.rules_in() >= 3 and bool(self.policy["witnesses"])
 
     def host_exit(self, index, eid, key, n, prev, x):
+        if self.rules_in() >= 6:
+            self.exact_signatures("host.exit")
         committee = self.committee_on() is not None
         if x["swarm"] != self.swarm or (x["tenure"] != self.tenure + 1 and not committee):
             raise rule("an exit from tenure %d must start tenure %d" % (self.tenure, self.tenure + 1))
@@ -1490,20 +1524,20 @@ class State:
     def exit_signers(self, stmt, sigs, electorate):
         signed = set()
         for s in sigs:
-            if s is None or wire.verify(s) is not None or wire.meta_of(s).get("swarm") != self.swarm:
+            if s is None or wire.verify(s) is not None or wire.go_meta(s)["swarm"] != self.swarm:
                 continue
             got = self.statement_of(s, "exit.sign", STATEMENT5 if self.rules_in() >= 5 else STATEMENT)
             if got is None or {k: got[k] for k in stmt} != stmt:
                 continue
-            meta = wire.meta_of(s)
+            meta = wire.go_meta(s)
             if self.rules_in() >= 5:
-                jws = meta.get("sig", "")
+                jws = meta["sig"]
                 head = wire.JWS_HEADER + ".."
-                if not isinstance(jws, str) or not jws.startswith(head) or jcs.canonical(s) != jcs.canonical(
-                        exitcert.message(stmt, meta.get("author"), meta.get("key"), jws[len(head):])):
+                if not jws.startswith(head) or jcs.canonical(s) != jcs.canonical(
+                        exitcert.message(stmt, meta["author"], meta["key"], jws[len(head):])):
                     continue
-            m = self.members.get(meta.get("author"))
-            if m is not None and m["key"] == meta.get("key") and m["id"] in electorate.get(m["principal"], []):
+            m = self.members.get(meta["author"])
+            if m is not None and m["key"] == meta["key"] and m["id"] in electorate.get(m["principal"], []):
                 signed.add(m["principal"])
         return signed
 
@@ -3340,6 +3374,8 @@ class State:
         m["rules_support"] = r["version"]
 
     def beacon_switch(self, m, b, n):
+        if self.rules_in() >= 6:
+            self.exact_signatures("beacon.switch")
         check_beacon(b["beacon"])
         if b["swarm"] != self.swarm or b["round"] != self.round:
             raise rule("a beacon switch is signed for this swarm at its round, %d" % self.round)
@@ -3350,11 +3386,14 @@ class State:
         stmt = {"swarm": b["swarm"], "round": b["round"], "beacon": b["beacon"]}
         signed = set()
         for s in sigs:
-            meta = wire.meta_of(s) if s is not None else None
-            if meta is None or meta.get("swarm") != self.swarm:
+            try:
+                meta = wire.go_meta(s) if s is not None else None
+            except ValueError:
+                meta = None
+            if meta is None or meta["swarm"] != self.swarm:
                 continue
-            o = self.members.get(meta.get("author"))
-            if o is None or o["key"] != meta.get("key") or o["principal"] in signed or \
+            o = self.members.get(meta["author"])
+            if o is None or o["key"] != meta["key"] or o["principal"] in signed or \
                     o["id"] not in electorate.get(o["principal"], []):
                 continue
             got = self.statement_of(s, "beacon.sign", BEACON_STATEMENT)
@@ -3550,9 +3589,9 @@ class State:
         msg = genesis_message(read_value(value, struct(genesis=ANY))["genesis"])
         if wire.verify(msg) is not None:
             raise rule("child genesis: bad signature")
-        meta = wire.meta_of(msg)
+        meta = wire.go_meta(msg)
         act = wire.action_of(msg)
-        if act is None or act["oas"] != "swarm.genesis" or meta.get("swarm", "") != "" or meta.get("n") != 1:
+        if act is None or act["oas"] != "swarm.genesis" or meta["swarm"] != "" or meta["n"] != 1:
             raise rule("child genesis: not a swarm.genesis")
         raw = raw_action(msg)
         try:
@@ -3567,8 +3606,8 @@ class State:
             raise rule("the child's genesis isn't on rules 6 naming this swarm as its parent")
         if not self.policy["witnesses"]:
             raise rule("a parent names witnesses before it creates a child")
-        founder = self.members.get(self.keys.get(meta.get("key"), ""))
-        if founder is None or founder["key"] != meta.get("key") or not self.is_voter(founder["id"]):
+        founder = self.members.get(self.keys.get(meta["key"], ""))
+        if founder is None or founder["key"] != meta["key"] or not self.is_voter(founder["id"]):
             raise rule("a child's founder is a voter of its parent, signing with its key here")
         cid = wire.swarm_id(wire.digest(jcs.canonical(msg)))
         pol = g["policy"]
@@ -3709,8 +3748,10 @@ class State:
         if typ in ("child.rebind", "child.adopt"):
             return "child/" + (v.get("child") if isinstance(v, dict) and isinstance(v.get("child"), str) else "")
         try:
-            return "child/" + wire.swarm_id(wire.digest(jcs.canonical(jcs.parse(value.encode("utf-8"))["genesis"])))
-        except (ValueError, KeyError, TypeError):
+            v = json.loads(value, object_pairs_hook=jcs.pairs_keep, parse_constant=_no_constant)
+            g = [x for k, x in v.items() if wire.fold(k) == "genesis"][-1]
+            return "child/" + wire.swarm_id(wire.digest(jcs.canonical(genesis_message(g))))
+        except (ValueError, IndexError, AttributeError, Refused):
             return "child/"
 
     def apply_change6(self, p):
