@@ -58,11 +58,19 @@ func tickTo(t *testing.T, ctx context.Context, round *atomic.Uint64, n uint64, p
 	}
 }
 
-// readRelay has each bridge read the relay now, as it does every RelayEvery.
+// readRelay has each bridge read the relay now, as it does every RelayEvery. A read that begins with its own loop's
+// fails when that one takes the same entries first, so it reads again.
 func readRelay(t *testing.T, ctx context.Context, bs ...*bridge.Bridge) {
 	t.Helper()
 	for _, b := range bs {
-		if err := b.ReadRelay(ctx); err != nil {
+		var err error
+		for i := 0; i < 20; i++ {
+			if err = b.ReadRelay(ctx); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if err != nil {
 			t.Fatalf("%s reading the relay: %v", b.Agent(), err)
 		}
 	}
