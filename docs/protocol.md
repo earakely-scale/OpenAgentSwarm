@@ -1683,8 +1683,9 @@ never makes an honest host look like a censor. A host that censors is free not t
 all the same.
 
 **Disputed.** A proposal is disputed when it closed without a vote on it that the host owed while it was open: a vote
-the rules took right before a `clock.tick` at least `RelayGrace` past the relay's receipt of it (counted as for any
-omission), or at its turn in a takeover's forced run, with the log lacking it. The rules judge the vote as at that tick,
+the bridge holds as omitted, so one the rules took right before a `clock.tick` at least `RelayGrace` past the relay's
+receipt of it, or at its turn in a takeover's forced run, with the log lacking it, confirmed as for any omission by the
+relay answering a read begun after that tick. The rules judge the vote as at that tick,
 the open proposal included, so a vote they refuse there for any reason (a broken author chain, a key that isn't its
 author's, a choice or a field they don't take, an author outside the electorate) disputes nothing. Neither does a vote
 the relay received within the minute before its proposal closed, such as one that reached the host just after the close
