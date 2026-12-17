@@ -22,10 +22,12 @@ const faultHeader = "X-Oas-Fault-Reader"
 
 var faults = struct {
 	sync.Mutex
-	hide  map[*Relay]func(reader string) bool
-	after map[*Relay]int64
-	views map[*Relay]map[string]*lieView // by swarm and the true mailbox's size
-}{hide: map[*Relay]func(string) bool{}, after: map[*Relay]int64{}, views: map[*Relay]map[string]*lieView{}}
+	hide     map[*Relay]func(reader string) bool
+	after    map[*Relay]int64
+	views    map[*Relay]map[string]*lieView // by swarm and the true mailbox's size
+	asPosted map[*Relay]bool
+}{hide: map[*Relay]func(string) bool{}, after: map[*Relay]int64{}, views: map[*Relay]map[string]*lieView{},
+	asPosted: map[*Relay]bool{}}
 
 // lieView is the history a lying relay shows the readers it deceives: the mailbox with its host.move notices moved
 // to its end, and served without them, so those readers see every other notice first.
@@ -38,6 +40,11 @@ type lieView struct {
 }
 
 func init() {
+	faultAsPosted = func(r *Relay) bool {
+		faults.Lock()
+		defer faults.Unlock()
+		return faults.asPosted[r]
+	}
 	faultReader = func(ctx context.Context, req *http.Request) {
 		if name, _ := ctx.Value(readerKey{}).(string); name != "" {
 			req.Header.Set(faultHeader, name)
@@ -86,6 +93,14 @@ func init() {
 		}
 		return true
 	}
+}
+
+// KeepAsPosted makes the relay keep each post's swarm metadata as it arrived, as relays did before they kept it as the
+// rules read it.
+func (r *Relay) KeepAsPosted(on bool) {
+	faults.Lock()
+	defer faults.Unlock()
+	faults.asPosted[r] = on
 }
 
 // HideMovesFrom makes the relay lie about order: each reader hide names (by the name its reads carry, ReaderContext:

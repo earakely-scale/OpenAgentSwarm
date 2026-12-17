@@ -41,13 +41,14 @@ import (
 var hexDigestRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Fault hooks, set only in a build with the faults tag (faults.go), so the chaos suite can make the host misbehave:
-// refuse an author's messages with a rules error the rules don't make, stall a swarm, alter the entries it serves, or
-// log no clock.tick.
+// refuse an author's messages with a rules error the rules don't make, stall a swarm, alter the entries it serves, log
+// no clock.tick, or log a message's swarm metadata as it arrived, as hosts did before they logged it as read.
 var (
 	faultRefuse func(s *Swarm, author string) bool
 	faultStall  func(s *Swarm) bool
 	faultServe  func(s *Swarm, out []Entry) []Entry
 	faultNoTick func(s *Swarm) bool
+	faultAsSent func(s *Swarm) bool
 )
 
 // Config configures a host.
@@ -462,7 +463,18 @@ func (d missingFile) Error() string {
 	return fmt.Sprintf("this host doesn't hold %s: upload the file before naming it", string(d))
 }
 
+// appendLocked logs m with its swarm metadata as the rules read it, so every copy of one signed message is logged as
+// the same entry: a message as its author's bridge signed it keeps its bytes. A genesis is logged as it is, since its
+// id is the swarm's.
 func (s *Swarm) appendLocked(m proto.Message) (int64, string, error) {
+	if s.st.SwarmID != "" && !(faultAsSent != nil && faultAsSent(s)) {
+		m, _ = proto.Normalized(m)
+	}
+	return s.appendAsIsLocked(m)
+}
+
+// appendAsIsLocked logs m as it is, as a takeover's forced run logs the relay's copies (drainForced).
+func (s *Swarm) appendAsIsLocked(m proto.Message) (int64, string, error) {
 	id, canonical, err := proto.ID(m)
 	if err != nil {
 		return 0, "", err
@@ -910,8 +922,9 @@ func (h *Host) servedRetired(handle string) *Swarm {
 
 // drainForced logs, right after a rules-5 takeover's host.exit and before anything else, the members' messages the
 // swarm's relay holds that the log lacks and the rules take, in the relay's order: the messages the old host left out
-// land at the clock it left, and bridges hold a new host that skips one as a censor. A host that can't read the relay
-// doesn't take the swarm over yet. Call with s.mu held, before the swarm is served.
+// land at the clock it left, and bridges hold a new host that skips one as a censor. Each is logged as the relay holds
+// it, since bridges check the run against the relay's entries by their ids. A host that can't read the relay doesn't
+// take the swarm over yet. Call with s.mu held, before the swarm is served.
 func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay, below uint64) error {
 	if rel == nil || rel.URL == "" {
 		return nil
@@ -932,7 +945,7 @@ func (s *Swarm) drainForced(ctx context.Context, rel *state.Relay, below uint64)
 				refused := faultRefuse != nil && faultRefuse(s, meta.Author)
 				if verr == nil && meta.Swarm == s.st.SwarmID && meta.N > 0 && !refused {
 					var missing missingFile
-					if _, _, err := s.appendLocked(m); err != nil {
+					if _, _, err := s.appendAsIsLocked(m); err != nil {
 						if errors.As(err, &missing) {
 							// The relay carries no files: its author's bridge uploads the file here and sends it again,
 							// and the retry before each tick logs it once the file is here, should the send not come.

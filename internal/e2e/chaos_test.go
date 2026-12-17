@@ -93,6 +93,7 @@ type chaos struct {
 	names         []string
 	bridges       map[string]*bridge.Bridge
 	cancels       map[string]context.CancelFunc
+	relay         *relay.Relay
 	relayURL      string
 	wVKey         string
 	collude       state.Witness
@@ -198,7 +199,7 @@ func newChaosWith(t *testing.T, rules int, witnesses string) *chaos {
 	}
 	c := &chaos{t: t, ctx: ctx, r: r, hostKey: hostKey, swarm: r.h.FaultSwarm("integrity"), wsrv: wsrv,
 		stopSB: stopSB, sbURL: sbURL, url: url, id: id, freeze: freeze, drandURL: drandURL, bridges: map[string]*bridge.Bridge{},
-		cancels: map[string]context.CancelFunc{}, relayURL: relaySrv.URL, wVKey: w.VKey(), collude: collude,
+		cancels: map[string]context.CancelFunc{}, relay: rl, relayURL: relaySrv.URL, wVKey: w.VKey(), collude: collude,
 		colludeSigner: colludeSigner, witnessDown: wDown.Store}
 	c.start("founder", reconfigure(t, member(t, url, id, "founder", founder, r.url, ""), c.profile))
 	for _, name := range []string{"alice", "bob", "carol"} {

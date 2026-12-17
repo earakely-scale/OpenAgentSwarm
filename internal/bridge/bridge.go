@@ -418,6 +418,9 @@ type Bridge struct {
 	lateBase int64
 	lateAt   time.Time
 	sizeMaps []state.SizeMap // the state maps after the latest entries (statecheck.go)
+	// matchAt indexes by proto.MatchID the entries whose bytes aren't their message normalized, as a host that logged
+	// swarm metadata as it arrived logged them, so relay entries and pending messages are matched to them too.
+	matchAt map[string]int64
 	// CheckpointEvery is how often the bridge checks the host's checkpoint; zero means every 5 seconds.
 	CheckpointEvery time.Duration
 	hostSize        int64            // the largest checkpoint size the host has signed that this bridge has seen
@@ -812,6 +815,31 @@ func (b *Bridge) holdsLocked(i int64, id string) bool {
 	return ok && b.tree.Holds(i, leaf)
 }
 
+// noteFormLocked indexes entry i, whose id is id, by the id of its message normalized when that differs. Call with b.mu
+// held.
+func (b *Bridge) noteFormLocked(i int64, id string, m proto.Message) {
+	n, changed := proto.Normalized(m)
+	if !changed {
+		return
+	}
+	if match, _, err := proto.ID(n); err == nil && match != id {
+		if b.matchAt == nil {
+			b.matchAt = map[string]int64{}
+		}
+		b.matchAt[match] = i
+	}
+}
+
+// loggedMatchLocked is loggedLocked for match, a proto.MatchID: it also finds the entry a host logged with the
+// message's swarm metadata as it arrived. Call with b.mu held.
+func (b *Bridge) loggedMatchLocked(match string, searched *int64) (int64, bool) {
+	if i, ok := b.matchAt[match]; ok && i < b.entries.len() {
+		*searched = b.tree.Size()
+		return i, true
+	}
+	return b.loggedLocked(match, searched)
+}
+
 // loggedLocked looks for the entry with the id id among the entries from *searched on, newest first, and moves
 // *searched to the log's size: the first look walks the whole log, later ones only what was logged since, so an entry
 // the host leaves out costs each relay poll the log's growth, not the log. Call with b.mu held.
@@ -990,6 +1018,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 		if store {
 			b.entries.add(e, line)
 			b.tree.Add(leaf)
+			b.noteFormLocked(e.Index, e.ID, m)
 			if line == 0 {
 				b.persistLocked()
 			}
@@ -1016,6 +1045,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 	if store {
 		b.entries.add(e, line)
 		b.tree.Add(leaf)
+		b.noteFormLocked(e.Index, e.ID, m)
 	}
 	if b.closedAt == nil {
 		b.closedAt = map[string]uint64{}

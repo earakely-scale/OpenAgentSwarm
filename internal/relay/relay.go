@@ -389,7 +389,11 @@ type client struct {
 
 // submit is Submit for a post from client from, which Limits bound unless it is nil.
 func (r *Relay) submit(ctx context.Context, swarm string, sub Submission, from *client) (Entry, error) {
+	// Kept with its swarm metadata as the rules read it, so every copy of one signed message is the same entry.
 	m := sub.Message
+	if !(faultAsPosted != nil && faultAsPosted(r)) {
+		m, _ = proto.Normalized(m)
+	}
 	if !swarmIDRe.MatchString(swarm) {
 		return Entry{}, errors.New("not a swarm id")
 	}
@@ -972,6 +976,10 @@ func (r *Relay) Entries(swarm string, from int64, limit int) ([]Entry, error) {
 // faultServe, set only in a build with the faults tag (faults.go), serves a read of the mailbox (what: "messages",
 // "checkpoint" or "consistency") as a relay that lies about order would, and says whether it did.
 var faultServe func(r *Relay, w http.ResponseWriter, req *http.Request, what string) bool
+
+// faultAsPosted, set only in a build with the faults tag (faults.go), keeps a post's swarm metadata as it arrived, as
+// relays did before they kept it as the rules read it.
+var faultAsPosted func(r *Relay) bool
 
 // Handler serves the relay's API. There is no way to change or delete an entry.
 func (r *Relay) Handler() http.Handler {

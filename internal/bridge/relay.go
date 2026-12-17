@@ -45,8 +45,17 @@ const DefaultRelayAfter = 60 * time.Second
 type pendingMsg struct {
 	m          proto.Message
 	id         string
+	match      string // its proto.MatchID, which the log is searched for
 	relayIndex int64
 	searched   int64 // how much of the log was looked through for it
+}
+
+func newPending(m proto.Message, id string, relayIndex int64) *pendingMsg {
+	match, err := proto.MatchID(m)
+	if err != nil {
+		match = id
+	}
+	return &pendingMsg{m: m, id: id, match: match, relayIndex: relayIndex}
 }
 
 // RelayedEntry is a relay entry this bridge has checked.
@@ -61,6 +70,7 @@ type RelayedEntry struct {
 	Logged   int64  `json:"logged,omitempty"`
 	entry    relay.Entry
 	m        proto.Message
+	match    string // its proto.MatchID, which the log is searched for
 	key      string // the did:key that signed it
 	n        uint64 // its place in its author's chain
 	searched int64  // how much of the log was looked through for it
@@ -73,6 +83,18 @@ type RelayedEntry struct {
 	// omitTick is the first tick past its grace right before which the rules took it, unlogged: an omission once a read
 	// of the relay that began after this bridge applied that tick shows the relay answering (checkRelayedLocked).
 	omitTick *tickAt
+}
+
+// matchID is the id the log is searched for the entry by: its message normalized (proto.MatchID).
+func (r *RelayedEntry) matchID() string {
+	if r.match == "" {
+		if match, err := proto.MatchID(r.m); err == nil {
+			r.match = match
+		} else {
+			r.match = r.ID
+		}
+	}
+	return r.match
 }
 
 // tickAt is a clock.tick's index in the log and the drand round it names.
@@ -138,9 +160,9 @@ func (b *Bridge) refusesLocked(id string, m proto.Message) error {
 // refusalShared says whether this replica, brought up to what the host serves, refuses m as the host just did. A
 // message that lost a race, such as a claim of a task another member claimed a moment before, is refused for a reason
 // the log holds: once the replica holds that entry the refusal is shared, and only a refusal the log doesn't explain
-// goes to the relay.
-func (b *Bridge) refusalShared(ctx context.Context, m proto.Message) bool {
-	if b.replicaRejects(m) {
+// goes to the relay. rejected is the replica's verdict on m before any catch-up since the host's answer.
+func (b *Bridge) refusalShared(ctx context.Context, m proto.Message, rejected bool) bool {
+	if rejected {
 		return true
 	}
 	// A vote is judged on the replica it was signed against: one the host refused in its proposal's closing round must
@@ -179,8 +201,19 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 	res, err := SendMessage(ctx, b.client, b.swarmURL(), m)
 	if err != nil {
 		var hr *HostRefusal
-		if errors.As(err, &hr) && (hr.Code == rateLimited || b.refusalShared(ctx, m)) {
+		if errors.As(err, &hr) && hr.Code == rateLimited {
 			return Result{}, err
+		}
+		if errors.As(err, &hr) {
+			// The replica's verdict before loggedAlready catches up: a vote is judged on the replica it was signed against.
+			rejected := b.replicaRejects(m)
+			if res, ok := b.loggedAlready(ctx, m); ok {
+				b.keepLoggedUploads(m, res.Index)
+				return res, nil
+			}
+			if b.refusalShared(ctx, m, rejected) {
+				return Result{}, err
+			}
 		}
 		return b.toRelay(ctx, m, id, err)
 	}
@@ -210,7 +243,7 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 		}
 	}
 	b.mu.Lock()
-	if !b.holdsLocked(res.Index, res.ID) {
+	if !b.holdsLocked(res.Index, res.ID) || (res.ID != id && b.holdsOtherLocked(res.Index, m)) {
 		b.alarm(fmt.Sprintf("the host put another entry at index %d than the one it acknowledged", res.Index))
 		b.mu.Unlock()
 		return res, errors.New("log index mismatch")
@@ -218,6 +251,45 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 	b.mu.Unlock()
 	b.keepLoggedUploads(m, res.Index)
 	return res, nil
+}
+
+// loggedAlready finds m in the log, with its swarm metadata as its author's bridge wrote it or in another form, once
+// this replica caught up with a host that refused it: a copy of m that reached the host first was logged in its place.
+func (b *Bridge) loggedAlready(ctx context.Context, m proto.Message) (Result, bool) {
+	meta, err := m.SwarmMeta()
+	if err != nil {
+		return Result{}, false
+	}
+	match, err := proto.MatchID(m)
+	if err != nil {
+		return Result{}, false
+	}
+	b.catchUp(ctx)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if mem := b.st.Members[meta.Author]; mem == nil || mem.N < meta.N {
+		return Result{}, false
+	}
+	var from int64
+	i, ok := b.loggedMatchLocked(match, &from)
+	if !ok {
+		return Result{}, false
+	}
+	return Result{Index: i, ID: b.idAtLocked(i)}, true
+}
+
+// holdsOtherLocked says whether entry i, as this replica can read it, is another message than m in any form of its
+// swarm metadata. Call with b.mu held.
+func (b *Bridge) holdsOtherLocked(i int64, m proto.Message) bool {
+	r := b.entries.reader(&b.tree)
+	defer r.close()
+	logged, err := r.decoded(i)
+	if err != nil {
+		return false
+	}
+	want, err := proto.MatchID(m)
+	got, gerr := proto.MatchID(logged)
+	return err == nil && gerr == nil && got != want
 }
 
 // toRelay posts m to the policy's relay and keeps it pending, or returns cause when there is no relay. While the log
@@ -237,7 +309,7 @@ func (b *Bridge) toRelay(ctx context.Context, m proto.Message, id string, cause 
 	}
 	// Recorded before the post, so a bridge stopped right after it still resends what the relay holds. A message it
 	// can't record (a full disk) isn't relayed: a restart would forget it, and the host would be found censoring it.
-	if err := b.holdPending(&pendingMsg{m: m, id: id, relayIndex: -1}); err != nil {
+	if err := b.holdPending(newPending(m, id, -1)); err != nil {
 		return Result{}, fmt.Errorf("%v; and it can't be relayed, since this bridge can't record it: %w", cause, err)
 	}
 	e, err := b.postRelay(ctx, *rp, m, id)
@@ -245,7 +317,7 @@ func (b *Bridge) toRelay(ctx context.Context, m proto.Message, id string, cause 
 		b.dropPending(id)
 		return Result{}, fmt.Errorf("%v; the relay didn't take it either: %w", cause, err)
 	}
-	b.holdPending(&pendingMsg{m: m, id: id, relayIndex: e.Index})
+	b.holdPending(newPending(m, id, e.Index))
 	b.log.Printf("relay: posted %s as entry %d: %v", id, e.Index, cause)
 	if handing {
 		entry := e.Index
@@ -767,10 +839,10 @@ func (b *Bridge) loadPending() {
 	if err != nil {
 		return
 	}
-	b.pending = &pendingMsg{m: f.Message, id: id, relayIndex: f.RelayIndex}
+	b.pending = newPending(f.Message, id, f.RelayIndex)
 	for _, l := range f.Later {
 		if id, _, err := proto.ID(l.Message); err == nil {
-			b.later = append(b.later, &pendingMsg{m: l.Message, id: id, relayIndex: l.RelayIndex})
+			b.later = append(b.later, newPending(l.Message, id, l.RelayIndex))
 		}
 	}
 }
@@ -787,7 +859,7 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 		}
 		b.catchUp(ctx)
 		b.mu.Lock()
-		at, logged := b.loggedLocked(p.id, &p.searched)
+		at, logged := b.loggedMatchLocked(p.match, &p.searched)
 		// Under rules 5 a log frozen for a change of host refuses every member's entry for now, not for good: the next
 		// host takes the message, from the relay first.
 		frozen := b.st.Moving != nil && b.st.RulesIn() >= 5
@@ -804,7 +876,7 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 			if _, err := SendMessage(ctx, b.client, b.swarmURL(), p.m); err == nil {
 				b.catchUp(ctx)
 				b.mu.Lock()
-				at, logged = b.loggedLocked(p.id, &p.searched)
+				at, logged = b.loggedMatchLocked(p.match, &p.searched)
 				b.mu.Unlock()
 			}
 		}
@@ -1173,7 +1245,7 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 			continue
 		}
 		r.gap = false
-		if idx, ok := b.loggedLocked(r.ID, &r.searched); ok {
+		if idx, ok := b.loggedMatchLocked(r.matchID(), &r.searched); ok {
 			r.Status, r.Logged, r.omitTick = "logged", idx, nil
 			continue
 		}
@@ -1268,7 +1340,7 @@ func (b *Bridge) omitAtTickLocked(index int64, round uint64) {
 		if round < from+state.RelayGrace {
 			continue
 		}
-		if idx, ok := b.loggedLocked(r.ID, &r.searched); ok {
+		if idx, ok := b.loggedMatchLocked(r.matchID(), &r.searched); ok {
 			r.Status, r.Logged = "logged", idx
 			continue
 		}

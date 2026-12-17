@@ -178,11 +178,11 @@ the schedule, and must lead the rest of the epoch it took over in rather than ha
 
 ## Forced inclusion
 
-Under rules 5 every takeover, a handoff's, a move's or an exit's, owes the swarm the messages the old host left out.
-Let R be the base's `handoff.round` when the base is a handoff's frozen log, else the round of the state at the base.
-The **forced set** is every relay entry whose receipt verifies, whose receipt round is at most R, and whose message the
-log doesn't hold through the base. The new host logs those the rules take, in the relay's order, right after its
-`host.exit`, before any other member entry and before any clock entry of its own (tick, `epoch.end`,
+Under rules 5 every takeover, a handoff's, a move's or an exit's, owes the swarm the messages the old host left out. Let
+R be the base's `handoff.round` when the base is a handoff's frozen log, else the round of the state at the base. The
+**forced set** is every relay entry whose receipt verifies, whose receipt round is at most R, and whose message the log
+doesn't hold through the base. The new host logs those the rules take, in the relay's order and each as the relay holds
+it, right after its `host.exit`, before any other member entry and before any clock entry of its own (tick, `epoch.end`,
 `checkpoint.final`); one the rules refuse by then (its author's chain moved on, a decisive vote closed its proposal) is
 skipped. An honest host logs everything else the relay holds right after, before its first tick.
 
@@ -489,9 +489,12 @@ Built, under `RulesIn() >= 5` (rules 1 to 4 replay exactly as before: their vect
   handoff up.
 - End to end: `TestCommitteeRotates` (three hosts through five tenures while two members post),
   `TestCommitteeSkipsAMemberThatIsDown`, `TestChaosCommitteeForcedInclusion` (a leader withholds a member's post; the
-  next leader logs it right after its `host.exit`), `TestChaosCommitteeCensoringSuccessorIsCaught` (the next leader
-  leaves it out too; every bridge raises the omission at the run's first entry and the members exit past it) and
-  `TestChaosCommitteeLeaderThatWontHandOff` (a stalled leader is left by an exit to the next member in rotation).
+  next leader logs it right after its `host.exit`), `TestCommitteeForcedRunLogsTheRelaysCopiesAsTheyAre` (a copy of the
+  withheld vote with its swarm metadata written another way reaches the relay first; the run logs the copy as the relay
+  holds it, and no bridge raises a dispute or an omission),
+  `TestChaosCommitteeCensoringSuccessorIsCaught` (the next leader leaves it out too; every bridge raises the omission at
+  the run's first entry and the members exit past it) and `TestChaosCommitteeLeaderThatWontHandOff` (a stalled leader is
+  left by an exit to the next member in rotation).
 - The silent-winner skip: bridges find the winner silent (`silentWinnerLocked`), post and sign a notice of tenure + 2
   from the frozen log (`progressExit`, `postNotice`), take one whose base note the host before a late winner signed
   (`baseNoteLocked`, `noteKey`), and sign no skip once a notice not the winner's shows it served

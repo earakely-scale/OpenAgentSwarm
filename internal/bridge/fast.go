@@ -272,6 +272,7 @@ func (b *Bridge) storeOnlyLocked(e host.Entry, line int64) error {
 	}
 	b.entries.add(e, line)
 	b.tree.Add(leaf)
+	b.noteFormLocked(e.Index, e.ID, m)
 	return nil
 }
 
