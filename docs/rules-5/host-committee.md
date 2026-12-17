@@ -230,10 +230,10 @@ held at the handoff" can't be proved; its signed receipt round can. A message th
 the frozen log existed, so any new leader that reads the relay after taking over sees it. An honest host that can't
 read the relay doesn't take over yet.
 
-*What it can't do.* A message the old leader held back until its own clock closed the window (a vote on a proposal
-that closed within its term) is refused by the rules before the handoff; forced inclusion can't revive it. That is `DISPUTED`
-today and stays so. The bound below is for messages the rules still take at the handoff: a vote sent at least an epoch
-before its proposal closes.
+*What it can't do.* A message the old leader held back until its own clock closed the window (a vote on a proposal that
+closed within its term) is refused by the rules before the handoff; forced inclusion can't revive it. That is `DISPUTED`
+today when the relay held it a minute before the close and the rules took it then, and stays so. The bound below is for
+messages the rules still take at the handoff: a vote sent at least an epoch before its proposal closes.
 
 ## Deadlines and failure findings
 

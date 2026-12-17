@@ -1657,8 +1657,8 @@ passed it, so the rules never take it; *refused* while the rules refuse it other
 an entry it rests on may be logged later (a task its claim names, sent again after an exit cut it) or the replica may
 lack one the host logged; or *omitted* when the bridge applies a `clock.tick` whose round is at least the receipt's
 round plus 20 (`RelayGrace`, a minute) while the message still isn't in the log and the rules take it right before that
-tick. A vote the relay held by the round its proposal closed at without it (*disputed*, below) is omitted at such a tick
-though the rules refuse it since, and counts toward a stall: a dispute is resolved by leaving the host. An honest host
+tick. A vote is omitted the same way, so only at a tick while its proposal is open; one its proposal then closes
+without (*disputed*, below) counts toward a stall too: a dispute is resolved by leaving the host. An honest host
 tries every relayed message it holds again right before each tick, under the lock it logs the tick under, so a message
 the rules take then is one it left out, and a tick from before the rules took it is no evidence. An omission is a
 portable failure proof: the relay's signed receipt and the author's signed message, plus the index of that tick in the
@@ -1685,11 +1685,18 @@ member who can't reach the host for a while, or a host that was down, costs a me
 never makes an honest host look like a censor. A host that censors is free not to read the relay; the omission proves it
 all the same.
 
-**Disputed.** A proposal is disputed when it closed while the relay held, from a round no later than the round it
-closed at, a vote on it from a member of its electorate that the log lacks. The rules can't see the relay, so the log
-still records the proposal's result; the dispute is each bridge's own finding, the same on every bridge that reads the
-same relay, with a `DISPUTED` alarm. The remedy is leaving the host: an exit carries the log over only to a point
-before the failure, and the missing vote is sent again on the new host.
+**Disputed.** A proposal is disputed when it closed without a vote on it that the host owed while it was open: a vote
+the rules took right before a `clock.tick` at least `RelayGrace` past the relay's receipt of it (counted as for any
+omission), or at its turn in a takeover's forced run, with the log lacking it. The rules judge the vote as at that tick,
+the open proposal included, so a vote they refuse there for any reason (a broken author chain, a key that isn't its
+author's, a choice or a field they don't take, an author outside the electorate) disputes nothing. Neither does a vote
+the relay received within the minute before its proposal closed, such as one that reached the host just after the close
+and went to the relay from there: the relay's round can't say whether the host could have logged it first. So a vote the
+relay holds a minute before its proposal closes is counted or disputed, and one sent later may be left out. A bridge
+judges a vote at the ticks it applies after reading it from the relay, so one that first reads it after that tick,
+having restarted say, holds no dispute for it. The rules can't see the relay, so the log still records the proposal's
+result; the dispute is each bridge's own finding, with a `DISPUTED` alarm. The remedy is leaving the host: an exit
+carries the log over only to a point before the failure, and the missing vote is sent again on the new host.
 
 ### Membership proofs (rules 4)
 
@@ -2574,7 +2581,7 @@ A conforming member checks everything the host serves:
 12. Every 10 seconds, the relay the policy names: each entry's receipt and message verify, and each message is
    settled as logged, superseded, refused or waiting, as above, and omitted as ticks are applied. An omission raises
    a `CENSORED` alarm, and a proposal closed
-   without an on-time relayed vote a `DISPUTED` one.
+   without a relayed vote the host owed a `DISPUTED` one.
 
 **Starting from a snapshot.** A bridge with an empty replica of a swarm whose log is longer than 5,000 entries (or
 any length with `fast_start` `on`; never with `off`) need not apply the whole log before it acts. It replays the

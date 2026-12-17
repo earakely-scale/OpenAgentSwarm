@@ -148,15 +148,20 @@ held back it counts them and keeps the time it last caught up, and with the host
 fails.
 
 **Fallback relay** (`TestRelayCatchesACensoringHost`): a host answers one member's messages with a rules refusal the
-rules don't make. The member's bridge sees its own replica accept them and relays them. A goal change that closed
-without her on-time vote is `DISPUTED` on the other bridges, which name her vote and the relay entry. Her next
-message, censored too, becomes a failure proof on every other bridge once the log ticks a minute of rounds past the
-relay's receipt, carrying the relay-signed receipt, her signed message and the tick's index. When the host relents,
-her pending message lands. The relay answers a repeated post with the same entry and has no way to change or delete
-one. With either check removed, the test fails. Each of the relay's limits refuses at its bound before a drand read or
-a write, with 507 or 429, and leaves earlier entries as they were; the swarm limit refuses only new swarms, and the
-limits hold after a restart, counted from disk (`internal/relay`); a member censored by its host behaves the same with
-its relay full as with it unreachable (`TestFullRelayIsLikeAnUnreachableOne`).
+rules don't make. The member's bridge sees its own replica accept them and relays them. Her vote, left out of a tick a
+minute of rounds past the relay's receipt with the goal change still open, makes the change `DISPUTED` once it closes
+without it, on the other bridges, which name her vote and the relay entry. Her next message, censored too, becomes a
+failure proof on every other bridge once the log ticks a minute of rounds past the relay's receipt, carrying the
+relay-signed receipt, her signed message and the tick's index. When the host relents, her pending message lands. The
+relay answers a repeated post with the same entry and has no way to change or delete one. With either check removed, the
+test fails. A vote only the host's refusal at its proposal's close sent to the relay disputes nothing
+(`TestAVoteDisputesItsProposalOnlyIfTheHostOwedIt`, which also has a censored vote disputed on a clock the test sets),
+and neither does a vote on the relay a minute before its proposal closes that the rules refuse: a choice they don't
+take, a field name in another case, a prev that breaks its author's chain, or a place in the chain that only a message
+sent after the close fills (`TestAVoteTheRulesRefuseDisputesNothing`). Each of the relay's limits refuses at its bound
+before a drand read or a write, with 507 or 429, and leaves earlier entries as they were; the swarm limit refuses only
+new swarms, and the limits hold after a restart, counted from disk (`internal/relay`); a member censored by its host
+behaves the same with its relay full as with it unreachable (`TestFullRelayIsLikeAnUnreachableOne`).
 
 **Relay membership proofs** (`TestRelayTakesOnlyMembersOfARules4Swarm`): on a witnessed rules-4 swarm whose host
 refuses one member, her bridge relays her post with a proof from its replica and the other bridges see it logged. A
@@ -479,7 +484,7 @@ to the file `OAS_CHAOS_REPORT` names.
 | A host logs a tick whose state root replay doesn't give | all 4 bridges; 3 checked the first one's signed fraud proof | 2.1 s | refused on replay; the first bridge to find it posted a fraud proof to the relay, the others checked it against their own replicas, and they left for the standby 4.2 s after the tick |
 | A member posts a fraud proof for an entry that replays fine | all 4 bridges | 0.3 s | every bridge finds it false against its own replica, and nobody leaves the host |
 | A host serves entries whose bytes don't hash to their ids | all 4 bridges | 0.1 s | refused; the bridges catch up once it serves the real bytes |
-| A host drops a voter's vote | all 4 bridges | 0.8 s | the proposal is `DISPUTED`; the bridges find the host failed and leave for the standby 5 s later |
+| A host drops a voter's vote | all 4 bridges | 0.5 s | the proposal, closed after a tick a minute of rounds past the relay's receipt of her vote, is `DISPUTED`; the bridges hold the omission and leave for the standby 0.6 s later |
 | A host refuses one member's messages | the 3 other bridges | 2.1 s | caught through the relay as an omission; the bridges leave for the standby 3.9 s later |
 | A host stalls: takes no messages and ticks no more | all 4 bridges | 5.5 s | the bridges leave for the standby 4.9 s after the stall (3 s limit); messages flow there |
 | A host serves a newcomer a split view | the newcomer's bridge | 1.5 s | the witness refuses the copy's checkpoints, so nothing there becomes final; the members on the witnessed history are unaffected |
