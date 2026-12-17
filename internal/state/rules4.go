@@ -1808,6 +1808,11 @@ func (s *State) beaconSwitch(act proto.Action) error {
 	if err := s.read(act, &b); err != nil {
 		return err
 	}
+	if s.RulesIn() >= 6 {
+		if err := exactSignatures(act); err != nil {
+			return err
+		}
+	}
 	if err := checkBeacon(b.Beacon); err != nil {
 		return err
 	}

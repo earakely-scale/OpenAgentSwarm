@@ -123,6 +123,9 @@ func vectorGroups() []vectorGroup {
 		{"fed", 6, fedVectors, "rules 6's federation: children created, retired and rebound by vote, anchors and " +
 			"their settling, overtaking anchors, fork evidence, delegations and citations, and what rules 6 reserves " +
 			"for a later version"},
+		{"exact", 6, exactVectors, "rules 6's exact reading of every entry: each form encoding/json reads as an " +
+			"honest writer's message refused, in entries of every kind, the signatures a host.exit or beacon.switch " +
+			"holds and a child's genesis, read as before on earlier rules and from an upgrade's activation"},
 	}
 }
 

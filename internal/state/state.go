@@ -219,7 +219,8 @@ type policy3 struct {
 // DecodeGenesis reads a swarm.genesis action. It reads the policy's rules-4 fields only for a genesis on rules 4 or
 // later, and rules 5's only on rules 5 or later: software before a version didn't know its fields, so on older rules
 // a field of that name, of any type, means nothing.
-// A genesis on rules 4 is read by exact names (readAction), once its rules are read as older rules read them.
+// A genesis on rules 4 is read by exact names (readAction), once its rules are read as older rules read them, and one
+// on rules 6 is read whole as rules 6 reads every entry (exactMessage).
 func DecodeGenesis(a proto.Action) (Genesis, error) {
 	var old struct {
 		genesis5
@@ -235,6 +236,9 @@ func DecodeGenesis(a proto.Action) (Genesis, error) {
 		old.Rules = r.Rules
 	}
 	if old.Rules >= 6 {
+		if err := exactEntry(a); err != nil {
+			return Genesis{}, err
+		}
 		var g Genesis
 		err := readAction(a, &g)
 		return g, err
@@ -501,7 +505,11 @@ func (x statement4) statement() ExitStatement {
 func (s *State) readExit(act proto.Action) (exitAction, error) {
 	var x exitAction
 	if s.RulesIn() >= 5 {
-		return x, s.read(act, &x)
+		err := s.read(act, &x)
+		if err == nil && s.RulesIn() >= 6 {
+			err = exactSignatures(act)
+		}
+		return x, err
 	}
 	var old struct {
 		statement4

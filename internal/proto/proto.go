@@ -56,6 +56,7 @@ type Message struct {
 type Action struct {
 	Kind string          `json:"oas"`
 	Raw  json.RawMessage `json:"-"`
+	msg  *Message
 }
 
 // SwarmMeta returns the message's swarm extension metadata.
@@ -89,11 +90,20 @@ func (m *Message) Action() (Action, bool) {
 		}
 		var a Action
 		if json.Unmarshal(p.Data, &a) == nil && a.Kind != "" {
-			a.Raw = p.Data
+			c := *m
+			a.Raw, a.msg = p.Data, &c
 			return a, true
 		}
 	}
 	return Action{}, false
+}
+
+// Message is the message the action was found in, for a reader that checks the whole entry as it reads its action.
+func (a Action) Message() (Message, bool) {
+	if a.msg == nil {
+		return Message{}, false
+	}
+	return *a.msg, true
 }
 
 // Text returns the concatenated text parts.
