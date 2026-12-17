@@ -1710,6 +1710,7 @@ func (b *Bridge) rebuildTo(n int64) []proto.Message {
 		unsaved = append(unsaved, b.entries.unsaved[:n-s]...)
 	}
 	b.st, b.entries, b.tree, b.tenureBase, b.tenureBases = b.newState(), entryFile{path: b.entries.path}, tlog.Tree{}, 0, nil
+	b.matchAt = nil
 	b.refused, b.frozen, b.upgrade = nil, nil, ""
 	b.closedAt, b.exitState, b.sizeMaps, b.movedAt = nil, nil, nil, 0
 	b.submittedAt, b.reviewTook, b.records, b.reports = nil, nil, nil, nil

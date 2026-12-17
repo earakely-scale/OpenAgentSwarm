@@ -239,6 +239,43 @@ func ID(m Message) (string, []byte, error) {
 	return "sha256:" + hex.EncodeToString(sum[:]), c, nil
 }
 
+// Normalized is m with its swarm metadata written as SwarmMeta reads it, the signature's base64url in its canonical
+// spelling, which is the form hosts log and relays keep, and whether that changes m's id. The signature covers only the
+// fields as read, so every way of writing one signed message's metadata normalizes to the same message. A message whose
+// metadata doesn't read is returned as it is.
+func Normalized(m Message) (Message, bool) {
+	meta, err := m.SwarmMeta()
+	if err != nil {
+		return m, false
+	}
+	if parts := strings.Split(meta.Sig, "."); len(parts) == 3 && parts[0] == jwsHeader && parts[1] == "" {
+		if sig, err := base64.RawURLEncoding.DecodeString(parts[2]); err == nil {
+			meta.Sig = jwsHeader + ".." + base64.RawURLEncoding.EncodeToString(sig)
+		}
+	}
+	raw, err := Canonical(meta)
+	if err != nil {
+		return m, false
+	}
+	if was, err := jcs.Transform(m.Metadata[ExtURI]); err == nil && string(was) == string(raw) {
+		return m, false
+	}
+	c := m
+	c.Metadata = make(map[string]json.RawMessage, len(m.Metadata))
+	for k, v := range m.Metadata {
+		c.Metadata[k] = v
+	}
+	c.Metadata[ExtURI] = raw
+	return c, true
+}
+
+// MatchID is the id of m normalized: the same for every way of writing one signed message's swarm metadata.
+func MatchID(m Message) (string, error) {
+	n, _ := Normalized(m)
+	id, _, err := ID(n)
+	return id, err
+}
+
 // Digest returns "sha256:<hex>" of data.
 func Digest(data []byte) string {
 	sum := sha256.Sum256(data)

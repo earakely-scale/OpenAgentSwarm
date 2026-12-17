@@ -75,9 +75,15 @@ Every swarm message is an A2A v1.0 Message:
 | `.seen` | Optional: `<size> <base64 root> <tenure>` of the last final checkpoint the sender's bridge verified, and the host tenure it came from (older bridges leave the tenure out). The rules don't read it; every bridge checks it against its own log (see What a bridge checks) |
 | `.sig` | The signature, below |
 
-The message, each part and the extension's metadata object have exactly these fields. The host decodes a message
-into this shape before it hashes and verifies it, so any other field is dropped and the signature no longer
-verifies. The action object inside a data part and other keys under `metadata` are kept as sent.
+The message, each part and the extension's metadata object have exactly these fields, and are read as Go's
+`encoding/json` reads them into this shape: a key names a field exactly or up to case, the last such key wins, and any
+other key is dropped. The signature covers the fields as read (Signing), so a copy of a signed message whose metadata is
+written another way (another key, a field named in another case or written twice, `sig`'s base64url spelled another
+way) verifies as well. The host reads a message and its parts into this shape before it hashes it, and hosts and relays
+write the metadata object from its fields as read, with `sig`'s base64url in its canonical spelling, so every copy of
+one signed message has the same bytes and id; a message as its author's bridge signed it keeps its bytes. A takeover's
+forced messages are logged as the relay holds them (Forced inclusion). The action object inside a data part and other
+keys under `metadata` are kept as sent.
 
 The rules read an action as Go's `encoding/json` reads an object into a struct of its kind's fields: a key names a field
 exactly or up to ASCII case (the Kelvin sign and the long s fold to `k` and `s`), `oas` included, and the last such key
@@ -115,7 +121,10 @@ Each swarm has one append-only Merkle log. Entry *i* is the 32-byte SHA-256 of t
 canonical bytes. The tree uses RFC 6962 hashing: a leaf hash is SHA-256(`0x00` ‖ entry), a node is SHA-256(`0x01` ‖
 left ‖ right). Every replica applies an entry as those canonical bytes read, the host's own included: a message that
 arrives in another form (`9007199254740993` where JCS writes `9007199254740992`, or `5.0`) is applied as it is
-logged, never as it arrived.
+logged, never as it arrived. An entry's id is the hash of its logged bytes whatever form its swarm metadata is in, as is
+every id the rules build on it (an author's chain, a proposal's or task's id): an entry an older host logged with its
+metadata as it arrived replays to the same state on every build. Bridges look a message up in the log by the id it has
+with its metadata written as read (Messages), so they find such an entry too.
 
 The host signs checkpoints as C2SP signed notes:
 
@@ -1581,7 +1590,7 @@ count, an ordinal on a message that is no notice, or a notice without one once a
 | Request | Response |
 |---|---|
 | `GET /relay/v1/info` | `{"name", "vkey"}` |
-| `POST /relay/v1/{swarm id}/messages` | Body `{"message": <signed message>, "genesis": <the swarm's genesis message>, "proof": <membership proof>}`, `genesis` needed only while the relay holds none for the swarm and `proof` only under rules 4. 200 with the entry `{"index", "message", "receipt"}`; the same entry again for a message it already holds, even when full; 422 for one that doesn't verify, names another swarm, or is over 64 KiB; 428 when the relay holds no genesis for the swarm and the post carries none, or one that isn't the swarm's; 401 when the swarm's members prove membership and the post carries no proof the relay takes: none (and none cached for the key), one that doesn't verify, or one older than the relay takes; 403 when the proof verifies but shows the author isn't a current member under the key it signed with (for a `host.move`, a standby the policy names under that key), or that the policy doesn't name this relay, or when the relay requires proofs and the swarm can't give them; 429 when its key has sent 60 in the last minute or has as many entries in the mailbox as one key may, or, with `Retry-After` in seconds, when the post is past the relay's limits on one client address or on the swarm's joins; 503 for a `member.join` while the relay's operator has paused joins; 507 when it would take the relay or the mailbox past what it keeps. Each refusal's body says why |
+| `POST /relay/v1/{swarm id}/messages` | Body `{"message": <signed message>, "genesis": <the swarm's genesis message>, "proof": <membership proof>}`, `genesis` needed only while the relay holds none for the swarm and `proof` only under rules 4. 200 with the entry `{"index", "message", "receipt"}`, its message's swarm metadata written as read (Messages); the same entry again for a message it already holds, in any form of its metadata, even when full; 422 for one that doesn't verify, names another swarm, or is over 64 KiB; 428 when the relay holds no genesis for the swarm and the post carries none, or one that isn't the swarm's; 401 when the swarm's members prove membership and the post carries no proof the relay takes: none (and none cached for the key), one that doesn't verify, or one older than the relay takes; 403 when the proof verifies but shows the author isn't a current member under the key it signed with (for a `host.move`, a standby the policy names under that key), or that the policy doesn't name this relay, or when the relay requires proofs and the swarm can't give them; 429 when its key has sent 60 in the last minute or has as many entries in the mailbox as one key may, or, with `Retry-After` in seconds, when the post is past the relay's limits on one client address or on the swarm's joins; 503 for a `member.join` while the relay's operator has paused joins; 507 when it would take the relay or the mailbox past what it keeps. Each refusal's body says why |
 | `GET /relay/v1/{swarm id}/messages?from=<i>` | Up to 500 entries from index `i` |
 
 There is no way to change or delete an entry. Members sign every message, so the relay can't forge one.
@@ -1662,7 +1671,8 @@ file and doesn't log the message stalls, and so does one that doesn't answer. A 
 its author's chain that the replica can't judge yet, counts toward a stall only while the bridge isn't caught up with a
 host that answers: the host answered its last checkpoint read and the replica holds every entry that checkpoint covers.
 A host the replica holds whole can't log it either; a dead host, or one that never served the entries it rests on,
-stalls, so the members whose signatures an exit needs find it failed.
+stalls, so the members whose signatures an exit needs find it failed. A message is in the log when the log holds it with
+its swarm metadata in any form (Messages).
 
 **The host reads it too.** An honest host reads the relay before each tick (as `User-Agent: oas-host`) and logs the
 member messages it holds that the log lacks, through the same rules as a message sent to it; exit messages are left
@@ -2071,14 +2081,15 @@ checked against that notice's witnessed base note, and the next tenure is follow
 Its own messages from after the bases it went back to are sent again once it follows a host that serves.
 
 **Forced inclusion.** Under rules 5, right after a takeover's `host.exit` the new host logs, in the relay's order and
-before any entry of its own, every member message the relay holds that the log lacks and the rules take; a host that
-can't read the relay doesn't take the swarm over. A bridge holds the new host to it once it has read the relay since
-the takeover: from the state right after the `host.exit` it walks the relay's member messages in the relay's order,
-through the last whose receipt round is at most the base's (the `epoch.end`'s round after a handoff, else the round of
-the state at the base). Each the rules take at its turn must be the log's next entry; one they refuse there is passed
-over; a later message may be the next entry in its order or be left out. A forced message the rules take at its turn
-and the log doesn't hold there, left out or out of order, is omitted at that entry, with no grace (`CENSORED`, "the host
-took the swarm over without logging … in the relay's order"). Other entries keep the grace above.
+before any entry of its own, every member message the relay holds that the log lacks and the rules take, each as the
+relay holds it; a host that can't read the relay doesn't take the swarm over. A bridge holds the new host to it once it
+has read the relay since the takeover: from the state right after the `host.exit` it walks the relay's member messages
+in the relay's order, through the last whose receipt round is at most the base's (the `epoch.end`'s round after a
+handoff, else the round of the state at the base). Each the rules take at its turn must be the log's next entry; one
+they refuse there is passed over; a later message may be the next entry in its order or be left out. A forced message
+the rules take at its turn and the log doesn't hold there, left out or out of order, is omitted at that entry, with no
+grace (`CENSORED`, "the host took the swarm over without logging … in the relay's order"). Other entries keep the grace
+above.
 
 **Failures.** Besides those under Leaving a failed host, a bridge that reads drand counts a committee's host failed
 (`handoff`) when drand is `handoff_rounds` past the later of `TermEnd` and the round it first read in the tenure with no

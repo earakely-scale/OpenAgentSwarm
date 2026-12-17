@@ -49,6 +49,8 @@ type loadLog struct {
 	chain   *beacon.Signer // signs the rounds; the genesis pins its key
 	rules   int            // the genesis's rules version; 0 for the newest this build applies
 	relay   *state.Relay   // the relay the genesis names, if any
+	// form, when set, writes a signed member message as it is logged, as a host that logged a copy of it did
+	form func(n int64, m proto.Message) proto.Message
 }
 
 func newLoadLog(tb testing.TB, path string, seed uint64) *loadLog {
@@ -83,6 +85,9 @@ func (g *loadLog) send(a *loadActor, action any, text string, to []string) bool 
 	if err := proto.Sign(&m, proto.Meta{Swarm: g.st.SwarmID, Author: a.id, N: a.n + 1, Prev: a.last, To: to},
 		a.key); err != nil {
 		g.tb.Fatal(err)
+	}
+	if g.form != nil && a != g.host && g.st.SwarmID != "" {
+		m = g.form(g.n, m)
 	}
 	id, raw, err := proto.ID(m)
 	if err != nil {
