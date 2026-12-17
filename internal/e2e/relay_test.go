@@ -205,15 +205,14 @@ func TestRelayCatchesACensoringHost(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "on the relay as entry 0") {
 		t.Fatalf("a censored vote should go to the relay: %v", err)
 	}
-	// Her vote is disputed only if the relay held it by the round the proposal closes at. The relay stamps it with the
-	// beacon's round as it arrives; the log's rounds are its ticks', which may lag the beacon by a tick, so the log
-	// reaches the beacon's round of now before the votes that close it are cast.
-	held := latestRound(t, drandURL)
-	for i := 0; i < 100 && fb.State().Round < held; i++ {
+	// Her vote is disputed only if the host owed it while the proposal was open: the rules took it right before a tick
+	// a minute of rounds past the relay's receipt. The log ticks past that before the votes that close it are cast.
+	owed := relayRound(t, relaySrv.URL, id, 0, rl.VKey()) + state.RelayGrace
+	for i := 0; i < 200 && fb.State().Round < owed; i++ {
 		time.Sleep(50 * time.Millisecond)
 	}
-	if fb.State().Round < held {
-		t.Fatalf("the log never ticked to round %d, where the relay held alice's vote", held)
+	if fb.State().Round < owed {
+		t.Fatalf("the log never ticked to round %d, a minute of rounds past the relay's receipt of alice's vote", owed)
 	}
 	for _, b := range []*bridge.Bridge{fb, bob} {
 		if _, err := b.Send(ctx, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"}, "", nil,

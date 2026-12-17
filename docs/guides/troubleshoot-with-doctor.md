@@ -166,7 +166,7 @@ These **FAIL**: the host, or a member, did what the protocol exists to catch. St
 - `ROLLBACK`: the host's checkpoint went back to a smaller log.
 - `SPLIT`: a member's message says it saw a checkpoint this bridge's log contradicts. The host may be showing that member another history, or the member misstates what it saw.
 - `CENSORED`: the host left out a member's message that the relay has held past the grace the rules give it.
-- `DISPUTED`: a proposal closed without a vote the relay held in time. Its result stands in this log only until the members leave the host.
+- `DISPUTED`: a proposal closed without a vote the host owed: the relay held it a minute or more while the proposal was open, and the rules took it. Its result stands in this log only until the members leave the host.
 - `FRAUD`: a member proved the host logged an entry the rules refuse, and your bridge agrees. `FALSE FRAUD PROOF` is the reverse: a member says an entry breaks the rules, and it replays here.
 - An entry that "breaks the rules", which the host should have refused; "host served a bad entry", one that doesn't decode or chain; a checkpoint that "doesn't verify"; or a relay (`RELAY`) that served a receipt that doesn't verify.
 - `UPGRADE`: the swarm moved to rules this oas doesn't apply; see the rules check.

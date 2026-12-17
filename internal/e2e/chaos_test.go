@@ -701,10 +701,21 @@ func TestChaos(t *testing.T) {
 		for i := 0; i < 100 && c.bridges["carol"].State().Proposals[pid] == nil; i++ {
 			time.Sleep(50 * time.Millisecond)
 		}
-		c.bridges["carol"].Send(c.ctx, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "no"}, "", nil, "")
-		for _, n := range []string{"founder", "alice", "bob"} {
+		_, err := c.bridges["carol"].Send(c.ctx, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "no"}, "",
+			nil, "")
+		if err == nil || !strings.Contains(err.Error(), "on the relay as entry 0") {
+			t.Fatalf("carol's dropped vote should go to the relay: %v", err)
+		}
+		// Her vote disputes the proposal only if the host owed it while the proposal was open: the rules took it right
+		// before a tick a minute of rounds past the relay's receipt. The vote that closes the proposal comes after it.
+		owed := relayRound(t, c.relayURL, c.id, 0, c.relay.VKey()) + state.RelayGrace
+		for _, n := range []string{"founder", "alice"} {
 			c.send(c.bridges[n], map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"})
 		}
+		waitFor(t, "the log to tick a minute of rounds past the relay's receipt of carol's vote", func() bool {
+			return c.bridges["founder"].State().Round >= owed
+		})
+		c.send(c.bridges["bob"], map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"})
 		took, who := c.detect("DISPUTED: proposal "+pid, 20*time.Second, c.all()...)
 		exit := c.exited(60 * time.Second)
 		report("A host drops a voter's vote", who, took, fmt.Sprintf(

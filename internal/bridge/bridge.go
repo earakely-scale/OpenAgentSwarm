@@ -382,7 +382,7 @@ type Bridge struct {
 	relayNext    int64             // the next relay entry to read
 	relayed      []*RelayedEntry   // relay entries read so far
 	omissions    []Omission        // failure proofs: relay messages the host left out
-	disputed     map[string]string // proposals that closed without a vote the relay held on time
+	disputed     map[string]string // proposals that closed without a relayed vote the host owed
 	closedAt     map[string]uint64 // the round each proposal closed at, in this replay
 	refused      map[int64]bool    // log indexes of entries the rules refused (each raised an alarm)
 	forkSeen     bool              // the host showed this bridge a fork
