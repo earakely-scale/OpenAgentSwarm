@@ -400,18 +400,12 @@ func TestACopyOfAVoteRefusedAsItsProposalClosesIsTheSameRelayEntry(t *testing.T)
 		t.Fatalf("the relay holds %d entries (%v), want her vote once", len(es), err)
 	}
 
-	if err := fb.ReadRelay(ctx); err != nil {
-		t.Fatal(err)
-	}
+	readRelay(t, ctx, fb)
 	time.Sleep(700 * time.Millisecond)
 	tickTo(t, ctx, &round, 1005+state.RelayGrace+5, bob, fb)
-	if err := fb.ReadRelay(ctx); err != nil {
-		t.Fatal(err)
-	}
+	readRelay(t, ctx, fb)
 	tickTo(t, ctx, &round, 1005+state.RelayGrace+10, bob, fb)
-	if err := fb.ReadRelay(ctx); err != nil {
-		t.Fatal(err)
-	}
+	readRelay(t, ctx, fb)
 	settledAlarms(t, fb)
 	for i := int64(0); i < fb.State().Entries; i++ {
 		m := loggedMessage(t, fb, i)
