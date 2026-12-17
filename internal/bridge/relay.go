@@ -78,8 +78,8 @@ type RelayedEntry struct {
 	filesAbsent bool
 	// gap is set while this replica lacks an earlier message of the author's chain.
 	gap bool
-	// disputes is set for a vote its proposal closed without once the host owed it: the rules took it right before a
-	// tick past its grace (omitTick), or at its turn in a takeover's forced run, and the log lacked it.
+	// disputes is set for a vote its proposal closed without once the host owed it: one this bridge holds as omitted,
+	// so only one the rules took while the proposal was open.
 	disputes bool
 	// omitTick is the first tick past its grace right before which the rules took it, unlogged: an omission once a read
 	// of the relay that began after this bridge applied that tick shows the relay answering (checkRelayedLocked).
@@ -1240,11 +1240,11 @@ func (b *Bridge) witnessedPrefix(ctx context.Context, rp state.Relay, rule mailb
 
 // checkRelayedLocked settles each relay entry still open: logged; superseded once its author's chain passed it;
 // refused while the rules refuse it otherwise, judged again at each pass since an entry it rests on may be logged later;
-// or waiting. Omissions are found as ticks are applied (omitAtTickLocked). A vote the host owed while its proposal was
-// open, one the rules took right before a tick past its grace with the log lacking it, makes the proposal disputed once
-// it closes without it. A vote the rules refused at every such tick while the proposal was open (it came within the
-// grace of the close, or the rules refuse it for another reason, as they refuse a vote with a broken author chain or
-// one they don't read as a vote.cast) proves nothing. Call with b.mu held.
+// or waiting. Omissions are found as ticks are applied (omitAtTickLocked). An omitted vote makes its proposal disputed
+// once the proposal closes without it: the host owed it while the proposal was open. A vote the rules refused at every
+// tick past its grace while the proposal was open (it came within the grace of the close, or the rules refuse it for
+// another reason, as they refuse a vote with a broken author chain or one they don't read as a vote.cast) is never
+// omitted and proves nothing. Call with b.mu held.
 func (b *Bridge) checkRelayedLocked(relayName string) {
 	b.checkForcedLocked(relayName)
 	for _, r := range b.relayed {
@@ -1274,7 +1274,7 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 				for _, e := range p.Electorate {
 					inElectorate = inElectorate || e == r.Author
 				}
-				r.disputes = ok && (r.omitTick != nil || r.Status == "omitted") && inElectorate
+				r.disputes = ok && r.Status == "omitted" && inElectorate
 				if r.disputes && b.disputed[r.Proposal] == "" {
 					if b.disputed == nil {
 						b.disputed = map[string]string{}
@@ -1327,8 +1327,9 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 // before the current host took over, from this bridge's first drand read in its tenure: it could only have logged the
 // message from then on. Its first ticks don't say when that was: a host that takes the swarm over ticks first at the
 // rounds its clock owed, from before it took over (tickUp). A vote the rules took at such a tick before its proposal
-// closed stays marked once they refuse it, so its proposal is disputed (checkRelayedLocked): the dispute is resolved by
-// leaving the host, the exit cutting its log back to before the close. The entry is omitted once a read of the relay
+// closed stays marked once they refuse it, and its omission disputes the proposal (checkRelayedLocked): the dispute is
+// resolved by leaving the host, the exit cutting its log back to before the close. The entry is omitted once a read of
+// the relay
 // that began after this bridge applied the tick shows the relay answering (checkRelayedLocked): a relay lost before the
 // host's next drain could read it held a message the host never could, and a relay this bridge replaces takes its
 // entries with it. Call with b.mu held and b.st the state before the tick.
