@@ -210,10 +210,10 @@ Which commit implements each rule (branch `fix-honest-host`, on `fix-oq20`):
   the rules take a message they take it until it is logged, its author's chain passes it or `x` is logged. Real rules
   can take a claim, refuse it while another member holds the task, and take it again once that claim lapses; the tick
   rule is exact for that too, since it asks the rules at each tick, and the model doesn't show it.
-- Votes and disputes (`DISPUTED`). In the code, a vote the relay held by the round its proposal closed at without it
-  is omitted at a tick past its grace though the rules refuse it since, and counts toward a stall: a dispute is
-  resolved by leaving the host, by design, even an honest one that closed the proposal before its next drain. A vote
-  the relay received after its proposal closed is neither, under the tick rule.
+- Votes and disputes (`DISPUTED`). In the code, a vote is omitted by the tick rule, so only at a tick while its
+  proposal is open, and a proposal that then closes without it is disputed, the vote counting toward a stall too: a
+  dispute is resolved by leaving the host. A vote the rules refuse at every tick past its grace while its proposal is
+  open, one that came within the grace of the close say, is neither.
 - `epoch.end`: the tick rule counts `clock.tick`s only. The log an `epoch.end` freezes takes nothing more, and the next
   host owes the relay's messages at its takeover (`checkForcedLocked`, which the model doesn't run).
 - Bridges that restart (they read the relay again from its start), and a bridge that lags the host and judges an
