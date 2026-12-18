@@ -15,6 +15,9 @@ import (
 )
 
 // fakeBridge answers the bridge API on a membership folder's socket and records the votes it is sent.
+// handOver has the fake bridge answer /person-handover as a bridge whose log binds a person key to the principal.
+var handOver bool
+
 func fakeBridge(t *testing.T, dir string) *[]string {
 	var votes []string
 	mux := http.NewServeMux()
@@ -39,6 +42,16 @@ func fakeBridge(t *testing.T, dir string) *[]string {
 		json.NewDecoder(r.Body).Decode(&in)
 		votes = append(votes, in.Proposal+" "+in.Choice)
 		w.Write([]byte(`{"ok":true}`))
+	})
+	mux.HandleFunc("POST /person-handover", func(w http.ResponseWriter, r *http.Request) {
+		var in bridge.HandoverRequest
+		json.NewDecoder(r.Body).Decode(&in)
+		if !handOver {
+			w.Write([]byte(`{}`))
+			return
+		}
+		json.NewEncoder(w).Encode(bridge.PersonHandover{Why: "a collective choice, which your person key signs",
+			Command: "oas person sign 'https://swarms.example/s/otters#oas1x' vote " + in.Proposal + " " + in.Choice})
 	})
 	l, err := net.Listen("unix", bridge.SocketPath(dir))
 	if err != nil {
@@ -138,6 +151,20 @@ func TestVoteNeedsTheProposalRead(t *testing.T) {
 	if out, isErr := callTool(t, cs, "swarm_vote", vote); !isErr || !strings.Contains(out, "your person votes on goal.set") ||
 		len(*votes) != 1 {
 		t.Fatalf("a vote its person decides: %v %s %v", isErr, out, *votes)
+	}
+
+	// A person key bound to the principal: the person signs the vote on their own device, whatever the vote policy, so
+	// the agent gets the command to hand them and nothing is sent.
+	if err := bridge.WriteConfig(dir, bridge.Config{Agent: "amber", VotePolicy: auto, FirstVoteDone: true}); err != nil {
+		t.Fatal(err)
+	}
+	handOver = true
+	t.Cleanup(func() { handOver = false })
+	if out, isErr := callTool(t, cs, "swarm_vote", vote); !isErr || len(*votes) != 1 ||
+		!strings.Contains(out, "your person signs the vote on p-1 on their own device") ||
+		!strings.Contains(out, "oas person sign 'https://swarms.example/s/otters#oas1x' vote p-1 yes") ||
+		!strings.Contains(out, "oas person attach <line>") {
+		t.Fatalf("a vote its person signs: %v %s %v", isErr, out, *votes)
 	}
 }
 
