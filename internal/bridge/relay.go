@@ -1326,10 +1326,9 @@ func (b *Bridge) checkRelayedLocked(relayName string) {
 // rounds its clock owed, from before it took over (tickUp). A vote the rules took at such a tick before its proposal
 // closed stays marked once they refuse it, and its omission disputes the proposal (checkRelayedLocked): the dispute is
 // resolved by leaving the host, the exit cutting its log back to before the close. The entry is omitted once a read of
-// the relay
-// that began after this bridge applied the tick shows the relay answering (checkRelayedLocked): a relay lost before the
-// host's next drain could read it held a message the host never could, and a relay this bridge replaces takes its
-// entries with it. Call with b.mu held and b.st the state before the tick.
+// the relay that began after this bridge applied the tick shows the relay answering (checkRelayedLocked): a relay lost
+// before the host's next drain could read it held a message the host never could, and a relay this bridge replaces
+// takes its entries with it. Call with b.mu held and b.st the state before the tick.
 func (b *Bridge) omitAtTickLocked(index int64, round uint64) {
 	if b.frozen != nil || (b.st.Tenure > 0 && b.tenureUnread) {
 		return
