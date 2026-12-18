@@ -30,19 +30,19 @@ class Replica:
         precedence over it."""
         if wire.verify(msg) is not None:
             return ("refused", "signature"), False
+        msg = wire.go_message(msg)
         act = wire.action_of(msg)
         if act is None:
             return ("refused", "no_action"), False
-        meta = wire.meta_of(msg)
-        kind, author, key = act["oas"], meta.get("author"), meta.get("key")
-        n, prev = meta.get("n"), meta.get("prev", "")
+        meta = wire.go_meta(msg)
+        kind, author, key, n, prev = act["oas"], meta["author"], meta["key"], meta["n"], meta["prev"]
         if kind == "swarm.genesis":
             if self.swarm is None and i == 0 and n == 1 and prev == "":
                 return MAYBE, False
             return ("refused", "rule"), False
         if self.swarm is None:
             return ("refused", "no_genesis"), False
-        if meta.get("swarm") != self.swarm:
+        if meta["swarm"] != self.swarm:
             return ("refused", "wrong_swarm"), False
         if self.stopped:
             return ("refused", "newer_rules"), False
@@ -71,8 +71,9 @@ class Replica:
 
     def apply(self, i, msg, eid):
         """Follows an entry the vector says the rules applied."""
-        act, meta = wire.action_of(msg), wire.meta_of(msg)
-        kind, author, key, n = act["oas"], meta.get("author"), meta.get("key"), meta.get("n")
+        msg = wire.go_message(msg)
+        act, meta = wire.action_of(msg), wire.go_meta(msg)
+        kind, author, key, n = act["oas"], meta["author"], meta["key"], meta["n"]
         if kind == "swarm.genesis":
             self.swarm, self.host_key = wire.swarm_id(eid), act.get("host_key")
             self.members[author] = {"key": key, "n": 1, "last": eid, "left": False, "removed": False}
@@ -81,7 +82,7 @@ class Replica:
             self.host_n, self.host_last = n, eid
         elif kind == "host.exit":
             self.host_key, self.host_n, self.host_last = act["target"]["key"], 1, eid
-            if key != self.host_key or n != 1 or "prev" in meta:
+            if key != self.host_key or n != 1 or meta["prev"]:
                 return "an applied host.exit doesn't start the new host's chain with its key"
         elif kind == "member.join":
             self.members[author] = {"key": key, "n": 1, "last": eid, "left": False, "removed": False}
@@ -119,8 +120,8 @@ def check_log(name, entries, final_state=None, swarm=None, predict_all=False, la
         except jcs.JCSError as x:
             bad(i, "not JSON: %s" % x)
             continue
-        if jcs.canonical(msg) != raw:
-            bad(i, "not canonical")
+        if not wire.canonical_entry(msg, raw):
+            bad(i, "not canonical, or not a message as Go writes one back")
         eid = wire.digest(raw)
         if eid != e["id"]:
             bad(i, "its id isn't its hash")
@@ -153,8 +154,9 @@ def check_log(name, entries, final_state=None, swarm=None, predict_all=False, la
             bad(i, "the vector says %s %s; the chains say %s %s" % (verdict, cls, want[0], want[1]))
             continue
         if cls == "not_member" and act:
-            m = rep.members.get(wire.meta_of(msg).get("author"))
-            if m and m["key"] == wire.meta_of(msg).get("key") and not m["left"]:
+            meta = wire.go_meta(wire.go_message(msg))
+            m = rep.members.get(meta["author"])
+            if m and m["key"] == meta["key"] and not m["left"]:
                 if m.get("named"):
                     m["key"] = None  # a rotation took the key: only a key one named signs now
                 else:

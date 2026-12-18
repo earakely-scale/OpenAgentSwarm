@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/gowebpki/jcs"
+
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
@@ -24,12 +26,101 @@ var (
 )
 
 // read decodes the entry's action into v: as encoding/json does under rules 1 to 3, and by exact names (readAction)
-// under rules 4.
+// under rules 4. Rules 6 reads the whole entry the action came from exactly as well (exactMessage), first.
 func (s *State) read(act proto.Action, v any) error {
 	if s.RulesIn() < 4 {
 		return act.Decode(v)
 	}
+	if s.RulesIn() >= 6 {
+		if err := exactEntry(act); err != nil {
+			return err
+		}
+	}
 	return readAction(act, v)
+}
+
+// exactEntry reads the entry act came from as rules 6 reads every entry (exactMessage), in the canonical form it is
+// logged in.
+func exactEntry(act proto.Action) error {
+	m, ok := act.Message()
+	if !ok {
+		return nil
+	}
+	c, err := proto.Canonical(m)
+	if err == nil {
+		_, err = exactMessage(c)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: rules 6 reads an entry exactly: %w", act.Kind, err)
+	}
+	return nil
+}
+
+// exactSignatures reads each message in a rules-6 action's signatures exactly (exactMessage), in its canonical form.
+// readAction has read the action by exact names already.
+func exactSignatures(act proto.Action) error {
+	var v struct {
+		Signatures []json.RawMessage `json:"signatures"`
+	}
+	if err := json.Unmarshal(act.Raw, &v); err != nil {
+		return fmt.Errorf("%s: %w", act.Kind, err)
+	}
+	for i, raw := range v.Signatures {
+		c, err := jcs.Transform(raw)
+		if err == nil {
+			_, err = exactMessage(c)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: rules 6 reads each signature exactly: signature %d: %w", act.Kind, i, err)
+		}
+	}
+	return nil
+}
+
+// exactMessage reads a message in its canonical form (JCS) by exact names, as rules 6 reads every entry and every
+// message an action holds, and a child.create its genesis: its message, each part and its swarm metadata hold only
+// their own fields, by exact names, none null, and each reads back to its canonical form, so none leaves out a field
+// it must have or writes empty one it may leave out; the signature's base64url is in its canonical spelling; and no
+// data part has a key that names oas only up to case. Nothing in its verdict then rests on how encoding/json folds
+// case or drops an unknown key, and a lookup of the action by exact name finds what Action finds.
+func exactMessage(c []byte) (proto.Message, error) {
+	var m proto.Message
+	if err := readExact(c, &m, false, true); err != nil {
+		return m, fmt.Errorf("its message: %w", err)
+	}
+	rawMeta, ok := m.Metadata[proto.ExtURI]
+	if !ok {
+		return m, errors.New("message has no swarm extension metadata")
+	}
+	var meta proto.Meta
+	if err := readExact(rawMeta, &meta, false, true); err != nil {
+		return m, fmt.Errorf("its swarm metadata: %w", err)
+	}
+	null := m.Parts == nil || m.Extensions == nil
+	for _, p := range m.Parts {
+		null = null || string(p.Data) == "null"
+	}
+	back, err := proto.Canonical(m)
+	metaBack, merr := proto.Canonical(meta)
+	if null || err != nil || merr != nil || !bytes.Equal(back, c) || !bytes.Equal(metaBack, rawMeta) {
+		return m, errors.New("its message, a part or its swarm metadata leaves out a field it must have, or writes " +
+			"one null, or empty where it may leave it out")
+	}
+	if _, changed := proto.Normalized(m); changed {
+		return m, errors.New("its signature's base64url isn't in its canonical spelling")
+	}
+	for _, p := range m.Parts {
+		var keys map[string]json.RawMessage
+		if json.Unmarshal(p.Data, &keys) != nil {
+			continue
+		}
+		for k := range keys {
+			if k != "oas" && strings.EqualFold(k, "oas") {
+				return m, fmt.Errorf("a data part's key %q names \"oas\" only up to case", k)
+			}
+		}
+	}
+	return m, nil
 }
 
 // readAction decodes a rules-4 action into v. A key that names one of v's fields, or `oas`, only up to case, or that

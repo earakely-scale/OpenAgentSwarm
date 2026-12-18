@@ -80,12 +80,29 @@ func childMember(t *testing.T, swarmURL, swarmID string, key ed25519.PrivateKey,
 // the child's bridge reads the parent's public record of its swarm and keeps the anchor; the anchor settles after its
 // window; the citation accepts the parent task; and the reference the parent's bridge builds checks
 // with nothing but the parent's host key and witness rule, and fails once tampered with.
-func TestFederationParentAndChild(t *testing.T) {
+func TestFederationParentAndChild(t *testing.T) { federationParentAndChild(t, nil, nil) }
+
+// fedRun is TestFederationParentAndChild's swarms as it ends, still running.
+type fedRun struct {
+	ctx               context.Context
+	r                 *hostRig
+	parent, child     string // their URLs
+	founder           ed25519.PrivateKey
+	pb, cb, worker    *bridge.Bridge
+	parentID, childID string
+}
+
+// federationParentAndChild is TestFederationParentAndChild, with setup run on its host before either swarm is
+// created and then on the swarms as they end.
+func federationParentAndChild(t *testing.T, setup func(*hostRig), then func(fedRun)) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	wr := startWitnessRig(t, 3)
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: fakeDrand(t),
 		AllowCreate: true, TickEvery: 100 * time.Millisecond})
+	if setup != nil {
+		setup(r)
+	}
 	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
 	for _, w := range wr.ws {
 		w.AddLogList(ctx, r.url+"/witness/logs")
@@ -248,5 +265,9 @@ func TestFederationParentAndChild(t *testing.T) {
 	}
 	if _, err := fed.VerifyReference(ref, st.HostKey, vkeys[:1], 2); err == nil {
 		t.Fatal("a reference checked without its witness quorum")
+	}
+	if then != nil {
+		then(fedRun{ctx: ctx, r: r, parent: purl, child: curl, founder: founder, pb: pb, cb: cb, worker: worker,
+			parentID: pid, childID: cid})
 	}
 }

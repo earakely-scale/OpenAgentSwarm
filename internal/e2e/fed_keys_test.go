@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,8 +35,12 @@ func TestFederationChildFollowsItsParentsNewWitnesses(t *testing.T) {
 	parentKey := proto.NewKey()
 	p := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "parent-host", Key: parentKey, DrandURL: drandURL,
 		AllowCreate: true, TickEvery: 100 * time.Millisecond})
-	parentCtx, stopParent := context.WithCancel(ctx)
-	goWait(t, parentCtx, func(ctx context.Context) { p.h.Run(ctx) })
+	// stopParent returns once the parent's host has stopped appending, so its folder can then be copied as it is.
+	parentCtx, cancelParent := context.WithCancel(ctx)
+	parentDone := make(chan struct{})
+	go func() { defer close(parentDone); p.h.Run(parentCtx) }()
+	stopParent := func() { cancelParent(); <-parentDone }
+	t.Cleanup(stopParent)
 	c := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "child-host", Key: proto.NewKey(), DrandURL: drandURL,
 		AllowCreate: true, TickEvery: 200 * time.Millisecond})
 	goWait(t, ctx, func(ctx context.Context) { c.h.Run(ctx) })
@@ -175,6 +180,9 @@ func TestFederationChildFollowsItsParentsNewWitnesses(t *testing.T) {
 
 	// The parent's host restarts without the handovers it kept, and the old witnesses are gone: it finds the handover
 	// again in its log, and a member who joins the child after that follows the parent from its genesis too.
+	p.lazy.set(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "the host is restarting", http.StatusServiceUnavailable)
+	}))
 	stopParent()
 	for i := 0; i < 3; i++ {
 		pw.down[i].Store(true)

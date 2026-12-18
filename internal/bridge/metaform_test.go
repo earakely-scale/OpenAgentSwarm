@@ -30,13 +30,14 @@ func otherForm(k int64, m proto.Message) proto.Message {
 	return c
 }
 
-// A log whose host logged half its members' messages with their swarm metadata in other forms than their bridges
-// signed replays on this build to the state the log's writer computed, byte for byte, before and after a restart, on
-// every rules version: each entry keeps the id its bytes give, as do the chains, proposals and tasks built on those
-// ids. The bridge finds each such entry by its message's normalized id too, the id a relay entry or a pending message
-// is looked up by.
+// A log whose host logged half its members' messages with their swarm metadata in other forms than their bridges signed
+// replays on this build to the state the log's writer computed, byte for byte, before and after a restart, on every
+// rules version that takes it: each entry keeps the id its bytes give, as do the chains, proposals and tasks built on
+// those ids. The bridge finds each such entry by its message's normalized id too, the id a relay entry or a pending
+// message is looked up by. Rules 6 refuses such an entry, as it reads every entry exactly
+// (internal/state/exact6_test.go), so the log is written on rules 1 to 5.
 func TestALogWithOtherFormsReplaysAsWritten(t *testing.T) {
-	for rules := 1; rules <= state.RulesVersion; rules++ {
+	for rules := 1; rules <= 5; rules++ {
 		t.Run(fmt.Sprintf("rules %d", rules), func(t *testing.T) { otherFormsReplay(t, rules) })
 	}
 }

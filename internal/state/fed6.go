@@ -1,7 +1,6 @@
 package state
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -243,41 +242,20 @@ func (s *State) activeChildren() int {
 	return n
 }
 
-// genesisMessage reads a child genesis as its log will read its first entry, and by exact names: the genesis has a
-// canonical form (JCS), so no object in it repeats a key; its message, each part and its swarm metadata hold only their
-// own fields, by exact names, none null; and each reads back to its canonical form, so none leaves out a field it must
-// have or writes empty one it may leave out. Nothing in its verdict then rests on how encoding/json folds case, takes a
-// repeated key or drops an unknown one.
+// genesisMessage reads a child genesis as its log will read its first entry: in its canonical form (JCS), so no
+// object in it repeats a key, and exactly (exactMessage).
 func genesisMessage(raw json.RawMessage) (proto.Message, error) {
-	var m proto.Message
 	if len(raw) == 0 {
-		return m, errors.New("a child.create value is {\"genesis\": <the child's genesis>}")
+		return proto.Message{}, errors.New("a child.create value is {\"genesis\": <the child's genesis>}")
 	}
 	c, err := jcs.Transform(raw)
 	if err != nil {
-		return m, errors.New("child genesis: it has no canonical form: an object in it repeats a key, or a number is " +
-			"out of range")
+		return proto.Message{}, errors.New("child genesis: it has no canonical form: an object in it repeats a key, " +
+			"or a number is out of range")
 	}
-	if err := readExact(c, &m, false, true); err != nil {
-		return m, fmt.Errorf("child genesis: its message: %w", err)
-	}
-	rawMeta, ok := m.Metadata[proto.ExtURI]
-	if !ok {
-		return m, errors.New("child genesis: message has no swarm extension metadata")
-	}
-	var meta proto.Meta
-	if err := readExact(rawMeta, &meta, false, true); err != nil {
-		return m, fmt.Errorf("child genesis: its swarm metadata: %w", err)
-	}
-	null := m.Parts == nil || m.Extensions == nil
-	for _, p := range m.Parts {
-		null = null || string(p.Data) == "null"
-	}
-	back, err := proto.Canonical(m)
-	metaBack, merr := proto.Canonical(meta)
-	if null || err != nil || merr != nil || !bytes.Equal(back, c) || !bytes.Equal(metaBack, rawMeta) {
-		return m, errors.New("child genesis: its message, a part or its swarm metadata leaves out a field it must " +
-			"have, or writes one null, or empty where it may leave it out")
+	m, err := exactMessage(c)
+	if err != nil {
+		return m, fmt.Errorf("child genesis: %w", err)
 	}
 	return m, nil
 }

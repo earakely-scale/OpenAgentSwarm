@@ -35,7 +35,8 @@ _STD = re.compile(r"[A-Za-z0-9+/]*={0,2}")
 
 
 def b64url_decode(s):
-    """Unpadded base64url, as Go's RawURLEncoding decodes it."""
+    """Unpadded base64url, as Go's RawURLEncoding decodes it: line breaks are skipped and unused bits ignored."""
+    s = s.replace("\r", "").replace("\n", "")
     if not _URL.fullmatch(s) or len(s) % 4 == 1:
         raise ValueError("not unpadded base64url")
     return base64.b64decode(s + "=" * (-len(s) % 4), altchars=b"-_", validate=True)
