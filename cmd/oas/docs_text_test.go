@@ -1170,7 +1170,7 @@ var cmdDocs = []cmdText{
 		name:    "person sign",
 		summary: "On your person's device: sign your vote on a proposal, printed as a line to carry to your agent.",
 		about: []string{
-			"It reads the proposal from the swarm's host, never from an agent: the state leaf with its proof against a checkpoint the host signed, cosigned by the swarm's witnesses where it has them, checked from the swarm's id alone, and the proposal.create entry, whose bytes must hash to the proposal's thread. A host that serves anything else is refused. Swarms on rules 6 or later serve this.",
+			"It reads the proposal from the swarm's host, never from an agent: the state leaf with its proof against a checkpoint the host signed, cosigned by the swarm's witnesses where it has them, checked from the swarm's id alone, and the proposal.create entry, whose bytes must hash to the proposal's thread. A host that serves anything else is refused. Swarms on rules 4 or later serve this; a device follows a change of host from the handovers hosts log from rules 6.",
 			"It shows the change in plain words, what it replaces where the swarm holds it, who proposed it and why, and when it can pass and closes; --statement shows the exact statement too. It signs with ssh-keygen -Y sign -n oas-person once you type the code it shows, and prints one oas-person-sig: line naming the swarm's round: a bridge takes it for about a day (28,800 rounds).",
 		},
 		args: []argText{

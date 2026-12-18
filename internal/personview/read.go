@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -98,11 +99,12 @@ func Read(ctx context.Context, c *http.Client, swarmURL, swarm string, q Query) 
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		if resp.StatusCode == http.StatusNotFound {
-			return nil, fmt.Errorf("the host keeps no record of the swarm a person's device can check (%s: %s): a "+
-				"person signs in a swarm on rules 6 or later, whose host keeps its state map, and at the swarm's "+
-				"own URL", resp.Status, strings.TrimSpace(string(msg)))
+			return nil, fmt.Errorf("the host serves no record of the swarm a person's device can check (%s: %s): "+
+				"a person signs in a swarm on rules %d or later, whose checkpoints carry its state map's root, at "+
+				"the swarm's own URL, from a host that serves its person record", resp.Status,
+				clip(strings.TrimSpace(string(msg))), host.PersonMinRules)
 		}
-		return nil, fmt.Errorf("the host answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
+		return nil, fmt.Errorf("the host answered %s: %s", resp.Status, clip(strings.TrimSpace(string(msg))))
 	}
 	var rec host.PersonRecord
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxRecord)).Decode(&rec); err != nil {
@@ -132,6 +134,11 @@ func Check(rec host.PersonRecord, swarm string, q Query) (*View, error) {
 		keys, tenure, size = g.Keys, g.Keys.Tenure, g.Checkpoint.Size
 	}
 	got, err := fed.CheckOwn(swarm, keys, []byte(rec.Checkpoint), rec.Leaves)
+	if errors.Is(err, fed.ErrAnotherHost) && len(rec.Handovers) == 0 {
+		return nil, fmt.Errorf("the swarm's checkpoint is signed by another host than its genesis names, and the host "+
+			"serves no handover to it: hosts log the handovers a device follows from rules 6, so a swarm that moved "+
+			"host before rules 6 can't be read here (%w)", err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("the swarm's checkpoint: %w", err)
 	}
@@ -245,3 +252,7 @@ func openedBy(e *host.Entry, p *state.Proposal) (*proto.Message, error) {
 	}
 	return &m, nil
 }
+
+// clip is a host's words for an error, quoted with anything that isn't graphic escaped, so they can't move the cursor
+// or reorder the text they sit in.
+func clip(s string) string { return strconv.QuoteToGraphic(s) }

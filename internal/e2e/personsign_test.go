@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,7 +23,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
-// TestPersonSignsThroughTheHost runs the signing flow in a rules-6 swarm with the person's device and the founder's
+// TestPersonSignsThroughTheHost runs the signing flow in a swarm on rules 4, 5 and 6, each with the person's device and the founder's
 // membership apart: the device holds the person key and reads the swarm only from its host's public person record,
 // checked from the swarm id; the membership holds the member key and carries the lines the device prints. The
 // founder's person binds the root key, the bridge hands a goal change to the device instead of sending it, the device
@@ -31,6 +32,29 @@ import (
 // proposal.create whose bytes don't hash to the proposal's thread, another proposal's leaf, or another swarm's genesis
 // is refused by the device, and the bridge refuses a signature carried for another proposal.
 func TestPersonSignsThroughTheHost(t *testing.T) {
+	for _, rules := range []int{4, 5, 6} {
+		t.Run(fmt.Sprintf("rules %d", rules), func(t *testing.T) { personSignsAt(t, rules) })
+	}
+}
+
+// TestPersonSignNeedsRules4 is a swarm before rules 4, whose checkpoints carry no state map's root: its host serves
+// no person record, and the device says which rules a person signs on.
+func TestPersonSignNeedsRules4(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: fakeDrand(t),
+		AllowCreate: true, TickEvery: 200 * time.Millisecond})
+	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
+	swarmURL, id := createSwarmRules(t, r, proto.NewKey(), state.Policy{Listed: true}, 3)
+	_, err := personview.Read(ctx, &http.Client{Timeout: 10 * time.Second}, swarmURL, id,
+		personview.Query{Type: "goal.set", Value: "x"})
+	if err == nil || !strings.Contains(err.Error(), "this swarm is on rules 3") ||
+		!strings.Contains(err.Error(), "a person signs in a swarm on rules 4 or later") {
+		t.Fatalf("a rules-3 swarm: %v", err)
+	}
+}
+
+func personSignsAt(t *testing.T, rules int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: fakeDrand(t),
@@ -38,11 +62,11 @@ func TestPersonSignsThroughTheHost(t *testing.T) {
 	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
 	founder := proto.NewKey()
 	swarmURL, id := createSwarmRules(t, r, founder, state.Policy{Listed: true,
-		Windows: map[string]state.Window{"goal.set": {Min: 1, Max: 6000}}}, 6)
+		Windows: map[string]state.Window{"goal.set": {Min: 1, Max: 6000}}}, rules)
 	fb := memberAt(t, t.TempDir(), swarmURL, id, "founder", founder, r.url, "")
 	goWait(t, ctx, func(ctx context.Context) { fb.Serve(ctx) })
 	fc := bridge.NewClient(fb.Dir)
-	for i := 0; i < 200 && (!fc.Alive(ctx) || fb.State().RulesIn() < 6); i++ {
+	for i := 0; i < 200 && (!fc.Alive(ctx) || fb.State().RulesIn() < rules); i++ {
 		time.Sleep(50 * time.Millisecond)
 	}
 	principal := fb.State().Members["founder"].Principal
@@ -92,7 +116,7 @@ func TestPersonSignsThroughTheHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Rules != 6 || v.Goal != "Stay honest" || v.Round == 0 || v.Name != "integrity" {
+	if v.Rules != rules || v.Goal != "Stay honest" || v.Round == 0 || v.Name != "integrity" {
 		t.Fatalf("the device's view: rules %d, goal %q, round %d, name %q", v.Rules, v.Goal, v.Round, v.Name)
 	}
 	if shown := personview.Render(v, personview.Act{Principal: principal, Type: "goal.set", Value: goal,

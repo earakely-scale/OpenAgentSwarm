@@ -2330,7 +2330,7 @@ type FederationLeaves struct {
 
 // federation serves FederationLeaves: a federation's public record, served without sign-in.
 func (h *Host) federation(w http.ResponseWriter, r *http.Request, s *Swarm) {
-	k, hos, ok := servedToAnyone(w, r, s)
+	k, hos, ok := servedToAnyone(w, r, s, 6)
 	if !ok {
 		return
 	}
@@ -2365,10 +2365,11 @@ func (h *Host) federation(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	writeJSON(w, out)
 }
 
-// servedToAnyone is the state map a rules-6 swarm's public records are proved against: the newest one this host keeps
-// whose checkpoint the witnesses have cosigned, or the newest kept when none is, with the handovers after the query's
-// since (<tenure>.<size>), oldest first. It answers the request itself, and returns false, when there is none to serve.
-func servedToAnyone(w http.ResponseWriter, r *http.Request, s *Swarm) (sizeMap, []Handover, bool) {
+// servedToAnyone is the state map a swarm's public records are proved against, on rules minRules or later: the newest
+// one this host keeps whose checkpoint the witnesses have cosigned, or the newest kept when none is, with the
+// handovers after the query's since (<tenure>.<size>), oldest first, which hosts log from rules 6. It answers the
+// request itself, and returns false, when there is none to serve.
+func servedToAnyone(w http.ResponseWriter, r *http.Request, s *Swarm, minRules int) (sizeMap, []Handover, bool) {
 	s.mu.Lock()
 	kept, rules := s.maps, s.st.RulesIn()
 	vkeys, quorum := s.st.Policy.WitnessRule()
@@ -2379,8 +2380,13 @@ func servedToAnyone(w http.ResponseWriter, r *http.Request, s *Swarm) (sizeMap, 
 		hos, hoErr = s.handoversAfterLocked(since)
 	}
 	s.mu.Unlock()
-	if rules < 6 || len(kept) == 0 {
-		http.Error(w, "no rules-6 state map is kept", http.StatusNotFound)
+	if rules < minRules {
+		http.Error(w, fmt.Sprintf("this swarm is on rules %d, and this record is served on rules %d or later", rules,
+			minRules), http.StatusNotFound)
+		return sizeMap{}, nil, false
+	}
+	if len(kept) == 0 {
+		http.Error(w, fmt.Sprintf("no rules-%d state map is kept yet", minRules), http.StatusNotFound)
 		return sizeMap{}, nil, false
 	}
 	if hoErr != nil {

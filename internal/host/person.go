@@ -19,7 +19,11 @@ var PersonLeaves = []string{"swarm", "name", "rules", "round", "goal"}
 // maxPersonValue is the most a change's value may weigh in a person record's query, for oas person propose.
 const maxPersonValue = 16 << 10
 
-// PersonRecord is what a rules-6 swarm's host serves anyone for a person's device to sign a vote or a proposal on its
+// PersonMinRules is the first rules a person record is served on: the first whose checkpoints carry the state map's
+// root, which the record's leaves prove against.
+const PersonMinRules = 4
+
+// PersonRecord is what a swarm's host serves anyone, from rules 4, for a person's device to sign a vote or a proposal on its
 // own reading of the swarm, not its agent's (docs/governance/constitutional.md, "The signing flow"): the checkpoint
 // they prove against, the anchor leaves that name the swarm's keys, the leaves PersonLeaves names, for a proposal
 // proposals/<id> and the proposal.create entry that opened it, and the leaves its change writes (PersonContext), the
@@ -122,7 +126,7 @@ func (h *Host) person(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	if !s.retired.Load() {
 		_, _ = s.checkpoint(s.nsubs.Load() > batchAbove)
 	}
-	k, hos, ok := servedToAnyone(w, r, s)
+	k, hos, ok := servedToAnyone(w, r, s, PersonMinRules)
 	if !ok {
 		return
 	}

@@ -25,7 +25,7 @@ func leaf(v any) json.RawMessage {
 	return raw
 }
 
-// testView is a swarm as a person's device might read it: on rules 6, witnessed, with a member, a role, a repository
+// testView is a swarm as a person's device might read it: on rules 6 (the first that names children), witnessed, with a member, a role, a repository
 // and a child, a standby and a scheduled upgrade.
 func testView() *View {
 	pol := state.Policy{Listed: true, Lease: 600, Windows: map[string]state.Window{"goal.set": {Min: 28800, Max: 201600}},

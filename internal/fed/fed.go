@@ -346,13 +346,16 @@ func CheckAnchor(child string, k Keys, standbys int, signed []byte, leaves []Lea
 
 // hostFollows checks that the host and tenure a checkpoint's state names, got, follow the keys k held: k's host in
 // k's tenure, or one of k's standbys in a later one.
+// ErrAnotherHost is a checkpoint whose state names another host than the keys it is checked under, in their tenure.
+var ErrAnotherHost = errors.New("the checkpoint's state names another host in the tenure the parent holds")
+
 func hostFollows(k, got Keys) error {
 	if got.Tenure < k.Tenure {
 		return fmt.Errorf("the checkpoint's state is at tenure %d, before the %d the parent holds", got.Tenure, k.Tenure)
 	}
 	switch {
 	case got.Tenure == k.Tenure && got.HostKey != k.HostKey:
-		return errors.New("the checkpoint's state names another host in the tenure the parent holds")
+		return ErrAnotherHost
 	case got.Tenure > k.Tenure && !slices.ContainsFunc(k.Standbys, func(s Standby) bool { return s.Key == got.HostKey }):
 		return errors.New("the checkpoint's state names a host that isn't one of the standbys the parent holds")
 	}
