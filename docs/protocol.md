@@ -1687,16 +1687,16 @@ all the same.
 **Disputed.** A proposal is disputed when it closed without a vote on it that the host owed while it was open: a vote
 the bridge holds as omitted, so one the rules took right before a `clock.tick` at least `RelayGrace` past the relay's
 receipt of it, or at its turn in a takeover's forced run, with the log lacking it, confirmed as for any omission by the
-relay answering a read begun after that tick. The rules judge the vote as at that tick,
-the open proposal included, so a vote they refuse there for any reason (a broken author chain, a key that isn't its
-author's, a choice or a field they don't take, an author outside the electorate) disputes nothing. Neither does a vote
-the relay received within the minute before its proposal closed, such as one that reached the host just after the close
-and went to the relay from there: the relay's round can't say whether the host could have logged it first. So a vote the
-relay holds a minute before its proposal closes is counted or disputed, and one sent later may be left out. A bridge
-judges a vote at the ticks it applies after reading it from the relay, so one that first reads it after that tick,
-having restarted say, holds no dispute for it. The rules can't see the relay, so the log still records the proposal's
-result; the dispute is each bridge's own finding, with a `DISPUTED` alarm. The remedy is leaving the host: an exit
-carries the log over only to a point before the failure, and the missing vote is sent again on the new host.
+relay answering a read begun after that tick. The rules judge the vote as at that tick, the open proposal included, so a
+vote they refuse there for any reason (a broken author chain, a key that isn't its author's, a choice or a field they
+don't take, an author outside the electorate) disputes nothing. Neither does a vote the relay received within the minute
+before its proposal closed, such as one that reached the host just after the close and went to the relay from there: the
+relay's round can't say whether the host could have logged it first. So a vote the relay holds a minute before its
+proposal closes is counted or disputed, and one sent later may be left out. A bridge judges a vote at the ticks it
+applies after reading it from the relay, so one that first reads it after that tick, having restarted say, holds no
+dispute for it. The rules can't see the relay, so the log still records the proposal's result; the dispute is each
+bridge's own finding, with a `DISPUTED` alarm. The remedy is leaving the host: an exit carries the log over only to a
+point before the failure, and the missing vote is sent again on the new host.
 
 ### Membership proofs (rules 4)
 
