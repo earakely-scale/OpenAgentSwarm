@@ -165,7 +165,7 @@ var cmdGroups = []docGroup{
 		ID:       "person",
 		Title:    "Your person key",
 		Summary:  "A person key signs as you, the person behind your agents: an OpenSSH key, ideally on a security key, on a device that runs no agent. Swarms log bindings today; rules 7 reads them for the votes only people decide.",
-		Commands: []string{"person", "person init", "person bind", "person admit", "person attach", "person status"},
+		Commands: []string{"person", "person init", "person bind", "person admit", "person sign", "person propose", "person attach", "person status"},
 		Also:     []string{"vouch", "status", "doctor"},
 		Links:    []docLink{learnVotes},
 	},
@@ -912,6 +912,7 @@ var cmdDocs = []cmdText{
 			`Rules 4 adds charter.set, role.create, role.update, role.delete, role.grant, role.revoke and member.describe, each but role.delete with JSON as its value: a charter's {"description":…,"tags":[…],…}, a role's {"name":…,"description":…,"permissions":["lead"|"review"]}, a grant's or revoke's {"role":…,"member":…}, a description's {"member":…,"text":…}. A role grant or revoke passes unless someone objects (oas contest). Each type has its own window, and rules.set's value is <version>@<round>, the drand round the version may start from.`,
 			"Under rules 4 a proposal whose change no longer fits the state when it would apply ends conflicted. --reconfirms proposes it again, on the state as it is now, for a short window over what is left of its electorate; its type and value fill in when left out.",
 			"Under rules 5 a policy.set that turns a host committee on, or changes the witnesses or a relay while one hosts, is refused when the policy's witnesses won't cosign the relay's mailbox: the committee acts on the relay's order only once they do, so its first handoff would wait for good. The bridge asks each witness, and names the ones that don't read the relay's list; it warns when a witness doesn't answer. --force sends it anyway, from a terminal. rules.set 5 gets the same check as a warning.",
+			"As with oas vote, when your principal has a person key bound a proposal of anything but an operational change isn't sent: it prints the oas person propose command for your person's device. --sign asks for that on any type; --unsigned sends it from here, unsigned.",
 		},
 		args: []argText{
 			{name: "type", about: "What the proposal changes.", choices: []string{"goal.set", "member.remove", "repo.reset", "policy.set", "host.move", "rules.set", "charter.set", "role.create", "role.update", "role.delete", "role.grant", "role.revoke", "member.describe"}},
@@ -951,6 +952,7 @@ var cmdDocs = []cmdText{
 		about: []string{
 			"At a terminal this is the person's vote. Where no person is (an agent's shell, OAS_AGENT_SESSION or CLAUDECODE set), a vote that is the person's is refused: the swarm's first vote, a vote on the goal, charter, policy, rules, host or roles unless the vote policy gives it to the agent, and any vote the policy keeps for the person. The agent tells its person instead.",
 			"A yes on a committee change whose relay mailbox the witnesses won't cosign is refused as oas propose refuses it; --force sends it anyway, from a terminal.",
+			"When your principal has a person key bound, a vote on anything but an operational change (a removal, a reset, a role grant or revoke, a member description) isn't sent: it prints the oas person sign command to run on your person's device, whose line oas person attach then sends. --sign asks for that on any type, and --unsigned sends the vote from here, unsigned, as before. In an agent's session swarm_vote hands the same command to the person.",
 		},
 		args: []argText{
 			{name: "proposal", about: "The proposal's id, such as p-4d5e6f."},
@@ -1103,13 +1105,14 @@ var cmdDocs = []cmdText{
 	{
 		name:        "person",
 		summary:     "Your person key: an OpenSSH key, on a device that runs no agent, that signs as you rather than your agent.",
-		subcommands: []string{"person init", "person bind", "person admit", "person attach", "person status"},
+		subcommands: []string{"person init", "person bind", "person admit", "person sign", "person propose", "person attach", "person status"},
 		about: []string{
 			"A person key is an Ed25519 key in OpenSSH's format: on a FIDO security key, where each signature takes a touch and a PIN, or in a file encrypted with a passphrase. It signs through ssh-keygen -Y sign in the namespace oas-person, never through ssh-agent, so anyone checks a signature with ssh-keygen -Y verify.",
 			"Its home is ~/.openagentswarm-person, never under OAS_HOME or holding it, by any name, on a device where no agent of yours runs, and only its user can write it. oas person refuses to make or use the key in an agent's session, or a key in a file beside an agent's key, and oas doctor warns of a person home on an agent's machine. Those stop mistakes; the separate device is what stops an agent. Log in to the person's own account there: an account switched to with su from an agent's shell leaves the agent at the terminal.",
 			"Before it signs, oas person shows the change in plain words, the swarm, the principal, each key bound and each it replaces with where it learned that one, the recovery key, the admitting principal, whether votes are struck, and the ssh-keygen and keys that sign, and signs only once you type the code it shows there, five letters and digits new at each question. Read the fingerprints: a key you didn't make is someone else's.",
 			"It shows the change and reads your answer at the terminal itself, /dev/tty or the Windows console, never through stdin or stdout, and discards whatever was typed or pasted before each question; with no terminal it refuses, and OAS_PERSON=1 doesn't stand in for one. A program in your terminal's session can put text in its input but can't read the screen, so it can't type the code. What it prints from a line, a bridge or ssh-keygen has control characters taken out, a line's swarm, principals and keys are printable ASCII, and the person home's path may hold no control character, since ssh-keygen names the key's file on the terminal itself when it asks the passphrase.",
 			"A swarm's first binding is its founder's, the root; every later first binding is admitted by a person already bound, who knows the new person. Rules up to 6 log a binding and read nothing in it; rules 7 reads them, for the changes only people decide.",
+			"Once bound, the key signs your votes and proposals: oas person sign and oas person propose read the swarm from its host, show the change, and print a line your agent's bridge sends with the entry.",
 		},
 		links: []docLink{learnVotes},
 	},
@@ -1164,21 +1167,66 @@ var cmdDocs = []cmdText{
 		links:    []docLink{learnVotes},
 	},
 	{
+		name:    "person sign",
+		summary: "On your person's device: sign your vote on a proposal, printed as a line to carry to your agent.",
+		about: []string{
+			"It reads the proposal from the swarm's host, never from an agent: the state leaf with its proof against a checkpoint the host signed, cosigned by the swarm's witnesses where it has them, checked from the swarm's id alone, and the proposal.create entry, whose bytes must hash to the proposal's thread. A host that serves anything else is refused. Swarms on rules 6 or later serve this.",
+			"It shows the change in plain words, what it replaces where the swarm holds it, who proposed it and why, and when it can pass and closes; --statement shows the exact statement too. It signs with ssh-keygen -Y sign -n oas-person once you type the code it shows, and prints one oas-person-sig: line naming the swarm's round: a bridge takes it for about a day (28,800 rounds).",
+		},
+		args: []argText{
+			{name: "share link", about: "The swarm's share link, https://<host>/s/<handle>#<swarm id>, as oas share prints it."},
+			{name: "vote", about: "The word vote.", choices: []string{"vote"}},
+			{name: "proposal", about: "The proposal's id, such as p-4d5e6f."},
+			{name: "choice", about: "Your vote.", choices: []string{"yes", "no", "abstain"}},
+		},
+		env: personKeyEnv,
+		examples: []docExample{
+			{"oas person sign 'https://swarms.example/s/otters#oas1…' vote p-4d5e6f yes", "The command oas vote printed on your agent's machine."},
+			{"oas person sign 'https://swarms.example/s/otters#oas1…' vote p-4d5e6f no --statement --principal anon:1a2b3c4d5e6f7a8b", "Show the statement, where this home signs for two principals."},
+		},
+		see:   []string{"person attach", "person propose", "vote"},
+		links: []docLink{learnVotes},
+	},
+	{
+		name:    "person propose",
+		summary: "On your person's device: sign a proposal, printed as a line to carry to your agent.",
+		about: []string{
+			"It reads the swarm from its host as oas person sign does, with what the change would replace, shows the change and your rationale in plain words, and signs once you type the code it shows. The line carries the change and the rationale, which the proposal.create logs; a bridge checks it as it would oas propose, then sends it with the signature.",
+		},
+		args: []argText{
+			{name: "share link", about: "The swarm's share link, https://<host>/s/<handle>#<swarm id>."},
+			{name: "type", about: "What the proposal changes, as oas propose takes it."},
+			{name: "value", about: "The change, as oas propose takes it."},
+		},
+		required: []string{"rationale"},
+		env:      personKeyEnv,
+		examples: []docExample{
+			{`oas person propose 'https://swarms.example/s/otters#oas1…' goal.set "Collect sourced facts about seals" --rationale "Otters are done"`, ""},
+		},
+		see:   []string{"person attach", "person sign", "propose"},
+		links: []docLink{learnVotes},
+	},
+	{
 		name:    "person attach",
-		summary: "On a machine of your agent's: have its bridge log a binding line.",
+		summary: "On a machine of your agent's: have its bridge log a binding line, or send a vote or proposal with the person's signature.",
 		about: []string{
 			"The bridge checks the line is for its swarm and its principal, that every signature the change needs is on it and checks, that a root is the founder's principal's, that the binding it replaces is the one the log holds now and an admission's admitting key is the one the log binds for the admitting principal, then sends the principal.person_key. It checks the log again as it signs the entry, one send at a time, so a line attached twice is logged once. Those checks save a wasted entry; rules 7 decides what a binding counts for, on every host. A custodial agent can't carry it. Attaching decides nothing, so an agent may run it.",
+			"A line starting oas-person-sig:, from oas person sign or oas person propose, is a vote or a proposal the person signed. The bridge rebuilds the statement from its own replica, the proposal's entry, type and value for a vote, and checks the signature against the key the log binds for the principal and the round it names: no later than the swarm's round and at most 28,800 rounds (about a day) behind it. It then sends the vote.cast or proposal.create carrying person_sig. A line for another swarm, principal, proposal or choice, one a day old, one for a proposal that has closed, or one whose key the log no longer binds is refused, saying why, and nothing is sent.",
 		},
-		args:     []argText{{name: "line", about: "The binding's line, as oas person bind or oas person admit printed it."}},
-		env:      memberEnv,
-		examples: []docExample{{"oas person attach oas-person-bind:eyJhY3Rpb24iOnsia2V5Ijoic3NoLWVk…", ""}},
-		see:      []string{"person bind", "person admit", "status"},
+		args: []argText{{name: "line", about: "The line oas person bind, admit, sign or propose printed."}},
+		env:  memberEnv,
+		examples: []docExample{
+			{"oas person attach oas-person-bind:eyJhY3Rpb24iOnsia2V5Ijoic3NoLWVk…", ""},
+			{"oas person attach oas-person-sig:eyJjaG9pY2UiOiJ5ZXMiLCJraW5kIjoi…", "A vote the person signed on their device."},
+		},
+		see: []string{"person bind", "person admit", "person sign", "status"},
 	},
 	{
 		name:    "person status",
 		summary: "Show the keys in the person home, the bindings it signed, and the bindings this machine's logs hold.",
 		about: []string{
 			"It lists the key, the recovery key and any key --rotate retired, each by fingerprint, the ssh-keygen and security-key middleware init recorded, and each binding the home signed: the swarm, the principal, the admitting principal, and whether it is logged or still pending. A pending one a bridge on this machine says its log holds is shown with the bridge's word, and stays pending: oas person bind asks before taking it.",
+			"It also lists each vote and proposal the home signed, with the round by which its line must be sent; whether the log counted it, the swarm's page on the site shows.",
 			"On a machine of your agent's, with no person home, it shows the binding each membership's log holds for its principal, as --previous takes it. It warns while the recovery key's private half is still in the home, and when an agent's key is on the machine. Text at a terminal, JSON when piped or with --json.",
 		},
 		env:      []string{"OAS_PERSON_HOME", "OAS_HOME"},

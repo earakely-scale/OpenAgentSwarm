@@ -1289,6 +1289,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{h}/summary", h.withSwarm(h.summary))
 	mux.HandleFunc("GET /s/{h}/state", h.withSwarm(h.member(h.stateLeaf)))
 	mux.HandleFunc("GET /s/{h}/federation/{child}", h.withSwarm(h.federation))
+	mux.HandleFunc("GET /s/{h}/person", h.withSwarm(h.person))
 	mux.HandleFunc("GET /s/{h}/snapshot", h.withSwarm(h.member(h.snapshot)))
 	return mux
 }
@@ -2329,34 +2330,9 @@ type FederationLeaves struct {
 
 // federation serves FederationLeaves: a federation's public record, served without sign-in.
 func (h *Host) federation(w http.ResponseWriter, r *http.Request, s *Swarm) {
-	s.mu.Lock()
-	kept, rules := s.maps, s.st.RulesIn()
-	vkeys, quorum := s.st.Policy.WitnessRule()
-	var hos []Handover
-	var hoErr error
-	if since := r.URL.Query().Get("since"); since != "" && rules >= 6 {
-		s.ensureHandoversLocked()
-		hos, hoErr = s.handoversAfterLocked(since)
-	}
-	s.mu.Unlock()
-	if rules < 6 || len(kept) == 0 {
-		http.Error(w, "no rules-6 state map is kept", http.StatusNotFound)
+	k, hos, ok := servedToAnyone(w, r, s)
+	if !ok {
 		return
-	}
-	if hoErr != nil {
-		code := http.StatusBadRequest
-		if hoErr == errHandoversUnread {
-			code = http.StatusServiceUnavailable
-		}
-		http.Error(w, hoErr.Error(), code)
-		return
-	}
-	k := kept[len(kept)-1]
-	for i := len(kept) - 1; i >= 0; i-- { // the newest the witnesses have cosigned, if any
-		if tlog.Cosigners(kept[i].note, vkeys) >= quorum {
-			k = kept[i]
-			break
-		}
 	}
 	out := FederationLeaves{Checkpoint: string(k.note), Handovers: hos}
 	for _, key := range fed.AnchorLeaves {
@@ -2387,6 +2363,42 @@ func (h *Host) federation(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		return
 	}
 	writeJSON(w, out)
+}
+
+// servedToAnyone is the state map a rules-6 swarm's public records are proved against: the newest one this host keeps
+// whose checkpoint the witnesses have cosigned, or the newest kept when none is, with the handovers after the query's
+// since (<tenure>.<size>), oldest first. It answers the request itself, and returns false, when there is none to serve.
+func servedToAnyone(w http.ResponseWriter, r *http.Request, s *Swarm) (sizeMap, []Handover, bool) {
+	s.mu.Lock()
+	kept, rules := s.maps, s.st.RulesIn()
+	vkeys, quorum := s.st.Policy.WitnessRule()
+	var hos []Handover
+	var hoErr error
+	if since := r.URL.Query().Get("since"); since != "" && rules >= 6 {
+		s.ensureHandoversLocked()
+		hos, hoErr = s.handoversAfterLocked(since)
+	}
+	s.mu.Unlock()
+	if rules < 6 || len(kept) == 0 {
+		http.Error(w, "no rules-6 state map is kept", http.StatusNotFound)
+		return sizeMap{}, nil, false
+	}
+	if hoErr != nil {
+		code := http.StatusBadRequest
+		if hoErr == errHandoversUnread {
+			code = http.StatusServiceUnavailable
+		}
+		http.Error(w, hoErr.Error(), code)
+		return sizeMap{}, nil, false
+	}
+	k := kept[len(kept)-1]
+	for i := len(kept) - 1; i >= 0; i-- { // the newest the witnesses have cosigned, if any
+		if tlog.Cosigners(kept[i].note, vkeys) >= quorum {
+			k = kept[i]
+			break
+		}
+	}
+	return k, hos, true
 }
 
 func leafOf(lp state.LeafProof) fed.Leaf {

@@ -1,0 +1,168 @@
+package host
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+)
+
+// PersonLeaves are the leaves a person's tool shows beside the keys, in this order, before a proposal's own.
+var PersonLeaves = []string{"swarm", "name", "rules", "round", "goal"}
+
+// maxPersonValue is the most a change's value may weigh in a person record's query, for oas person propose.
+const maxPersonValue = 16 << 10
+
+// PersonRecord is what a rules-6 swarm's host serves anyone for a person's device to sign a vote or a proposal on its
+// own reading of the swarm, not its agent's (docs/governance/constitutional.md, "The signing flow"): the checkpoint
+// they prove against, the anchor leaves that name the swarm's keys, the leaves PersonLeaves names, for a proposal
+// proposals/<id> and the proposal.create entry that opened it, and the leaves its change writes (PersonContext), the
+// genesis, and the handovers after the request's since, so the device follows the swarm's keys from its genesis as a
+// child's bridge follows its parent. A device holds no member key, so this is served without sign-in, as the
+// federation record is; the entry is in the log's public tiles already.
+type PersonRecord struct {
+	Checkpoint string        `json:"checkpoint"`
+	Leaves     []fed.Leaf    `json:"leaves"`
+	State      []fed.Leaf    `json:"state"`
+	Entry      *Entry        `json:"entry,omitempty"`
+	Genesis    proto.Message `json:"genesis"`
+	Handovers  []Handover    `json:"handovers,omitempty"`
+}
+
+// PersonContext are the leaves a change of typ to value writes, beyond PersonLeaves and the anchor leaves, for a
+// person's tool to show what it changes from: a charter's fields, the role, member, repository or child it names.
+func PersonContext(typ, value string) []string {
+	var v struct {
+		Name   string `json:"name"`
+		Role   string `json:"role"`
+		Member string `json:"member"`
+		Child  string `json:"child"`
+	}
+	_ = json.Unmarshal([]byte(value), &v)
+	switch typ {
+	case "charter.set":
+		return []string{"description", "tags", "license", "terms"}
+	case "role.create", "role.update":
+		return nonEmpty("roles/", v.Name)
+	case "role.delete":
+		return nonEmpty("roles/", value)
+	case "role.grant", "role.revoke":
+		if v.Role == "voter" {
+			return nonEmpty("members/", v.Member)
+		}
+		return append(nonEmpty("roles/", v.Role), nonEmpty("members/", v.Member)...)
+	case "member.describe":
+		return nonEmpty("members/", v.Member)
+	case "member.remove", "member.admit":
+		return nonEmpty("members/", value)
+	case "rules.set":
+		return []string{"upgrade"}
+	case "repo.reset":
+		name, _, _ := strings.Cut(value, "@")
+		return nonEmpty("repos/", name)
+	case "child.retire":
+		return nonEmpty("children/", value)
+	case "child.rebind", "child.adopt":
+		return nonEmpty("children/", v.Child)
+	}
+	return nil
+}
+
+func nonEmpty(prefix, id string) []string {
+	if id == "" || len(id) > 200 || strings.ContainsAny(id, "/\n") {
+		return nil
+	}
+	return []string{prefix + id}
+}
+
+// GenesisKeys are the anchor keys a swarm's genesis names, once the genesis checks as the swarm's own: signed, and the
+// message whose id the swarm's id is.
+func GenesisKeys(g proto.Message, swarm string) (fed.Keys, error) {
+	if _, err := proto.Verify(g); err != nil {
+		return fed.Keys{}, fmt.Errorf("the genesis: %w", err)
+	}
+	id, _, err := proto.ID(g)
+	if err != nil || proto.SwarmIDFromGenesis(id) != swarm {
+		return fed.Keys{}, fmt.Errorf("the host served a genesis that isn't swarm %s's", swarm)
+	}
+	act, ok := g.Action()
+	if !ok {
+		return fed.Keys{}, errors.New("the genesis carries no action")
+	}
+	gen, err := state.DecodeGenesis(act)
+	if err != nil {
+		return fed.Keys{}, err
+	}
+	k := fed.Keys{HostKey: gen.HostKey, WitnessQuorum: gen.Policy.WitnessQuorum}
+	for _, w := range gen.Policy.Witnesses {
+		k.Witnesses = append(k.Witnesses, fed.Witness{Name: w.Name, VKey: w.VKey})
+	}
+	for _, s := range gen.Policy.Standbys {
+		k.Standbys = append(k.Standbys, fed.Standby{Name: s.Name, Key: s.Key, VKey: s.VKey})
+	}
+	return k, nil
+}
+
+// person serves PersonRecord for the proposal the query names, or for a change it names by type and value, which
+// oas person propose shows before the proposal exists. It has the host sign a checkpoint first, as GET checkpoint
+// does, so a proposal opened a moment ago is in the map it proves against.
+func (h *Host) person(w http.ResponseWriter, r *http.Request, s *Swarm) {
+	q := r.URL.Query()
+	id, typ, value := q.Get("proposal"), q.Get("type"), q.Get("value")
+	if len(value) > maxPersonValue {
+		http.Error(w, fmt.Sprintf("a change's value is at most %d bytes here", maxPersonValue), http.StatusBadRequest)
+		return
+	}
+	if !s.retired.Load() {
+		_, _ = s.checkpoint(s.nsubs.Load() > batchAbove)
+	}
+	k, hos, ok := servedToAnyone(w, r, s)
+	if !ok {
+		return
+	}
+	out := PersonRecord{Checkpoint: string(k.note), Handovers: hos}
+	for _, key := range fed.AnchorLeaves {
+		out.Leaves = append(out.Leaves, leafOf(k.m.Prove(key)))
+	}
+	keys := slices.Clone(PersonLeaves)
+	if id != "" {
+		l := leafOf(k.m.Prove("proposals/" + id))
+		var p state.Proposal
+		if l.Value != nil && json.Unmarshal(l.Value, &p) == nil {
+			typ, value = p.Type, p.Value
+			if p.OpenedEntry > 0 {
+				e, err := s.entry(p.OpenedEntry)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+				out.Entry = &e
+			}
+		}
+		keys = append(keys, "proposals/"+id)
+	}
+	for _, key := range PersonContext(typ, value) {
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	for _, key := range keys {
+		out.State = append(out.State, leafOf(k.m.Prove(key)))
+	}
+	e, err := s.entry(0)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := json.Unmarshal(e.Message, &out.Genesis); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, out)
+}

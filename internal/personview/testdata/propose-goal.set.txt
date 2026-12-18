@@ -1,0 +1,11 @@
+"erdos" (oas1qwy4renderswarm), on rules 6, at round 5120400, as its host signed it (it names no witnesses).
+You propose a collective choice: it sets the swarm's rules, and it is the person's to vote on:
+
+Set the swarm's goal. The new goal, in your words:
+  "Prove it"
+It is now: "Settle Erdos problem #530"
+
+Your rationale: "The members' work drifted"
+You propose it as the person of anon:1a2b3c4d5e6f7a8b.
+
+This signature counts only for this change in this swarm, and only if your agent sends it within a day.

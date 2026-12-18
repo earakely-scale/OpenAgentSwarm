@@ -1,0 +1,265 @@
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/index"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/person/persontest"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/personview"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+)
+
+// TestPersonSignsThroughTheHost runs the signing flow in a rules-6 swarm with the person's device and the founder's
+// membership apart: the device holds the person key and reads the swarm only from its host's public person record,
+// checked from the swarm id; the membership holds the member key and carries the lines the device prints. The
+// founder's person binds the root key, the bridge hands a goal change to the device instead of sending it, the device
+// signs a proposal of it and then a vote on it, each attached by the membership and logged with person_sig, and the
+// index, reading the log, counts the proposal person-signed and decided by people. A host that serves a
+// proposal.create whose bytes don't hash to the proposal's thread, another proposal's leaf, or another swarm's genesis
+// is refused by the device, and the bridge refuses a signature carried for another proposal.
+func TestPersonSignsThroughTheHost(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: fakeDrand(t),
+		AllowCreate: true, TickEvery: 200 * time.Millisecond})
+	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
+	founder := proto.NewKey()
+	swarmURL, id := createSwarmRules(t, r, founder, state.Policy{Listed: true,
+		Windows: map[string]state.Window{"goal.set": {Min: 1, Max: 6000}}}, 6)
+	fb := memberAt(t, t.TempDir(), swarmURL, id, "founder", founder, r.url, "")
+	goWait(t, ctx, func(ctx context.Context) { fb.Serve(ctx) })
+	fc := bridge.NewClient(fb.Dir)
+	for i := 0; i < 200 && (!fc.Alive(ctx) || fb.State().RulesIn() < 6); i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	principal := fb.State().Members["founder"].Principal
+
+	// The device: its own folder for the person home, no membership, and the swarm's share link.
+	device := persontest.Ed25519(persontest.Seed("e2e person device"))
+	deviceClient := &http.Client{Timeout: 10 * time.Second}
+	read := func(base string, q personview.Query) (*personview.View, error) {
+		return personview.Read(ctx, deviceClient, base, id, q)
+	}
+	root := person.Line{Swarm: id, Principal: principal, Action: person.Action{Key: device.Key.String()}}
+	root.Action.Sigs = append(root.Action.Sigs, device.BindingSig(root.Statement()))
+	if err := fc.Call(ctx, "/person-key", map[string]any{"line": root.String()}, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitBound := func() {
+		for i := 0; i < 200; i++ {
+			var bound map[string]bridge.LoggedBinding
+			if fc.Call(ctx, "/person-keys", nil, &bound) == nil && bound[principal].Key == device.Key.String() {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("the root binding never showed in the log")
+	}
+	waitBound()
+
+	// The agent's machine hands a goal change to the device; an operational change it doesn't.
+	const goal, rationale = "Prove it in Lean, step by step", "The members' work has moved to Lean"
+	var h bridge.PersonHandover
+	if err := fc.Call(ctx, "/person-handover", bridge.HandoverRequest{Type: "goal.set", Value: goal,
+		Rationale: rationale}, &h); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.Command, "oas person propose '"+swarmURL+"#"+id+"' goal.set") ||
+		!strings.Contains(h.Why, "collective-choice") {
+		t.Fatalf("the handover of a goal change: %+v", h)
+	}
+	h = bridge.PersonHandover{}
+	if err := fc.Call(ctx, "/person-handover", bridge.HandoverRequest{Type: "member.remove", Value: "x"}, &h); err != nil ||
+		h.Command != "" {
+		t.Fatalf("an operational change is the agent's to send: %v %+v", err, h)
+	}
+
+	// The proposal, signed on the device against the swarm as its host proves it.
+	v, err := read(swarmURL, personview.Query{Type: "goal.set", Value: goal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Rules != 6 || v.Goal != "Stay honest" || v.Round == 0 || v.Name != "integrity" {
+		t.Fatalf("the device's view: rules %d, goal %q, round %d, name %q", v.Rules, v.Goal, v.Round, v.Name)
+	}
+	if shown := personview.Render(v, personview.Act{Principal: principal, Type: "goal.set", Value: goal,
+		Rationale: rationale}); !strings.Contains(shown, `It is now: "Stay honest"`) || !strings.Contains(shown, goal) {
+		t.Fatalf("the device shows:\n%s", shown)
+	}
+	pl := person.SigLine{Kind: person.KindProposal, Swarm: id, Principal: principal, Type: "goal.set", Value: goal,
+		Rationale: rationale, Round: v.Round}
+	pl.Sig = device.SignStatement(person.ProposalStatement(id, principal, "goal.set", goal, rationale, v.Round))
+	var opened struct {
+		ID       string `json:"id"`
+		Proposal string `json:"proposal"`
+	}
+	if err := fc.Call(ctx, "/person-sig", map[string]any{"line": pl.String()}, &opened); err != nil {
+		t.Fatal(err)
+	}
+	pid := opened.Proposal
+
+	// The vote, signed on the device on the proposal as its host proves it, opened by the entry the device checks.
+	var pv *personview.View
+	for i := 0; i < 100; i++ {
+		if pv, err = read(swarmURL, personview.Query{Proposal: pid}); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := pv.Proposal
+	if p.Type != "goal.set" || p.Value != goal || p.Status != "open" || p.Thread != opened.ID {
+		t.Fatalf("the device's proposal: %+v", p)
+	}
+	var handed bridge.PersonHandover
+	if err := fc.Call(ctx, "/person-handover", bridge.HandoverRequest{Proposal: pid, Choice: "yes"}, &handed); err != nil ||
+		handed.Command != "oas person sign '"+swarmURL+"#"+id+"' vote "+pid+" yes" {
+		t.Fatalf("the vote's handover: %v %+v", err, handed)
+	}
+
+	// A host that lies is refused: entry bytes that aren't the thread's, a leaf it doesn't prove, another genesis.
+	for _, c := range []struct {
+		name   string
+		mutate func(*host.PersonRecord)
+		want   string
+	}{
+		{"another proposal.create", func(rec *host.PersonRecord) {
+			rec.Entry.Message = json.RawMessage(strings.Replace(string(rec.Entry.Message), "step by step",
+				"all at once", 1))
+		}, "it isn't the entry that opened it"},
+		{"another proposal's value", func(rec *host.PersonRecord) {
+			for i, l := range rec.State {
+				if l.Key == "proposals/"+pid {
+					rec.State[i].Value = json.RawMessage(strings.Replace(string(l.Value), "step by step",
+						"all at once", 1))
+				}
+			}
+		}, "proposals/" + pid},
+		{"another swarm's genesis", func(rec *host.PersonRecord) {
+			rec.Genesis.MessageID = "another"
+		}, "the genesis"},
+		{"no checkpoint signature", func(rec *host.PersonRecord) {
+			text, _, _ := strings.Cut(rec.Checkpoint, "\n\n")
+			rec.Checkpoint = text + "\n\n"
+		}, "the swarm's checkpoint"},
+	} {
+		liar := lyingHost(t, swarmURL, c.mutate)
+		if _, err := read(liar, personview.Query{Proposal: pid}); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("a host serving %s: %v, want %q", c.name, err, c.want)
+		}
+	}
+
+	vl := person.SigLine{Kind: person.KindVote, Swarm: id, Principal: principal, Proposal: pid, Choice: "yes",
+		Round: pv.Round}
+	vl.Sig = device.SignStatement(person.VoteStatement(id, principal, p.ID, p.Thread, p.Type, p.Value, "yes", pv.Round))
+	forged := vl
+	forged.Choice = "no"
+	if err := fc.Call(ctx, "/person-sig", map[string]any{"line": forged.String()}, nil); err == nil ||
+		!strings.Contains(err.Error(), "doesn't check against") {
+		t.Fatalf("a yes carried as a no: %v", err)
+	}
+	var voted struct {
+		ID string `json:"id"`
+	}
+	if err := fc.Call(ctx, "/person-sig", map[string]any{"line": vl.String()}, &voted); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 400 && fb.State().Goal != goal; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if fb.State().Goal != goal {
+		t.Fatalf("the person-signed vote never applied the goal: %+v", fb.State().Proposals[pid])
+	}
+	sent := 0
+	for _, e := range fb.Entries(0, 10000) {
+		var m proto.Message
+		if json.Unmarshal(e.Raw, &m) != nil {
+			continue
+		}
+		if eid, _, _ := proto.ID(m); (eid == voted.ID || eid == opened.ID) &&
+			strings.Contains(string(e.Raw), `"person_sig":{"round":`) {
+			if e.Refused {
+				t.Fatalf("the replica refused %s", e.Raw)
+			}
+			sent++
+		}
+	}
+	if sent != 2 {
+		t.Fatalf("the proposal and the vote logged with person_sig: %d of 2", sent)
+	}
+	if err := fc.Call(ctx, "/person-sig", map[string]any{"line": vl.String()}, nil); err == nil ||
+		!strings.Contains(err.Error(), "its vote has closed") {
+		t.Fatalf("the vote attached again once the proposal applied: %v", err)
+	}
+
+	// The index, reading the log, counts both signatures and the proposal decided by people.
+	x := index.New(filepath.Join(t.TempDir(), "index"), func() ([]string, error) { return []string{r.url}, nil })
+	x.Refresh, x.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
+	x.Clock = func() uint64 { return 0 }
+	goWait(t, ctx, func(ctx context.Context) { x.Run(ctx) })
+	api := httptest.NewServer(x.Handler())
+	t.Cleanup(api.Close)
+	var got *index.ProposalPeople
+	for i := 0; i < 300 && (got == nil || got.DecidedBy == ""); i++ {
+		time.Sleep(100 * time.Millisecond)
+		resp, err := http.Get(api.URL + "/v1/swarms/" + id)
+		if err != nil || resp.StatusCode != http.StatusOK {
+			if resp != nil {
+				resp.Body.Close()
+			}
+			continue
+		}
+		var d index.Detail
+		json.NewDecoder(resp.Body).Decode(&d)
+		resp.Body.Close()
+		for _, q := range d.Proposals {
+			if q.ID == pid {
+				got = q.People
+			}
+		}
+	}
+	if got == nil || got.DecidedBy != "people" || !got.ProposedByPerson || got.Seats != 1 || got.Yes != 1 {
+		t.Fatalf("the index's people of %s: %+v", pid, got)
+	}
+}
+
+// lyingHost serves the real host's person record of a swarm with mutate applied, at a swarm URL of its own.
+func lyingHost(t *testing.T, swarmURL string, mutate func(*host.PersonRecord)) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, _ := url.Parse(swarmURL)
+		resp, err := http.Get(u.Scheme + "://" + u.Host + r.URL.RequestURI())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		var rec host.PersonRecord
+		if json.Unmarshal(raw, &rec) != nil || rec.Entry == nil {
+			w.WriteHeader(resp.StatusCode)
+			w.Write(raw)
+			return
+		}
+		mutate(&rec)
+		json.NewEncoder(w).Encode(rec)
+	}))
+	t.Cleanup(srv.Close)
+	u, _ := url.Parse(swarmURL)
+	return srv.URL + u.Path
+}

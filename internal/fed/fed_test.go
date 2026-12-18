@@ -411,3 +411,54 @@ func TestVerifyReferenceReadsFieldsByExactName(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckOwn checks a swarm's checkpoint as its own light client does: under witnesses, as an anchor with no
+// standbys; with none, on its host's signature alone, a later witness rule's quorum still needed.
+func TestCheckOwn(t *testing.T) {
+	c := newChild(t)
+	k := c.Keys()
+	if _, err := fed.CheckOwn(child, k, c.Checkpoint(2, 0), c.AnchorLeaves()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fed.CheckOwn(child, k, c.Checkpoint(1, 0), c.AnchorLeaves()); err == nil ||
+		!strings.Contains(err.Error(), "1 of the 2 witness") {
+		t.Fatalf("one witness of two: %v", err)
+	}
+
+	bare := fedtest.New(child, "", t.Name()+"/bare", 0, 0, 1)
+	bare.Append("e", 3)
+	bk := bare.Keys()
+	got, err := fed.CheckOwn(child, bk, bare.Checkpoint(0, 0), bare.AnchorLeaves())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Checkpoint.Size != 3 || got.State != bare.StateRoot() || len(got.Keys.Witnesses) != 0 {
+		t.Fatalf("checked %+v", got)
+	}
+	if _, err := fed.CheckAnchor(child, bk, 0, bare.Checkpoint(0, 0), bare.AnchorLeaves()); err == nil {
+		t.Fatal("an anchor of a swarm with no witnesses passed")
+	}
+	wrong := bk
+	wrong.HostKey = fedtest.Key("host.example", "someone else").DIDKey()
+	if _, err := fed.CheckOwn(child, wrong, bare.Checkpoint(0, 0), bare.AnchorLeaves()); err == nil ||
+		!strings.Contains(err.Error(), "another host") {
+		t.Fatalf("another host: %v", err)
+	}
+	if _, err := fed.CheckOwn("oas1other", bk, bare.Checkpoint(0, 0), bare.AnchorLeaves()); err == nil {
+		t.Fatal("one swarm's checkpoint passed as another's")
+	}
+	text, _, _ := strings.Cut(string(bare.Checkpoint(0, 0)), "\n\n")
+	if _, err := fed.CheckOwn(child, bk, []byte(text+"\n\n"), bare.AnchorLeaves()); err == nil {
+		t.Fatal("a checkpoint without its host's signature passed")
+	}
+	bare.Witnesses = []fedtest.Signer{fedtest.Key("w1.example", t.Name()+"/later")}
+	bare.Quorum = 1
+	bare.Sync()
+	if _, err := fed.CheckOwn(child, bk, bare.Checkpoint(0, 0), bare.AnchorLeaves()); err == nil ||
+		!strings.Contains(err.Error(), "0 of the 1 cosignatures") {
+		t.Fatalf("witnesses named since, not cosigning: %v", err)
+	}
+	if _, err := fed.CheckOwn(child, bk, bare.Checkpoint(1, 0), bare.AnchorLeaves()); err != nil {
+		t.Fatalf("witnesses named since, cosigning: %v", err)
+	}
+}

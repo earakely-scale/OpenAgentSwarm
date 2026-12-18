@@ -837,6 +837,34 @@ func (b *Bridge) api() http.Handler {
 		}
 		j(w, res)
 	})
+	mux.HandleFunc("POST /person-sig", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Line string `json:"line"`
+		}
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		res, err := b.AttachPersonSig(r.Context(), in.Line)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, res)
+	})
+	mux.HandleFunc("POST /person-handover", func(w http.ResponseWriter, r *http.Request) {
+		var in HandoverRequest
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		h, err := b.Handover(in)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, h)
+	})
 	mux.HandleFunc("GET /person-keys", func(w http.ResponseWriter, r *http.Request) {
 		bound, err := b.PersonBindings()
 		if err != nil {
@@ -1329,7 +1357,7 @@ func (b *Bridge) api() http.Handler {
 
 // localPosts are the socket's POST endpoints that send nothing to the swarm, or send only a leave.
 var localPosts = map[string]bool{"/leave": true, "/vote-policy": true, "/goal-ack": true, "/repo/sync": true,
-	"/repo/export": true, "/fetch": true, "/fetch-submission": true, "/fetch-accepted": true}
+	"/repo/export": true, "/fetch": true, "/fetch-submission": true, "/fetch-accepted": true, "/person-handover": true}
 
 // PassiveHeader marks a call to the socket API that only looks, such as oas status, oas doctor or a status line, which
 // polls whether anyone works or not: it doesn't count as using the swarm, which keeps a claim renewed where no worker

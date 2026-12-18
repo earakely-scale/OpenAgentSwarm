@@ -140,6 +140,8 @@ type personRecord struct {
 	SSHKeygen  string          `json:"ssh_keygen"`
 	SKProvider string          `json:"sk_provider,omitempty"`
 	Bindings   []personBinding `json:"bindings,omitempty"`
+	// Signatures are the votes and proposals this home signed (oas person sign and propose), oldest first.
+	Signatures []personSignature `json:"signatures,omitempty"`
 }
 
 // personBinding is a binding this home signed: the binding it replaces and the one it makes, the line it printed,
@@ -658,7 +660,7 @@ func runPerson(args []string) (err error) {
 		}
 	}()
 	if len(args) == 0 {
-		return errors.New("usage: oas person init|bind|admit|attach|status")
+		return errors.New("usage: oas person init|bind|admit|sign|propose|attach|status")
 	}
 	sub, args := args[0], args[1:]
 	if isHelp(sub) {
@@ -730,14 +732,36 @@ func runPerson(args []string) (err error) {
 				return err
 			}
 		}
+		if person.IsSigLine(pos[0]) {
+			return personAttachSig(os.Stdout, dir, pos[0])
+		}
 		return personAttach(os.Stdout, dir, pos[0])
+	case "sign":
+		fs := newFlagSet("person sign", flag.ExitOnError)
+		statement := fs.Bool("statement", false, "show the statement you sign, exactly, before you sign it")
+		principal := fs.String("principal", "", "your principal in the swarm, where this home signs for more than one")
+		pos := parse(fs)
+		if len(pos) != 4 || pos[1] != "vote" {
+			return errors.New("usage: oas person sign <share link> vote <proposal> yes|no|abstain")
+		}
+		return personSign(os.Stdout, pos[0], pos[2], pos[3], *principal, *statement)
+	case "propose":
+		fs := newFlagSet("person propose", flag.ExitOnError)
+		statement := fs.Bool("statement", false, "show the statement you sign, exactly, before you sign it")
+		principal := fs.String("principal", "", "your principal in the swarm, where this home signs for more than one")
+		rationale := fs.String("rationale", "", "why: the voters read it before anything else")
+		pos := parse(fs)
+		if len(pos) != 3 {
+			return errors.New("usage: oas person propose <share link> <type> <value> --rationale <why>")
+		}
+		return personPropose(os.Stdout, pos[0], pos[1], pos[2], *rationale, *principal, *statement)
 	case "status":
 		fs := newFlagSet("person status", flag.ExitOnError)
 		jsonOut := fs.Bool("json", false, "print JSON even at a terminal")
 		parse(fs)
 		return personStatus(os.Stdout, *jsonOut || !isTerminal(os.Stdout))
 	}
-	return fmt.Errorf("unknown person command %q (oas person init|bind|admit|attach|status)", sub)
+	return fmt.Errorf("unknown person command %q (oas person init|bind|admit|sign|propose|attach|status)", sub)
 }
 
 // keyFiles are the names of the files a person home keeps keys in: the key, the recovery key, a key init is making,
@@ -1407,6 +1431,7 @@ func personStatus(out io.Writer, asJSON bool) error {
 			v["home"], v["key"], v["fingerprint"], v["recovery"], v["retired"], v["bindings"], v["ssh_keygen"],
 				v["sk_provider"] = home, rec.Key, fingerprintOf(rec.Key), rec.Recovery, rec.Retired, rec.Bindings,
 				rec.SSHKeygen, rec.SKProvider
+			v["signatures"] = rec.Signatures
 		}
 		raw, _ := json.MarshalIndent(v, "", "  ")
 		fmt.Fprintln(out, string(raw))
@@ -1438,6 +1463,18 @@ func personStatus(out io.Writer, asJSON bool) error {
 			}
 			fmt.Fprintf(out, "  %s  %s in %s: %s%s; %s\n", b.Made.Format("2006-01-02"), oneLine(b.Principal),
 				oneLine(b.Swarm), previousValue(b.binding()), how, state)
+		}
+		if len(rec.Signatures) > 0 {
+			fmt.Fprintln(out, "Signed (the swarm's page on the site shows which the log counts):")
+		}
+		for _, sg := range rec.Signatures {
+			what := "a proposal of " + oneLine(sg.Type)
+			if sg.Kind == person.KindVote {
+				what = oneLine(sg.Choice) + " on " + oneLine(sg.Proposal)
+			}
+			fmt.Fprintf(out, "  %s  %s in %s, as %s, at round %d: it counts if sent by round %d\n",
+				sg.Made.Format("2006-01-02"), what, oneLine(sg.Swarm), oneLine(sg.Principal), sg.Round,
+				sg.Round+bridge.PersonSigRounds)
 		}
 	}
 	for _, l := range logged {
