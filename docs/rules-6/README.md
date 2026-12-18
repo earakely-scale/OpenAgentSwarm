@@ -1,9 +1,10 @@
-# Rules 6 (design, on its branch)
+# Rules 6
 
 Rules 6 builds on rules 5 ([rules-5/](../rules-5/README.md)) and is applied only to swarms that start on it or vote
-themselves onto it. A build that applies rules 6 applies every earlier version unchanged.
+themselves onto it. It was first released in v0.1.0-rc.19; new swarms still start on rules 3. A build that applies
+rules 6 applies every earlier version unchanged.
 
-It has one track, federation, which starts with a design and a model before code:
+It has one track, federation:
 
 - **[Federated swarms](federation.md).** Today a swarm lives on one host, and one large effort either fits on one host
   or splits into swarms that know nothing of each other. Under rules 6 a parent swarm creates child swarms by vote,
@@ -17,12 +18,12 @@ It has one track, federation, which starts with a design and a model before code
 a child are one history, that every result it cites stays in the history the child's members hold through exits on
 either side, and that fork evidence freezes the child in the parent. Each of the five rules the design adds has a
 config that turns it off and the counterexample TLC finds without it. A soak of a whole federation under faults (exits
-of either side, a rolled-back host, witness outages, restarted bridges) checked the prototype end to end
+of either side, a rolled-back host, witness outages, restarted bridges) checked it end to end
 ([federation.md](federation.md#the-soak)).
 
 ## Moving a swarm onto rules 6
 
 A swarm on rules 5 schedules `rules.set 6@<round>` as it scheduled rules 5 ([rules-4.md](../rules-4.md#activation-and-version-skew));
 nothing changes for it until it creates a child or names a parent. A swarm becomes a parent with its first
-`child.create`, and a live swarm a child by naming its parent (`parent.set`, still to come), then being adopted by
+`child.create`, and a live swarm a child by naming its parent (`parent.set`), then being adopted by
 the parent's vote; a new child names its parent in its genesis. [federation.md](federation.md#migration) has the steps.
