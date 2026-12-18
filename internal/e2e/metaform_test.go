@@ -290,8 +290,8 @@ func TestACopyThatReachesTheHostFirstIsLoggedAsItsAuthorSignedIt(t *testing.T) {
 
 // TestACopyOfAVoteRefusedAsItsProposalClosesIsTheSameRelayEntry has alice's vote reach the host just after the tick that
 // closes its proposal, so her bridge posts it to the relay. A copy of her vote with its metadata written another way,
-// posted to the relay after it, is the same relay entry: the log never holds her vote, and each bridge's findings on
-// the relay's entries name it once, not once per copy.
+// posted to the relay after it, is the same relay entry. The log never holds her vote, and the host couldn't have
+// logged it before the close: a minute of rounds on, no bridge disputes the proposal or holds an omission for it.
 func TestACopyOfAVoteRefusedAsItsProposalClosesIsTheSameRelayEntry(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -400,24 +400,13 @@ func TestACopyOfAVoteRefusedAsItsProposalClosesIsTheSameRelayEntry(t *testing.T)
 		t.Fatalf("the relay holds %d entries (%v), want her vote once", len(es), err)
 	}
 
-	for i := 0; i < 100 && len(fb.Disputed()) == 0; i++ {
-		time.Sleep(100 * time.Millisecond)
-	}
-	if d := fb.Disputed(); len(d) != 1 || d[pid] == "" {
-		t.Fatalf("founder's disputes: %v, want %s", d, pid)
-	}
-	round.Store(1005 + state.RelayGrace + 5)
+	readRelay(t, ctx, fb)
 	time.Sleep(700 * time.Millisecond)
-	if _, err := bob.Send(ctx, map[string]any{"oas": "msg.post"}, "a minute on", nil, ""); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 100 && len(fb.Omissions()) == 0; i++ {
-		time.Sleep(100 * time.Millisecond)
-	}
-	time.Sleep(time.Second)
-	if o := fb.Omissions(); len(o) != 1 {
-		t.Fatalf("founder holds %d omissions, want one: %v", len(o), alarms(fb))
-	}
+	tickTo(t, ctx, &round, 1005+state.RelayGrace+5, bob, fb)
+	readRelay(t, ctx, fb)
+	tickTo(t, ctx, &round, 1005+state.RelayGrace+10, bob, fb)
+	readRelay(t, ctx, fb)
+	settledAlarms(t, fb)
 	for i := int64(0); i < fb.State().Entries; i++ {
 		m := loggedMessage(t, fb, i)
 		if a, ok := m.Action(); ok && a.Kind == "vote.cast" {
