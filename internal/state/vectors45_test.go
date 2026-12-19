@@ -18,9 +18,9 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
-// The rules-4, rules-5 and rules-6 state vectors in conformance/state4/, state5/ and state6/ (docs/conformance.md): random
-// logs of each version, and the logs the hand-written vectors in this package drive, recorded entry by entry as they
-// run. A file's "applies" is the newest rules the replica that wrote it applies, and "default_beacon" the drand key
+// The rules-4, rules-5 and rules-6 state vectors in conformance/state4/, state5/ and state6/, and rules 7's people in
+// state7/people/ (docs/conformance.md): random logs of each version, and the logs the hand-written vectors in this
+// package drive, recorded entry by entry as they run. A file's "applies" is the newest rules the replica that wrote it applies, and "default_beacon" the drand key
 // it verifies ticks under when a swarm's policy names no beacon: the test chain's, as every test here does
 // (beacon4_test.go). TestStateVectors45Current writes them and fails if the files differ; TestStateVectors45 replays
 // them from their bytes.
@@ -44,10 +44,21 @@ const logLength45 = 240
 // default profile, the design's windows and durations; the test profile's logs differ in their rounds, not their
 // rules, and would double the files' size.
 type vectorGroup struct {
-	name    string // the file's name: state<rules>/vectors-<name>.json
+	name    string // the file's name: state<rules>/vectors-<name>.json, or in its folder (groupDirs)
 	rules   int    // the rules the group is about, which its file applies
 	vectors func() []vector
 	about   string
+}
+
+// groupDirs are the groups written in a folder of their own under state<rules>/, by name: rules 7's pieces.
+var groupDirs = map[string]string{"people": "people"}
+
+// file is where the group is written, under the conformance root.
+func (g vectorGroup) file() string {
+	if dir := groupDirs[g.name]; dir != "" {
+		return fmt.Sprintf("state%d/%s/vectors-%s.json", g.rules, dir, g.name)
+	}
+	return fmt.Sprintf("state%d/vectors-%s.json", g.rules, g.name)
 }
 
 // notWritten are vectors left out of the files for their size: a hundred joins and votes for a quorum the others
@@ -126,6 +137,9 @@ func vectorGroups() []vectorGroup {
 		{"exact", 6, exactVectors, "rules 6's exact reading of every entry: each form encoding/json reads as an " +
 			"honest writer's message refused, in entries of every kind, the signatures a host.exit or beacon.switch " +
 			"holds and a child's genesis, read as before on earlier rules and from an upgrade's activation"},
+		{"people", 7, peopleVectors, "rules 7's people: the root, admissions, rotations with and without a recovery " +
+			"key, strike, keys bound once and never a member's, removal, person.unbind, and bindings logged again " +
+			"after an upgrade"},
 	}
 }
 
@@ -380,7 +394,7 @@ func vectorFiles45(t *testing.T) (map[string][]byte, []skippedVector) {
 			DefaultBeacon: testSigner.PublicKeyHex(), Vectors: logs,
 			Description: fmt.Sprintf("Rules %d's hand-written vectors on %s (internal/state %s): the log of each "+
 				"swarm a vector drives, under the default profile.", g.rules, g.about, groupFunc(g.name))}
-		files[fmt.Sprintf("state%d/vectors-%s.json", g.rules, g.name)] = conformance.Encode(f)
+		files[g.file()] = conformance.Encode(f)
 	}
 	return files, skipped
 }
@@ -411,7 +425,7 @@ func TestStateVectors45Current(t *testing.T) {
 	for _, s := range skipped {
 		t.Logf("not written: %s: %s", s.name, s.why)
 	}
-	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6"); err != nil {
+	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6", "state7/people"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -450,7 +464,7 @@ func replayVectors45(t *testing.T, name string, entries []stateEntry) *State {
 
 func TestStateVectors45(t *testing.T) {
 	var paths []string
-	for _, dir := range []string{"state4", "state5", "state6"} {
+	for _, dir := range []string{"state4", "state5", "state6", "state7/people"} {
 		p, err := filepath.Glob(filepath.Join(vectorRoot, dir, "*.json"))
 		if err != nil || len(p) == 0 {
 			t.Fatalf("no state vectors under %s/%s (%v)", vectorRoot, dir, err)
