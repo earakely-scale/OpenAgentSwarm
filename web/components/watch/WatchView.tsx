@@ -253,14 +253,16 @@ export function WatchView({
     return () => clearInterval(id);
   }, []);
 
-  // Today, from the viewer's midnight: the hourly counts the page read, and the events they don't hold yet.
+  // Today, from the viewer's midnight: the hourly counts the page read, and the events they don't hold yet. Held still,
+  // today is the day it was held on, past its midnight too.
   const [dayStart, setDayStart] = useState(utcDay);
   useEffect(() => {
-    const local = () => new Date().setHours(0, 0, 0, 0);
+    const local = () => new Date(heldAt ?? Date.now()).setHours(0, 0, 0, 0);
     setDayStart(local());
+    if (heldAt !== null) return;
     const id = setInterval(() => setDayStart(local()), 60_000);
     return () => clearInterval(id);
-  }, []);
+  }, [heldAt]);
   const today = useMemo(() => {
     const n = { accepted: 0, submitted: 0, claimed: 0, created: 0, messages: 0, back: 0 };
     for (const h of hours)
