@@ -14,8 +14,9 @@ CONSTANTS
                     \* statements without a round (no day's window, and a vote replaces any other); "no-admission", a
                     \* first binding needing no admission; "rules-4-cases", cases acting on a constitutional proposal
                     \* as rules 4 acts on any other
-    PreFixDormant,  \* as written: at max_round, N leaves out the dormant seats that didn't vote, so a dormant seat's
-                    \* no counts; fixed, it leaves out the dormant seats without a yes, and an early fail reads that N
+    PreFixDormant,  \* the design's text before it took this model's rule: at max_round, N leaves out the dormant seats
+                    \* that didn't vote, so a dormant seat's no counts; the rule leaves out the dormant seats without a
+                    \* yes, and an early fail reads that N
     FactionAdmits,  \* the faction's person signs any binding and admission, an agent's key included
     HoldBack,       \* w may drop a seat's later vote and keep an earlier one ("hold one back" in Threats)
     ActBy,          \* entries and signatures only before this round

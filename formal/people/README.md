@@ -7,8 +7,8 @@ by the people rule (seats fixed at opening, `min_round`, `max_round`, dormant se
 one, and what cases and agents can't change). It is the check the design's Implementation plan asks for under "TLA+",
 beside `formal/governance/Rules7.tla`, which takes people's acts as given. TLC checks it at small bounds with
 `check.sh`. The rules the design rejects are kept reachable under `Weapon`, as `Rules7.tla` keeps capture.md's, and the
-design as written, where the model reads it otherwise, under `PreFixDormant`, as `formal/governance` and `formal/exit`
-keep theirs.
+design's text before it took this model's rule for dormant seats under `PreFixDormant`, as `formal/governance` and
+`formal/exit` keep theirs.
 
 The adversary is the design's: four principals, `f` (the founder), `a`, `b` and `x`, the faction's. Every principal's
 agents may be rogue: they mint keys (`Gf`, `Ga`, `Gb`, `Gx`) that sign anything, and send any entry their member key
@@ -53,14 +53,15 @@ The scenarios:
 
 ### Readings
 
-Where constitutional.md leaves something open, the model reads it as follows.
+Where constitutional.md leaves something open, the model reads it as follows; the first reading is now the design's.
 
-- **N at `max_round` (the fix `PreFixDormant` turns off).** The design leaves out of N the dormant seats "that didn't
-  vote", so a dormant seat's no counts against a change and its silence doesn't, and a host that withholds that no
-  passes the change (`prefix-dormant`, below). The model leaves out the dormant seats without a yes: a dormant seat
-  counts only for a change, so withholding its vote changes nothing. An early fail then measures against what
-  `max_round`'s N would be with every outstanding seat voting yes, which is how rules 4's early close reads ("fails once
-  it couldn't pass with every one of them voting yes"); as written it measures against every seat.
+- **N at `max_round` (the design's rule since this model; `PreFixDormant` turns it off).** The design's text before
+  left out of N the dormant seats "that didn't vote", so a dormant seat's no counted against a change and its silence
+  didn't, and a host that withheld that no passed the change (`prefix-dormant`, below). The model, and now the design,
+  leave out the dormant seats without a yes: a dormant seat's no counts as its silence, so withholding its vote changes
+  nothing. An early fail then measures against what `max_round`'s N would be with every outstanding seat voting yes,
+  every seat but the dormant ones that voted no, which is how rules 4's early close reads ("fails once it couldn't pass
+  with every one of them voting yes"); the text before measured against every seat.
 - **"Two-thirds of its seats"** (`ConstitutionalByPeople`) is two-thirds of the seats `max_round`'s N counts: every
   seat but the dormant ones without a yes. An early pass needs two-thirds of every seat, more.
 - **Which entries the host withholds** (`WithholdingOnlyBlocks`): votes. A withheld binding leaves its person out of a
@@ -144,14 +145,14 @@ several workers needn't be the shortest.
 
 ## What TLC found
 
-**As written, withholding a dormant seat's no passes a change** (`prefix-dormant`). In `vote`, `x` opens its change and
-votes yes, `a` yes, `b` (dormant) no, and `f` stays silent. At `max_round` the design counts `b` in N, as it voted:
-N = 4, and two yes don't pass. The same run without `b`'s vote leaves `b` out of N, dormant and silent: N = 3, and two
-yes pass. So the Threats row "withholding can stop one, never pass it" holds for a seat that isn't dormant, where a
-missing vote counts against a change, but not for a dormant one, where a missing vote counts as nothing and a no as a
-seat against. The model's reading (a dormant seat counts only with a yes) keeps the property; the other way to keep it
-is to restate the Threats row: withholding a dormant seat's no can pass a change on two-thirds of the seats not dormant,
-which is the capture line the design's Simulation paragraph already gives.
+**Under the design's text before this model, withholding a dormant seat's no passed a change** (`prefix-dormant`). In
+`vote`, `x` opens its change and votes yes, `a` yes, `b` (dormant) no, and `f` stays silent. At `max_round` that text
+counts `b` in N, as it voted: N = 4, and two yes don't pass. The same run without `b`'s vote leaves `b` out of N,
+dormant and silent: N = 3, and two yes pass. So the Threats row "withholding can stop one, never pass it" held for a
+seat that isn't dormant, where a missing vote counts against a change, but not for a dormant one, where a missing vote
+counted as nothing and a no as a seat against. Withholding must never pass a change and a dormant seat's silence doesn't
+count, so a dormant seat's no has to count as its silence: a dormant seat counts only with a yes, with the matching
+early fail, which constitutional.md now says.
 
 **Rules 4's two-thirds rule** (`weapon-two-thirds`), on the same votes: rejected with `b`'s no (yes 2 < Q(4) = 3),
 applied without it (N = 3, Q(3) = 2, 3·2 ≥ 3, 2 ≥ 2·0). With four seats Q(N) already implies yes ≥ 2·no, so the host's

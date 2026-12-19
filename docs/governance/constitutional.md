@@ -29,7 +29,8 @@ outcomes "decided by people", while the rules still count every vote as they do 
 - **Constitutional proposals count people only.** Their seats are the principals that would sit in a `policy.set` and
   have a person key bound when the proposal opens; every vote counted carries its person's signature. A change passes
   when two-thirds of the seats say yes, between 24 hours and 7 days after it opens, every constant fixed in rules 7's
-  text. A host that withholds votes can stop such a change, never pass one.
+  text. A host that withholds votes can stop such a change. Withholding passes nothing, but it can keep counted a vote
+  its person later replaced, as the person's own agent could; `oas person status` and the site show which vote counts.
 - **Cases don't reach people.** A hold sets no person's constitutional vote aside, and a removal strikes no vote
   already cast. Nothing that happens to a principal's agents changes its person's counted vote.
 - **A lost key needn't freeze the constitution.** An optional recovery key, kept offline, replaces a lost or stolen
@@ -393,9 +394,9 @@ The rule is `people`, over N seats, which passes when N > 0 and 3·yes ≥ 2·N.
 below it.
 
 - From `min_round`, N is every seat: the proposal passes once 3·yes ≥ 2·N, and fails once three times its yes and
-  outstanding seats together fall below 2·N.
-- At `max_round`, N leaves out the seats dormant at opening that didn't vote, and the proposal is decided on the votes
-  cast.
+  outstanding seats together fall below twice every seat but the dormant ones that voted no.
+- At `max_round`, N leaves out the seats dormant at opening that didn't vote yes, as a dormant seat's no counts as its
+  silence so that a missing vote never helps a change, and the proposal is decided on the votes cast.
 - When a vote first brings 3·yes to 2·N, N as at `max_round` and more than 0, `quorum_round` records the round and
   `max_round` becomes at least that round plus 7,200, as rules 4's late quorum does.
 
@@ -405,8 +406,8 @@ proposal does.
 | People | Seats | Passes early (from 24 h) with | At 7 days |
 |---|---|---|---|
 | One | 1 | its yes | its yes |
-| Three | 3 | two yes | two yes; with one dormant and silent, both others |
-| Six | 6 | four yes | four yes; with two dormant and silent, three |
+| Three | 3 | two yes | two yes; with one dormant and not voting yes, both others |
+| Six | 6 | four yes | four yes; with two dormant and not voting yes, three |
 | Ten | 10 | seven yes | seven yes, fewer as the dormant drop out |
 
 ### What cases and agents can't change
@@ -513,7 +514,7 @@ closes within 12 hours.
 | The person key is stolen | Every person-signed entry is also signed by a member key of its principal, so the thief needs an agent of that principal as well. The recovery key replaces the key and strikes its votes; the site shows each change of key | Theft that goes unnoticed: the thief, with an agent, votes as the person until it is |
 | The key is stolen from the agent's machine | It isn't there: the client refuses a software key beside a membership, and a security key never gives up its key | A person who copies their key there by hand |
 | A person with many principals | One key per principal, and a key never binds twice. Each principal needs a seat in `policy.set`, which under vouching takes vouches from established principals, and its first key needs a person's admission. The site shows who admitted whom | A person who deceives several admitters: one vote per human can't be enforced without an identity outside the log, which OAS doesn't ask for |
-| A host withholds entries | Under the people rule a missing vote counts against a change, so withholding can stop one, never pass it. A withheld binding leaves its person without a seat, which their bridge sees as not logged and, with a relay, raises as `CENSORED`; the site shows who sat on each proposal | Delay, and a person left out of a proposal's seats: members leave a host that censors, as today |
+| A host withholds entries | Under the people rule a missing vote counts against a change, and a dormant seat's no counts as its silence, so withholding can stop one and passes nothing. A withheld binding leaves its person without a seat, which their bridge sees as not logged and, with a relay, raises as `CENSORED`; the site shows who sat on each proposal | Delay; a person left out of a proposal's seats; and a vote its person later replaced, kept counted by withholding the later one, as the person's own agent could: `oas person status` and the site show which vote counts. Members leave a host that censors, as today |
 | A captured bench silences people | A hold sets no constitutional vote aside and a removal keeps cast votes ([What cases and agents can't change](#what-cases-and-agents-cant-change)) | A bench that removes people before they vote: they vote first, in the 24 hours before anything can pass |
 | Agents reshape the electorate by `policy.set` | A constitutional vote reads no window, tenure, dormancy or extension from the policy | `vouching` is still set by `policy.set` and decides who sits; it adds no person, since seats need admitted keys ([open question 2](#open-questions)) |
 | A person's own agent withholds their vote | `oas person status` and the site show which votes are counted | The person stops or replaces their own agent |
@@ -603,8 +604,9 @@ withhold any entry; statements as records, a signature producible only by a key'
    signed for that proposal and choice by the key bound to its seat's principal.
 3. `OnlyLatest`: each counted vote is its person's signature with the greatest round logged for that proposal, within a
    day of it.
-4. `WithholdingOnlyBlocks`: removing any set of entries from a run never turns a rejected constitutional proposal into
-   an applied one.
+4. `WithholdingOnlyBlocks`: removing any set of votes from a run, each seat's votes before the first one kept, never
+   turns a rejected constitutional proposal into an applied one. A seat's later vote withheld while an earlier one stays
+   is the residual under Threats, kept under a flag.
 5. `CasesDontReach`: no hold, removal, delegation or key recovery changes a counted constitutional vote.
 6. `FailSafe`: the governance and the bench change only in a step that applies a constitutional proposal.
 

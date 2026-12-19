@@ -9,7 +9,7 @@ A TLA+ model of rules 7's person key and constitutional voting, checked by hand 
 
 Each config either passes or fails with the error `check.sh` records for it. A config that fails on purpose keeps a
 counterexample reachable: `weapon-*` configs are rules the design rejects (its "Weapons kept under a flag"),
-`prefix-dormant` is the design as written where the model reads it otherwise (README, "What TLC found"), `hold-back`
-is the residual the design accepts, and `reach-*` configs must find the states their passing configs are about. After
-changing the model or a config, run its configs and update the README's results table (states, depth, time) with
-what TLC printed. Big configs go to a Linux VM, not a laptop.
+`prefix-dormant` is the design's text before it took the model's rule for dormant seats (README, "What TLC found"),
+`hold-back` is the residual the design accepts, and `reach-*` configs must find the states their passing configs are
+about. After changing the model or a config, run its configs and update the README's results table (states, depth, time)
+with what TLC printed. Big configs go to a Linux VM, not a laptop.
