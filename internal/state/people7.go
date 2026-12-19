@@ -150,6 +150,19 @@ func (s *State) bind(mem *Member, act proto.Action) (string, error) {
 	return mem.Principal, nil
 }
 
+// CanBind says why the state wouldn't apply a principal.person_key with action a that agent sends now, or nil: what a
+// bridge asks before it logs a binding again once rules 7 activates.
+func (s *State) CanBind(agent string, a person.Action) error {
+	if s.RulesIn() < 7 {
+		return fmt.Errorf("rules %d keeps principal.person_key unread; rules 7 reads it", s.RulesIn())
+	}
+	mem := s.Members[agent]
+	if mem == nil || mem.Left || mem.Removed {
+		return fmt.Errorf("%s isn't a current member", agent)
+	}
+	return s.bindOK(mem, a)
+}
+
 // bindOK checks a binding mem sends for its principal: by an agent that isn't custodial; a first binding is the root
 // or admitted by a seatable principal other than its own, by that principal's bound key; the signatures the binding
 // table asks for, each over the statement (person.Check); a strike only where a key is replaced; and no key bound

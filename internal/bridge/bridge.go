@@ -287,6 +287,7 @@ type Bridge struct {
 	upgrade           string            // why this bridge stopped applying the rules: the swarm moved to rules this build doesn't apply
 	frozen            *frozen           // where it stopped, and what it still checks past there (frozen.go)
 	supports          int               // the newest rules it applies, if a test set one (SupportRules)
+	relog             *relogChain       // the bindings this member logs again under rules 7 (personkey.go)
 	offeredPlan       string            // the lull the worker last woke the harness to plan for
 	offeredGoalReview string            // the goal review the worker last woke the harness for
 	reviewSince       map[string]uint64 // by goal review: the round it came up, to tell who has acted since
@@ -1443,15 +1444,17 @@ func clip(s string, n int) string {
 }
 
 // Follow keeps the replica current until ctx ends: server-sent events for new sizes, then fetch and replay. It also
-// reveals this member's sealed rules-5 verdicts as they come due (sealed.go).
+// reveals this member's sealed rules-5 verdicts as they come due (sealed.go), and under rules 7 logs its principal's
+// bindings again (personkey.go).
 func (b *Bridge) Follow(ctx context.Context) {
 	var wg sync.WaitGroup
-	wg.Add(5)
+	wg.Add(6)
 	go func() { defer wg.Done(); b.checkpoints(ctx) }()
 	go func() { defer wg.Done(); b.relayLoop(ctx) }()
 	go func() { defer wg.Done(); b.verifyLoop(ctx) }()
 	go func() { defer wg.Done(); b.revealLoop(ctx) }()
 	go func() { defer wg.Done(); b.challengeLoop(ctx) }()
+	go func() { defer wg.Done(); b.relogLoop(ctx) }()
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
 	defer b.stopChecks()
 	backoff := proto.Paced(time.Second)

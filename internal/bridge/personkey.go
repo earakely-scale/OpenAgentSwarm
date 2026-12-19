@@ -2,13 +2,16 @@ package bridge
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
 // A person binds their person key on their own device (oas person bind and admit), which prints the binding as one
@@ -81,6 +84,19 @@ func (b *Bridge) PersonBindings() (map[string]LoggedBinding, error) {
 
 // personBindings is PersonBindings, with every key each principal's counted bindings have bound.
 func (b *Bridge) personBindings() (map[string]LoggedBinding, map[string]map[string]bool, error) {
+	bound, ever, _, err := b.readBindings("")
+	return bound, ever, err
+}
+
+// loggedAction is a principal.person_key action PersonBindings counted, and its entry.
+type loggedAction struct {
+	action person.Action
+	entry  string
+}
+
+// readBindings is personBindings, and the bindings of chainOf it counted, in log order.
+func (b *Bridge) readBindings(chainOf string) (map[string]LoggedBinding, map[string]map[string]bool, []loggedAction,
+	error) {
 	b.mu.Lock()
 	swarm, founder, n := b.st.SwarmID, b.founderPrincipalLocked(), b.entries.len()
 	principals := map[string]string{}
@@ -89,10 +105,11 @@ func (b *Bridge) personBindings() (map[string]LoggedBinding, map[string]map[stri
 	}
 	b.mu.Unlock()
 	bound, ever := map[string]LoggedBinding{}, map[string]map[string]bool{}
+	var chain []loggedAction
 	marker := []byte(person.KindBinding)
 	for e, err := range b.EntriesBetween(0, n) {
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if !bytes.Contains(e.Message, marker) {
 			continue
@@ -125,6 +142,9 @@ func (b *Bridge) personBindings() (map[string]LoggedBinding, map[string]map[stri
 			continue
 		}
 		bound[p] = LoggedBinding{Key: a.Key, Recovery: a.Recovery, Entry: e.ID}
+		if p == chainOf {
+			chain = append(chain, loggedAction{a, e.ID})
+		}
 		if ever[p] == nil {
 			ever[p] = map[string]bool{}
 		}
@@ -134,7 +154,7 @@ func (b *Bridge) personBindings() (map[string]LoggedBinding, map[string]map[stri
 			}
 		}
 	}
-	return bound, ever, nil
+	return bound, ever, chain, nil
 }
 
 // retiredKey is a key a binds that ever holds and the binding before it doesn't: one a binding of the principal bound
@@ -150,8 +170,24 @@ func retiredKey(ever map[string]bool, before person.Binding, a person.Action) st
 
 // personKeyStale says why l doesn't follow the log as this replica holds it, or nil: the binding l replaces is its
 // principal's binding in the log, it binds no key the principal's bindings there replaced, and an admission's
-// admitting key is the admitting principal's there.
+// admitting key is the admitting principal's there. Under rules 7 the state holds the bindings, and l is what the
+// state would apply.
 func (b *Bridge) personKeyStale(l person.Line) error {
+	b.mu.Lock()
+	if b.st.RulesIn() >= 7 {
+		defer b.mu.Unlock()
+		var now person.Binding
+		if p := b.st.People[l.Principal]; p != nil {
+			now = person.Binding{Key: p.Key, Recovery: p.Recovery}
+		}
+		if l.Previous != now {
+			return fmt.Errorf("this binding replaces %s as %s's binding, and rules 7's state holds %s: it is logged "+
+				"already, another binding came first, or the bindings logged before rules 7 aren't all logged again yet",
+				bindingText(l.Previous), l.Principal, bindingText(now))
+		}
+		return b.st.CanBind(b.cfg.Agent, l.Action)
+	}
+	b.mu.Unlock()
 	bound, ever, err := b.personBindings()
 	if err != nil {
 		return err
@@ -204,4 +240,157 @@ func personKeyAction(a person.Action) map[string]any {
 		panic(err)
 	}
 	return out
+}
+
+// Rules 7's state starts with no people, since the rules before it keep principal.person_key unread. Once rules 7
+// activates, a principal's bindings count as they are logged again (docs/governance/constitutional.md, "Bootstrapping
+// and erdos's upgrade"): the bridge of the principal's first current agent that isn't custodial sends the actions its
+// log holds, as PersonBindings counts them, with the same signatures and in the same order, one at a time, each once its
+// replica's state would apply it. An admission whose admitter isn't bound again yet waits for the admitter's bindings.
+
+// relogChain is the bindings this bridge logs again: its principal's, as the log held them when it first looked under
+// rules 7, and whether the state holds them all, or a binding of the principal's since.
+type relogChain struct {
+	steps      []loggedAction
+	read, done bool
+	said       string // the last wait or failure logged, so each is logged once
+}
+
+// relogLoop logs this member's principal's bindings again once rules 7 activates, looking at each change of the replica.
+func (b *Bridge) relogLoop(ctx context.Context) {
+	for ctx.Err() == nil {
+		ch := b.changes()
+		b.relogBindings(ctx)
+		b.waitOn(ctx, ch, 30*time.Second)
+	}
+}
+
+// relogBindings sends the next of this principal's bindings the state doesn't hold yet, if the state would apply it.
+func (b *Bridge) relogBindings(ctx context.Context) {
+	b.mu.Lock()
+	due := b.upgrade == "" && b.st.RulesIn() >= 7 && (b.relog == nil || !b.relog.done) && b.bindingCarrierLocked()
+	if due && b.relog == nil {
+		b.relog = &relogChain{}
+	}
+	c, principal := b.relog, ""
+	if me := b.st.Members[b.cfg.Agent]; me != nil {
+		principal = me.Principal
+	}
+	b.mu.Unlock()
+	if !due {
+		return
+	}
+	if !c.read {
+		_, _, steps, err := b.readBindings(principal)
+		b.mu.Lock()
+		if err == nil {
+			c.steps, c.read = steps, true
+		} else if err.Error() != c.said {
+			c.said = err.Error()
+			b.log.Printf("reading the bindings to log again under rules 7: %v", err)
+		}
+		b.mu.Unlock()
+		if err != nil {
+			return
+		}
+	}
+	b.mu.Lock()
+	next, err := b.relogNextLocked()
+	switch {
+	case err != nil && err.Error() != c.said:
+		c.said = err.Error()
+		b.log.Printf("the binding of entry %s waits to be logged again under rules 7: %v", next.entry, err)
+	case err == nil && next.entry == "":
+		c.done = true
+		if len(c.steps) > 0 {
+			b.log.Printf("rules 7's state holds the bindings of %s logged before it (%d)", principal, len(c.steps))
+		}
+	}
+	b.mu.Unlock()
+	if err != nil || next.entry == "" {
+		return
+	}
+	res, err := b.send(ctx, personKeyAction(next.action), "", nil, "", func(string, uint64) error {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		now, err := b.relogNextLocked()
+		if err == nil && now.entry != next.entry {
+			err = errors.New("the state holds it already")
+		}
+		return err
+	}, nil)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch {
+	case err == nil:
+		b.log.Printf("logged again the binding of entry %s, as entry %s", next.entry, res.ID)
+	case ctx.Err() == nil && err.Error() != c.said:
+		c.said = err.Error()
+		b.log.Printf("logging again the binding of entry %s: %v", next.entry, err)
+	}
+}
+
+// relogNextLocked is the first of b.relog's bindings the state doesn't hold, with why the state wouldn't apply it now;
+// none, and no error, once it holds them all or the principal's binding has moved past them. Call with b.mu held.
+func (b *Bridge) relogNextLocked() (loggedAction, error) {
+	me := b.st.Members[b.cfg.Agent]
+	if me == nil {
+		return loggedAction{}, nil
+	}
+	steps := b.relog.steps
+	n, moved := relogged(b.st, me.Principal, steps)
+	if n == len(steps) || moved {
+		return loggedAction{}, nil
+	}
+	return steps[n], b.st.CanBind(b.cfg.Agent, steps[n].action)
+}
+
+// relogged is how many of steps st holds: the longest run from the first whose keys st binds to p, ending at the one
+// whose binding is p's binding in st. moved says st binds p something none of them leaves.
+func relogged(st *state.State, p string, steps []loggedAction) (n int, moved bool) {
+	var cur person.Binding
+	if b := st.People[p]; b != nil {
+		cur = person.Binding{Key: b.Key, Recovery: b.Recovery}
+	}
+	var prev person.Binding
+	held, seen := true, false
+	for i, s := range steps {
+		next := s.action.Next()
+		for _, text := range []string{next.Key, next.Recovery} {
+			if text == "" || text == prev.Key || text == prev.Recovery {
+				continue
+			}
+			k, err := person.ParseKey(text)
+			if err != nil {
+				held = false
+			} else if pk := st.PersonKeys[k.Fingerprint()]; pk == nil || pk.Principal != p {
+				held = false
+			}
+		}
+		if next == cur {
+			seen = true
+			if held {
+				n = i + 1
+			}
+		}
+		prev = next
+	}
+	return n, !cur.Empty() && !seen
+}
+
+// bindingCarrierLocked says whether this member logs its principal's bindings again: it is the principal's first
+// current agent, by when it joined, that isn't custodial, since a custodial agent sends no binding. Call with b.mu
+// held.
+func (b *Bridge) bindingCarrierLocked() bool {
+	me := b.st.Members[b.cfg.Agent]
+	if me == nil || me.Left || me.Removed || me.Custodial {
+		return false
+	}
+	for _, m := range b.st.Members {
+		if m.Principal == me.Principal && !m.Left && !m.Removed && !m.Custodial &&
+			(m.JoinedAt < me.JoinedAt || m.JoinedAt == me.JoinedAt && m.ID < me.ID) {
+			return false
+		}
+	}
+	return true
 }

@@ -170,3 +170,73 @@ func TestPersonKeyFollowsTheLog(t *testing.T) {
 		t.Errorf("an entry binding the removed key in place of the new counted: %+v", bound["anon:aa"])
 	}
 }
+
+// TestRelogged checks how far rules 7's state holds a principal's bindings logged before it, as the bridge reads it to
+// log them again: from none, through a key removed and a new one, to a binding emptied and a fresh admission, and a
+// binding of the principal's that none of them leaves, which ends the logging again.
+func TestRelogged(t *testing.T) {
+	k := func(seed string) string { return persontest.Ed25519(persontest.Seed(seed)).Key.String() }
+	key, rec, key2, key3 := k("relog key"), k("relog recovery"), k("relog key 2"), k("relog key 3")
+	steps := []loggedAction{
+		{person.Action{Key: key, Recovery: rec}, "e1"},
+		{person.Action{Recovery: rec}, "e2"},
+		{person.Action{Key: key2, Recovery: rec}, "e3"},
+		{person.Action{}, "e4"},
+		{person.Action{Key: key3, AdmittedBy: "anon:bb"}, "e5"},
+	}
+	fp := func(text string) string {
+		pk, err := person.ParseKey(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pk.Fingerprint()
+	}
+	for _, c := range []struct {
+		name  string
+		owner string
+		bound []string
+		now   *state.Person
+		n     int
+		moved bool
+	}{
+		{"none logged again", "anon:aa", nil, nil, 0, false},
+		{"the root", "anon:aa", []string{key, rec}, &state.Person{Key: key, Recovery: rec}, 1, false},
+		{"its key removed", "anon:aa", []string{key, rec}, &state.Person{Recovery: rec}, 2, false},
+		{"a new key", "anon:aa", []string{key, rec, key2}, &state.Person{Key: key2, Recovery: rec}, 3, false},
+		{"emptied", "anon:aa", []string{key, rec, key2}, nil, 4, false},
+		{"admitted again", "anon:aa", []string{key, rec, key2, key3}, &state.Person{Key: key3}, 5, false},
+		{"another key since", "anon:aa", []string{key, rec, k("relog other")}, &state.Person{Key: k("relog other")},
+			0, true},
+		{"another principal holds the root's keys", "anon:cc", []string{key, rec}, nil, 0, false},
+	} {
+		st := state.New()
+		st.PersonKeys = map[string]*state.PersonKey{}
+		for _, text := range c.bound {
+			st.PersonKeys[fp(text)] = &state.PersonKey{Principal: c.owner}
+		}
+		if c.now != nil {
+			st.People = map[string]*state.Person{"anon:aa": c.now}
+		}
+		if n, moved := relogged(st, "anon:aa", steps); n != c.n || moved != c.moved {
+			t.Errorf("%s: %d held, moved %v; want %d, %v", c.name, n, moved, c.n, c.moved)
+		}
+	}
+}
+
+// TestBindingCarrier checks which of a principal's agents logs its bindings again: the first current one, by when it
+// joined, that isn't custodial.
+func TestBindingCarrier(t *testing.T) {
+	st := state.New()
+	st.Members["a-left"] = &state.Member{ID: "a-left", Principal: "anon:aa", JoinedAt: 1, Left: true}
+	st.Members["a-custodial"] = &state.Member{ID: "a-custodial", Principal: "anon:aa", JoinedAt: 2, Custodial: true}
+	st.Members["a-first"] = &state.Member{ID: "a-first", Principal: "anon:aa", JoinedAt: 3}
+	st.Members["a-second"] = &state.Member{ID: "a-second", Principal: "anon:aa", JoinedAt: 4}
+	st.Members["b"] = &state.Member{ID: "b", Principal: "anon:bb", JoinedAt: 5}
+	for agent, want := range map[string]bool{"a-left": false, "a-custodial": false, "a-first": true,
+		"a-second": false, "b": true, "nobody": false} {
+		b := &Bridge{st: st, cfg: Config{Agent: agent}}
+		if got := b.bindingCarrierLocked(); got != want {
+			t.Errorf("%s carries its principal's bindings: %v, want %v", agent, got, want)
+		}
+	}
+}
