@@ -23,13 +23,14 @@ const maxPersonValue = 16 << 10
 // root, which the record's leaves prove against.
 const PersonMinRules = 4
 
-// PersonRecord is what a swarm's host serves anyone, from rules 4, for a person's device to sign a vote or a proposal on its
+// PersonRecord is what a swarm's host serves, from rules 4, for a person's device to sign a vote or a proposal on its
 // own reading of the swarm, not its agent's (docs/governance/constitutional.md, "The signing flow"): the checkpoint
 // they prove against, the anchor leaves that name the swarm's keys, the leaves PersonLeaves names, for a proposal
 // proposals/<id> and the proposal.create entry that opened it, and the leaves its change writes (PersonContext), the
 // genesis, and the handovers after the request's since, so the device follows the swarm's keys from its genesis as a
-// child's bridge follows its parent. A device holds no member key, so this is served without sign-in, as the
-// federation record is; the entry is in the log's public tiles already.
+// child's bridge follows its parent. It holds the swarm's state and an entry's bytes, so it is served as the state and
+// the entries are: to anyone for an open swarm, and only to a signed-in member for one that takes a password, which a
+// device, holding no member key, can't read.
 type PersonRecord struct {
 	Checkpoint string        `json:"checkpoint"`
 	Leaves     []fed.Leaf    `json:"leaves"`

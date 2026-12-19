@@ -287,3 +287,74 @@ func lyingHost(t *testing.T, swarmURL string, mutate func(*host.PersonRecord)) s
 	u, _ := url.Parse(swarmURL)
 	return srv.URL + u.Path
 }
+
+// TestPersonSignNeedsAnOpenSwarm is a swarm that takes a password: its host serves the person record, which holds its
+// state and an entry's bytes, only to a signed-in member, as it serves the state and the entries, so a person's device
+// is refused and says why; the bridge, whose log binds the person's key, sends the people's changes unsigned rather
+// than hand the device a command it can't run, and refuses --sign with the reason.
+func TestPersonSignNeedsAnOpenSwarm(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: fakeDrand(t),
+		AllowCreate: true, TickEvery: 200 * time.Millisecond})
+	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
+	founder := proto.NewKey()
+	swarmURL, id := createPasswordSwarm(t, r, founder, proto.NewKey())
+	fb := memberAt(t, t.TempDir(), swarmURL, id, "founder", founder, r.url, "")
+	goWait(t, ctx, func(ctx context.Context) { fb.Serve(ctx) })
+	fc := bridge.NewClient(fb.Dir)
+	for i := 0; i < 200 && (!fc.Alive(ctx) || fb.State().Members["founder"] == nil); i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	q := "/person?since=0.0&type=goal.set&value=x"
+	if resp, err := http.Get(swarmURL + q); err != nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("the person record of a swarm that takes a password, unsigned: %v %v", resp, err)
+	}
+	u, _ := url.Parse(swarmURL + q)
+	signedOK := false
+	for i := 0; i < 50 && !signedOK; i++ {
+		req, _ := http.NewRequest(http.MethodGet, swarmURL+q, nil)
+		req.Header.Set("OAS-Auth", host.AuthHeader("founder", founder, http.MethodGet, u.RequestURI(), time.Now()))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		signedOK = resp.StatusCode == http.StatusOK
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !signedOK {
+		t.Fatal("a member's signed read of the person record was refused")
+	}
+	_, err := personview.Read(ctx, &http.Client{Timeout: 10 * time.Second}, swarmURL, id,
+		personview.Query{Type: "goal.set", Value: "x"})
+	if err == nil || !strings.Contains(err.Error(), "this swarm takes a password, and a person's device can't read "+
+		"it yet") {
+		t.Fatalf("the device reading a swarm that takes a password: %v", err)
+	}
+
+	principal := fb.State().Members["founder"].Principal
+	device := persontest.Ed25519(persontest.Seed("e2e person device, password swarm"))
+	root := person.Line{Swarm: id, Principal: principal, Action: person.Action{Key: device.Key.String()}}
+	root.Action.Sigs = append(root.Action.Sigs, device.BindingSig(root.Statement()))
+	if err := fc.Call(ctx, "/person-key", map[string]any{"line": root.String()}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200; i++ {
+		var bound map[string]bridge.LoggedBinding
+		if fc.Call(ctx, "/person-keys", nil, &bound) == nil && bound[principal].Key == device.Key.String() {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	var h bridge.PersonHandover
+	if err := fc.Call(ctx, "/person-handover", bridge.HandoverRequest{Type: "goal.set", Value: "x",
+		Rationale: "why"}, &h); err != nil || h.Command != "" {
+		t.Fatalf("a goal change in a swarm that takes a password, the person's key bound: %v %+v", err, h)
+	}
+	if err := fc.Call(ctx, "/person-handover", bridge.HandoverRequest{Type: "goal.set", Value: "x", Rationale: "why",
+		Sign: true}, &h); err == nil || !strings.Contains(err.Error(), "takes a password") {
+		t.Fatalf("--sign in a swarm that takes a password: %v %+v", err, h)
+	}
+}

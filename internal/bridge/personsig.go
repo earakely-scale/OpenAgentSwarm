@@ -183,7 +183,7 @@ func (b *Bridge) Handover(r HandoverRequest) (PersonHandover, error) {
 		}
 		typ = p.Type
 	}
-	cfg := b.cfg
+	cfg, open := b.cfg, b.st.Join.Mode == "open"
 	b.mu.Unlock()
 	if me == nil {
 		return PersonHandover{}, errors.New("this agent isn't a member of the swarm")
@@ -195,6 +195,11 @@ func (b *Bridge) Handover(r HandoverRequest) (PersonHandover, error) {
 			"device and binds it (oas person init, then oas person bind) before they sign", me.Principal)
 	case key == "" || !r.Sign && TypeLevels[typ] == Operational:
 		return PersonHandover{}, nil
+	case !open && r.Sign:
+		return PersonHandover{}, errors.New("this swarm takes a password, and a person's device can't read it " +
+			"yet, since its host serves the swarm's state only to members: vote or propose from here, unsigned")
+	case !open:
+		return PersonHandover{}, nil // the device can't read the swarm: sent unsigned, as before
 	}
 	link := cfg.SwarmURL + "#" + cfg.SwarmID
 	h := PersonHandover{}

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -90,6 +91,13 @@ func TestRenderGolden(t *testing.T) {
 		golden(t, "vote-"+c.name, Render(v, Act{Principal: "anon:1a2b3c4d5e6f7a8b", Choice: "yes"}))
 	}
 	v := testView()
+	hidden := "\u202e\u200b\x1b[2J"
+	v.Proposal = &state.Proposal{ID: "p-3f9c0a17b2", Type: "policy.set",
+		Value:     `{"lease_rounds":1200,"standbys":[{"name":"north` + "\u202e\u200b" + `\u001b[2J","url":"https://n.example"}]}`,
+		Rationale: "Trust" + hidden + " me", Proposer: "founder", OpenedAt: 5100000, MinRound: 5128800, MaxRound: 5301600,
+		Status: "open"}
+	golden(t, "vote-policy.set-hidden", Render(v, Act{Principal: "anon:1a2b3c4d5e6f7a8b", Choice: "yes"}))
+	v = testView()
 	v.Witnessed, v.Keys.Witnesses = false, nil
 	golden(t, "propose-goal.set", Render(v, Act{Principal: "anon:1a2b3c4d5e6f7a8b", Type: "goal.set",
 		Value: "Prove it", Rationale: "The members' work drifted"}))
@@ -117,8 +125,8 @@ func golden(t *testing.T, name, got string) {
 		t.Errorf("%s:\ngot:\n%s\nwant:\n%s", name, got, want)
 	}
 	for _, r := range got {
-		if r == 0x1b || r == 0x202e || r == 0x202c {
-			t.Errorf("%s: shows a control or format character %U unquoted", name, r)
+		if r != '\n' && !strconv.IsPrint(r) {
+			t.Errorf("%s: shows a character strconv.IsPrint rejects, %U, unescaped", name, r)
 		}
 	}
 	if strings.Contains(got, "\x1b") {

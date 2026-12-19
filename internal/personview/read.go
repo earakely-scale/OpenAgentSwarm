@@ -98,6 +98,12 @@ func Read(ctx context.Context, c *http.Client, swarmURL, swarm string, q Query) 
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		if resp.StatusCode == http.StatusUnauthorized {
+			return nil, fmt.Errorf("the host serves the swarm's state only to its members (%s: %s): this swarm "+
+				"takes a password, and a person's device can't read it yet, since it holds no member key; reading "+
+				"with the bound person key comes later, and until then the person of a swarm that takes a password "+
+				"votes through their agent", resp.Status, clip(strings.TrimSpace(string(msg))))
+		}
 		if resp.StatusCode == http.StatusNotFound {
 			return nil, fmt.Errorf("the host serves no record of the swarm a person's device can check (%s: %s): "+
 				"a person signs in a swarm on rules %d or later, whose checkpoints carry its state map's root, at "+

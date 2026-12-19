@@ -1289,7 +1289,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{h}/summary", h.withSwarm(h.summary))
 	mux.HandleFunc("GET /s/{h}/state", h.withSwarm(h.member(h.stateLeaf)))
 	mux.HandleFunc("GET /s/{h}/federation/{child}", h.withSwarm(h.federation))
-	mux.HandleFunc("GET /s/{h}/person", h.withSwarm(h.person))
+	mux.HandleFunc("GET /s/{h}/person", h.withSwarm(h.member(h.person)))
 	mux.HandleFunc("GET /s/{h}/snapshot", h.withSwarm(h.member(h.snapshot)))
 	return mux
 }

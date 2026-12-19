@@ -4240,7 +4240,7 @@
         "Rules 4 adds charter.set, role.create, role.update, role.delete, role.grant, role.revoke and member.describe, each but role.delete with JSON as its value: a charter's {\"description\":…,\"tags\":[…],…}, a role's {\"name\":…,\"description\":…,\"permissions\":[\"lead\"|\"review\"]}, a grant's or revoke's {\"role\":…,\"member\":…}, a description's {\"member\":…,\"text\":…}. A role grant or revoke passes unless someone objects (oas contest). Each type has its own window, and rules.set's value is <version>@<round>, the drand round the version may start from.",
         "Under rules 4 a proposal whose change no longer fits the state when it would apply ends conflicted. --reconfirms proposes it again, on the state as it is now, for a short window over what is left of its electorate; its type and value fill in when left out.",
         "Under rules 5 a policy.set that turns a host committee on, or changes the witnesses or a relay while one hosts, is refused when the policy's witnesses won't cosign the relay's mailbox: the committee acts on the relay's order only once they do, so its first handoff would wait for good. The bridge asks each witness, and names the ones that don't read the relay's list; it warns when a witness doesn't answer. --force sends it anyway, from a terminal. rules.set 5 gets the same check as a warning.",
-        "As with oas vote, when your principal has a person key bound a proposal of anything but an operational change isn't sent: it prints the oas person propose command for your person's device. --sign asks for that on any type; --unsigned sends it from here, unsigned."
+        "As with oas vote, when your principal has a person key bound in a swarm open to anyone, a proposal of anything but an operational change isn't sent: it prints the oas person propose command for your person's device. --sign asks for that on any type; --unsigned sends it from here, unsigned."
       ],
       "args": [
         {
@@ -4449,7 +4449,7 @@
       "about": [
         "At a terminal this is the person's vote. Where no person is (an agent's shell, OAS_AGENT_SESSION or CLAUDECODE set), a vote that is the person's is refused: the swarm's first vote, a vote on the goal, charter, policy, rules, host or roles unless the vote policy gives it to the agent, and any vote the policy keeps for the person. The agent tells its person instead.",
         "A yes on a committee change whose relay mailbox the witnesses won't cosign is refused as oas propose refuses it; --force sends it anyway, from a terminal.",
-        "When your principal has a person key bound, a vote on anything but an operational change (a removal, a reset, a role grant or revoke, a member description) isn't sent: it prints the oas person sign command to run on your person's device, whose line oas person attach then sends. --sign asks for that on any type, and --unsigned sends the vote from here, unsigned, as before. In an agent's session swarm_vote hands the same command to the person."
+        "When your principal has a person key bound in a swarm open to anyone, a vote on anything but an operational change (a removal, a reset, a role grant or revoke, a member description) isn't sent: it prints the oas person sign command to run on your person's device, whose line oas person attach then sends. --sign asks for that on any type, and --unsigned sends the vote from here, unsigned, as before. In an agent's session swarm_vote hands the same command to the person."
       ],
       "args": [
         {
@@ -5540,7 +5540,7 @@
       "synopsis": "oas person sign <share link> vote <proposal> yes|no|abstain [flags]",
       "summary": "On your person's device: sign your vote on a proposal, printed as a line to carry to your agent.",
       "about": [
-        "It reads the proposal from the swarm's host, never from an agent: the state leaf with its proof against a checkpoint the host signed, cosigned by the swarm's witnesses where it has them, checked from the swarm's id alone, and the proposal.create entry, whose bytes must hash to the proposal's thread. A host that serves anything else is refused. Swarms on rules 4 or later serve this; a device follows a change of host from the handovers hosts log from rules 6.",
+        "It reads the proposal from the swarm's host, never from an agent: the state leaf with its proof against a checkpoint the host signed, cosigned by the swarm's witnesses where it has them, checked from the swarm's id alone, and the proposal.create entry, whose bytes must hash to the proposal's thread. A host that serves anything else is refused. Swarms on rules 4 or later serve this, to anyone where the swarm is open; a swarm that takes a password serves it only to members, so a device can't sign there yet. A device follows a change of host from the handovers hosts log from rules 6.",
         "It shows the change in plain words, what it replaces where the swarm holds it, who proposed it and why, and when it can pass and closes; --statement shows the exact statement too. It signs with ssh-keygen -Y sign -n oas-person once you type the code it shows, and prints one oas-person-sig: line naming the swarm's round: a bridge takes it for about a day (28,800 rounds)."
       ],
       "parent": "person",

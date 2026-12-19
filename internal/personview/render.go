@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -129,7 +130,9 @@ func ident(s string) string {
 	return quoted(s)
 }
 
-// compact is a JSON value on one line, its canonical form; raw as quoted text when it isn't JSON.
+// compact is a JSON value on one line, every character strconv.IsPrint rejects escaped as JSON escapes it (a bidi
+// override, a zero-width space), so it can't reorder or hide what the person reads; raw as quoted text when it isn't
+// JSON.
 func compact(raw json.RawMessage) string {
 	if raw == nil {
 		return "(none)"
@@ -142,7 +145,19 @@ func compact(raw json.RawMessage) string {
 	if err != nil {
 		return quoted(string(raw))
 	}
-	return string(out)
+	var b strings.Builder
+	for _, r := range string(out) {
+		switch {
+		case strconv.IsPrint(r):
+			b.WriteRune(r)
+		case r > 0xffff:
+			r1, r2 := utf16.EncodeRune(r)
+			fmt.Fprintf(&b, `\u%04x\u%04x`, r1, r2)
+		default:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		}
+	}
+	return b.String()
 }
 
 // Change is the change of typ to value in plain words, a line each, with what it changes from as the view proves it.
