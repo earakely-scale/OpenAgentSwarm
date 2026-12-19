@@ -46,6 +46,11 @@ const (
 	// Version 6: federation (fed6.go), children a parent anchors, delegates tasks to and cites. Version 7, unreleased
 	// (docs/governance/constitutional.md): people, the person keys principals bind (people7.go).
 	RulesVersion = 7
+	// ReleasedRules is the newest rules a release applies. RulesVersion runs ahead of it while a version is built in
+	// pieces: a release starts no swarm on rules 7, signals no support for it and stops at a swarm on it, as at any
+	// newer rules, so no swarm moves onto rules that its later pieces would read differently. Tests apply RulesVersion
+	// (appliedRules).
+	ReleasedRules = 6
 	// EarnAccepts is how many tasks accepted by voters a member needs for a vote under rules 3.
 	EarnAccepts      = 3
 	DefaultMinOpen   = 1200  // 1 hour

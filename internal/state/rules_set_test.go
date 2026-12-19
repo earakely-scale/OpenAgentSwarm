@@ -87,3 +87,31 @@ func TestGenesisOnNewerRulesSaysUpgrade(t *testing.T) {
 		t.Fatalf("the replica should stop before the genesis: %d entries", st.Entries)
 	}
 }
+
+// TestReleaseStopsBeforeUnreleasedRules checks that a release applies rules up to ReleasedRules, not the version still
+// being built: it stops at a swarm begun on the next one, as at any newer rules, and signals no support for an upgrade
+// to it. Tests apply RulesVersion.
+func TestReleaseStopsBeforeUnreleasedRules(t *testing.T) {
+	if r, tst := initialRules(false), initialRules(true); r != ReleasedRules || tst != RulesVersion {
+		t.Fatalf("a release applies rules up to %d and a test up to %d: %d and %d", ReleasedRules, RulesVersion, r, tst)
+	}
+	defer capRules(initialRules(false))()
+	if AppliedRules() != ReleasedRules || New().Supports() != ReleasedRules {
+		t.Fatalf("a release supports rules up to %d: applies %d, supports %d", ReleasedRules, AppliedRules(),
+			New().Supports())
+	}
+	host := &actor{id: "host", key: newKey()}
+	founder := &actor{id: "founder", key: newKey()}
+	g := Genesis{Kind: "swarm.genesis", Name: "demo", Goal: "Unreleased rules", Join: Join{Mode: "open"},
+		Rules: ReleasedRules + 1, HostKey: proto.DIDKey(host.key.Public().(ed25519.PublicKey))}
+	id, m := founder.msg(t, "", g, "")
+	if _, err := New().ApplyTx(0, id, m); !errors.Is(err, ErrNewerRules) {
+		t.Fatalf("a release given a genesis on rules %d: %v", ReleasedRules+1, err)
+	}
+	w, f := newWorldRules(t, "open", ReleasedRules)
+	mustOK(t, w.tick(1000))
+	w.st.Upgrade = &Upgrade{Version: ReleasedRules + 1, Round: w.st.Round + DayRounds}
+	if v := w.st.SupportDue(f.id); v != 0 {
+		t.Fatalf("a release signals support for rules %d", v)
+	}
+}

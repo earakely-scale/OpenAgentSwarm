@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"testing"
 	"unicode/utf8"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -35,9 +36,21 @@ const (
 // owner chose.
 const NewSwarmRules = 3
 
-// appliedRules is the newest rules version Apply applies: RulesVersion, except in tests that replay logs as a build
-// on older rules would (TestPropertyGolden). Nothing outside tests changes it.
-var appliedRules = RulesVersion
+// appliedRules is the newest rules version Apply applies: ReleasedRules in a release, and RulesVersion under go test,
+// so the version being built is tested, except in tests that replay logs as a build on older rules would
+// (TestPropertyGolden). Nothing outside tests changes it.
+var appliedRules = initialRules(testing.Testing())
+
+// initialRules is appliedRules for a build under go test or not.
+func initialRules(test bool) int {
+	if test {
+		return RulesVersion
+	}
+	return ReleasedRules
+}
+
+// AppliedRules is the newest rules version this build applies, the newest a swarm it creates may start on.
+func AppliedRules() int { return appliedRules }
 
 // Proposal rules under rules 4.
 const (

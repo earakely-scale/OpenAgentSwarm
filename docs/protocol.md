@@ -2509,8 +2509,10 @@ once the bindings logged before rules 7 are logged again, unless the state refus
 
 ## People (rules 7, unreleased)
 
-Rules 7 is in main and not released: new swarms start on rules 3, no client proposes it unasked, and a swarm reaches it
-only by `rules.set 7` or `oas create --rules 7`. It does everything rules 6 does, the same way, and adds the people
+Rules 7 is in main and not released. A release applies rules up to 6 (`state.ReleasedRules`): it starts no swarm on
+rules 7, signals no support for a `rules.set 7`, and stops at a swarm on it, as at any newer rules, so no swarm moves
+onto rules 7 before its later pieces are built. Builds under `go test` apply it, and there a swarm reaches it only by
+`rules.set 7` or `oas create --rules 7`. It does everything rules 6 does, the same way, and adds the people
 behind principals to the state ([governance/constitutional.md](governance/constitutional.md), "The person key").
 Constitutional voting, with the people rule and `person_sig` required, isn't built yet; until it is, `person.unbind`
 is decided as below. `conformance/state7/people/` pins what follows.
