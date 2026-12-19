@@ -1,5 +1,5 @@
 """Checks OpenAgentSwarm's conformance vectors (docs/conformance.md) with its own JCS, Ed25519, JWS, RFC 6962 proofs,
-signed notes, cosignatures, BLS12-381, person keys' SSHSIG signatures, state machine of rules 1 to 6 and rules 6's
+signed notes, cosignatures, BLS12-381, person keys' SSHSIG signatures, state machine of rules 1 to 7 and rules 6's
 anchor, fork and reference checks, on the standard library alone.
 
 Usage: python3 check.py <conformance dir>
@@ -334,7 +334,7 @@ CHECKS = {"jcs": check_jcs, "jcs-number": check_number, "did-key": check_did, "e
 
 def run(root):
     failures, total = [], 0
-    paths = sorted(glob.glob(os.path.join(root, "*", "*.json")))
+    paths = sorted(glob.glob(os.path.join(root, "*", "*.json")) + glob.glob(os.path.join(root, "*", "*", "*.json")))
     if not paths:
         print("no vector files under %s" % root)
         return 1
