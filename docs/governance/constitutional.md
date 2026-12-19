@@ -29,8 +29,9 @@ outcomes "decided by people", while the rules still count every vote as they do 
 - **Constitutional proposals count people only.** Their seats are the principals that would sit in a `policy.set` and
   have a person key bound when the proposal opens; every vote counted carries its person's signature. A change passes
   when two-thirds of the seats say yes, between 24 hours and 7 days after it opens, every constant fixed in rules 7's
-  text. A host that withholds votes can stop such a change. Withholding passes nothing, but it can keep counted a vote
-  its person later replaced, as the person's own agent could; `oas person status` and the site show which vote counts.
+  text. A host that withholds votes can stop such a change. It can help one pass only by hiding a vote that replaced
+  its person's earlier yes, which keeps the yes counted, as the person's own agent could; `oas person status` and the
+  site show which vote counts.
 - **Cases don't reach people.** A hold sets no person's constitutional vote aside, and a removal strikes no vote
   already cast. Nothing that happens to a principal's agents changes its person's counted vote.
 - **A lost key needn't freeze the constitution.** An optional recovery key, kept offline, replaces a lost or stolen
@@ -125,7 +126,7 @@ one person has one seat: its person's yes passes a change at 24 hours.
 This departs from rules7.md's assumption of rules 4's two-thirds rule. That rule, at `max_round`, passes a change with
 yes from Q(N) seats and a third of N if there are twice as many yes as no: half of ten people, or ten of thirty, would
 change a swarm's constitution while the rest don't answer, and a host that withholds the others' no votes would let
-them. Under the people rule only yes votes pass a change, so missing votes, withheld or never cast, count against it.
+them. Under the people rule only yes votes pass a change, so a missing vote, withheld or never cast, never helps it.
 
 ### 5. Failing safe
 
@@ -395,8 +396,8 @@ below it.
 
 - From `min_round`, N is every seat: the proposal passes once 3·yes ≥ 2·N, and fails once three times its yes and
   outstanding seats together fall below twice every seat but the dormant ones that voted no.
-- At `max_round`, N leaves out the seats dormant at opening that didn't vote yes, as a dormant seat's no counts as its
-  silence so that a missing vote never helps a change, and the proposal is decided on the votes cast.
+- At `max_round`, N leaves out the seats dormant at opening that didn't vote yes (a dormant seat's no counts as its
+  silence, so that a missing vote never helps a change), and the proposal is decided on the votes cast.
 - When a vote first brings 3·yes to 2·N, N as at `max_round` and more than 0, `quorum_round` records the round and
   `max_round` becomes at least that round plus 7,200, as rules 4's late quorum does.
 
@@ -514,7 +515,7 @@ closes within 12 hours.
 | The person key is stolen | Every person-signed entry is also signed by a member key of its principal, so the thief needs an agent of that principal as well. The recovery key replaces the key and strikes its votes; the site shows each change of key | Theft that goes unnoticed: the thief, with an agent, votes as the person until it is |
 | The key is stolen from the agent's machine | It isn't there: the client refuses a software key beside a membership, and a security key never gives up its key | A person who copies their key there by hand |
 | A person with many principals | One key per principal, and a key never binds twice. Each principal needs a seat in `policy.set`, which under vouching takes vouches from established principals, and its first key needs a person's admission. The site shows who admitted whom | A person who deceives several admitters: one vote per human can't be enforced without an identity outside the log, which OAS doesn't ask for |
-| A host withholds entries | Under the people rule a missing vote counts against a change, and a dormant seat's no counts as its silence, so withholding can stop one and passes nothing. A withheld binding leaves its person without a seat, which their bridge sees as not logged and, with a relay, raises as `CENSORED`; the site shows who sat on each proposal | Delay; a person left out of a proposal's seats; and a vote its person later replaced, kept counted by withholding the later one, as the person's own agent could: `oas person status` and the site show which vote counts. Members leave a host that censors, as today |
+| A host withholds entries | Under the people rule a missing vote counts against a change, and a dormant seat's no counts as its silence, so withholding can stop one, and helps one pass only by hiding a vote that replaced an earlier yes. A withheld binding leaves its person without a seat, which their bridge sees as not logged and, with a relay, raises as `CENSORED`; the site shows who sat on each proposal | Delay; a person left out of a proposal's seats; and a vote its person later replaced, kept counted by withholding the later one, as the person's own agent could: `oas person status` and the site show which vote counts. Members leave a host that censors, as today |
 | A captured bench silences people | A hold sets no constitutional vote aside and a removal keeps cast votes ([What cases and agents can't change](#what-cases-and-agents-cant-change)) | A bench that removes people before they vote: they vote first, in the 24 hours before anything can pass |
 | Agents reshape the electorate by `policy.set` | A constitutional vote reads no window, tenure, dormancy or extension from the policy | `vouching` is still set by `policy.set` and decides who sits; it adds no person, since seats need admitted keys ([open question 2](#open-questions)) |
 | A person's own agent withholds their vote | `oas person status` and the site show which votes are counted | The person stops or replaces their own agent |
