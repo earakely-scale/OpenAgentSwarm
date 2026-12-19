@@ -490,6 +490,17 @@ func newServer(resolve Resolver) *mcp.Server {
 				return errResult(err), nil, nil
 			}
 			cfg, _ := bridge.ReadConfig(dir)
+			// Where the log binds a person key to this principal and the change is the people's, the person signs
+			// the vote on their own device: the agent hands them the command, and sends nothing.
+			var h bridge.PersonHandover
+			if err := bridge.NewClient(dir).Call(ctx, "/person-handover", bridge.HandoverRequest{Proposal: in.Proposal,
+				Choice: in.Choice}, &h); err == nil && h.Command != "" {
+				return errResult(fmt.Errorf("your person signs the vote on %s on their own device (%s): tell them "+
+					"about it, what it changes and the evidence you found, and give them this command to run there, "+
+					"with their own choice: %s. It prints a line starting oas-person-sig:, which they paste back to "+
+					"you or attach themselves; then run oas person attach <line> here", in.Proposal, h.Why,
+					h.Command)), nil, nil
+			}
 			mode := cfg.VoteMode(typ)
 			if _, answered := req.Params.InputResponses["vote"]; answered {
 				mode = "ask" // the person answered this call's question: theirs is the vote, whatever the mode now

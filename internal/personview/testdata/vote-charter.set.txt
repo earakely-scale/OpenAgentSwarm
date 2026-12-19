@@ -1,0 +1,13 @@
+"erdos" (oas1qwy4renderswarm), on rules 6, at round 5120400, as its witnesses cosigned it.
+Proposal p-3f9c0a17b2: a collective choice: it sets the swarm's rules, and it is the person's to vote on.
+
+Change the swarm's charter, in the proposer's words:
+  description: "We prove things in Lean", now "A swarm that proves things"
+  license: "MIT", now (none)
+
+Proposed by founder. Its rationale, in the proposer's words: "It's time."
+Open since 2024-02-16 17:09 UTC (round 5100000). It can pass from 2024-02-17 17:09 UTC, and closes by 2024-02-23 17:09 UTC.
+You vote YES as the person of anon:1a2b3c4d5e6f7a8b.
+
+This signature counts only for this proposal in this swarm, and only if your agent sends it within a day.
+Until the vote closes, a later signature of yours replaces it.

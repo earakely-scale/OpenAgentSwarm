@@ -1,0 +1,14 @@
+"erdos" (oas1qwy4renderswarm), on rules 6, at round 5120400, as its host signed it, not yet cosigned by its witnesses.
+Proposal p-0000000001: a collective choice: it sets the swarm's rules, and it is the person's to vote on.
+
+Set the swarm's goal. The new goal, in the proposer's words:
+  "x"
+It is now: "Settle Erdos problem #530"
+
+Proposed by founder, with no rationale.
+Open since 2024-02-13 05:49 UTC (round 5000000).
+It is rejected: the vote is closed.
+You vote NO as the person of anon:1a2b3c4d5e6f7a8b.
+
+This signature counts only for this proposal in this swarm, and only if your agent sends it within a day.
+Until the vote closes, a later signature of yours replaces it.

@@ -1,0 +1,133 @@
+package bridge
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/person/persontest"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
+)
+
+// TestPersonSigRedTeam is the bridge's half of the signing flow's red team: a signature line counts only for the
+// statement this replica rebuilds, so one for another swarm, proposal, choice, change or round, one a day old, one by
+// a key the log no longer binds, one carried by another principal's agent, and one on a closed proposal are refused,
+// each saying why, and a good vote and a good proposal go with person_sig.
+func TestPersonSigRedTeam(t *testing.T) {
+	const swarm, alice, bob = "oas1redteam", "anon:aaaa", "anon:bbbb"
+	key := persontest.Ed25519(persontest.Seed("bridge red team"))
+	old := persontest.Ed25519(persontest.Seed("bridge red team, replaced"))
+	other := persontest.Ed25519(persontest.Seed("bridge red team, someone else"))
+	open := &state.Proposal{ID: "p-0123456789", Type: "goal.set", Value: "Prove it", Status: "open",
+		Thread: "sha256:" + strings.Repeat("ab", 32), Electorate: []string{"a1", "b1"}}
+	closed := &state.Proposal{ID: "p-9876543210", Type: "goal.set", Value: "Old", Status: "rejected",
+		Thread: "sha256:" + strings.Repeat("cd", 32), Electorate: []string{"a1"}}
+	second := &state.Proposal{ID: "p-1111111111", Type: "goal.set", Value: "Another", Status: "open",
+		Thread: "sha256:" + strings.Repeat("ef", 32), Electorate: []string{"a1"}}
+	st := &state.State{SwarmID: swarm, Rules: 6, Round: 100_000, Members: map[string]*state.Member{
+		"a1": {ID: "a1", Principal: alice}, "a2": {ID: "a2", Principal: alice}, "b1": {ID: "b1", Principal: bob}},
+		Proposals: map[string]*state.Proposal{open.ID: open, closed.ID: closed, second.ID: second}}
+	bound := map[string]LoggedBinding{alice: {Key: key.Key.String(), Entry: "sha256:" + strings.Repeat("0", 64)}}
+	ever := map[string]map[string]bool{alice: {key.Key.String(): true, old.Key.String(): true}}
+
+	vote := func(by persontest.Signer, p *state.Proposal, choice string, round uint64) person.SigLine {
+		st := person.VoteStatement(swarm, alice, p.ID, p.Thread, p.Type, p.Value, choice, round)
+		return person.SigLine{Kind: person.KindVote, Swarm: swarm, Principal: alice, Proposal: p.ID, Choice: choice,
+			Round: round, Sig: by.SignStatement(st)}
+	}
+	good := vote(key, open, "yes", 99_000)
+	action, thread, err := personSigAction(st, "a1", bound, ever, good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps, _ := action["person_sig"].(person.PersonSig); action["oas"] != "vote.cast" || action["proposal"] != open.ID ||
+		action["choice"] != "yes" || ps != good.PersonSig() || thread != open.Thread {
+		t.Fatalf("the vote: %v, thread %s", action, thread)
+	}
+	if _, _, err := personSigAction(st, "a1", bound, ever, vote(key, open, "yes", st.Round-PersonSigRounds)); err != nil {
+		t.Fatalf("a signature exactly a day old: %v", err)
+	}
+
+	retarget := func(l person.SigLine, f func(*person.SigLine)) person.SigLine { f(&l); return l }
+	for _, c := range []struct {
+		name  string
+		agent string
+		line  person.SigLine
+		want  string
+	}{
+		{"another swarm", "a1", retarget(good, func(l *person.SigLine) { l.Swarm = "oas1elsewhere" }),
+			"this signature is for swarm oas1elsewhere"},
+		{"signed in another swarm", "a1", func() person.SigLine {
+			st := person.VoteStatement("oas1elsewhere", alice, open.ID, open.Thread, open.Type, open.Value, "yes", 99_000)
+			return retarget(good, func(l *person.SigLine) { l.Sig = key.SignStatement(st) })
+		}(), "doesn't check against " + alice + "'s person key"},
+		{"another proposal", "a1", retarget(good, func(l *person.SigLine) { l.Proposal = second.ID }),
+			"doesn't check against"},
+		{"another choice", "a1", retarget(good, func(l *person.SigLine) { l.Choice = "no" }), "doesn't check against"},
+		{"another round", "a1", retarget(good, func(l *person.SigLine) { l.Round = 99_001 }), "doesn't check against"},
+		{"a day and a round old", "a1", vote(key, open, "yes", st.Round-PersonSigRounds-1),
+			"more than a day (28800 rounds) before the swarm's round"},
+		{"a round ahead of the replica", "a1", vote(key, open, "yes", st.Round+1), "this replica is at round 100000"},
+		{"a replaced key", "a1", vote(old, open, "yes", 99_000), "which the log no longer binds to " + alice +
+			": the key has changed"},
+		{"a key never bound", "a1", vote(other, open, "yes", 99_000), "doesn't check against"},
+		{"a closed proposal", "a1", vote(key, closed, "yes", 99_000), "is rejected: its vote has closed"},
+		{"no such proposal", "a1", retarget(good, func(l *person.SigLine) { l.Proposal = "p-ffffffffff" }),
+			"no proposal p-ffffffffff"},
+		{"another principal's agent", "b1", good, "this signature is for principal " + alice + ", and this agent's is " +
+			bob},
+		{"an agent without a seat", "a2", good, "a2 holds no seat in p-0123456789's electorate"},
+		{"no member", "zz", good, "isn't a current member"},
+	} {
+		if _, _, err := personSigAction(st, c.agent, bound, ever, c.line); err == nil || !strings.Contains(err.Error(),
+			c.want) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+	if _, _, err := personSigAction(st, "b1", bound, ever, retarget(good, func(l *person.SigLine) { l.Principal = bob })); err == nil ||
+		!strings.Contains(err.Error(), "the log binds no person key to "+bob) {
+		t.Errorf("a principal with no key bound: %v", err)
+	}
+
+	propose := func(typ, value, rationale string, round uint64) person.SigLine {
+		st := person.ProposalStatement(swarm, alice, typ, value, rationale, round)
+		return person.SigLine{Kind: person.KindProposal, Swarm: swarm, Principal: alice, Type: typ, Value: value,
+			Rationale: rationale, Round: round, Sig: key.SignStatement(st)}
+	}
+	p := propose("goal.set", "Prove the conjecture", "The old goal is done", 99_500)
+	action, thread, err = personSigAction(st, "a2", bound, ever, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change, _ := action["change"].(map[string]string)
+	if action["oas"] != "proposal.create" || change["type"] != "goal.set" || change["value"] != "Prove the conjecture" ||
+		action["rationale"] != "The old goal is done" || thread != "" {
+		t.Fatalf("the proposal: %v", action)
+	}
+	for _, c := range []struct {
+		name string
+		line person.SigLine
+		want string
+	}{
+		{"another value", retarget(p, func(l *person.SigLine) { l.Value = "Prove another" }), "doesn't check against"},
+		{"another rationale", retarget(p, func(l *person.SigLine) { l.Rationale = "Because" }), "doesn't check against"},
+		{"another type", retarget(p, func(l *person.SigLine) { l.Type = "charter.set" }), "doesn't check against"},
+		{"no rationale", propose("goal.set", "x", " ", 99_500), "a proposal needs a rationale"},
+		{"a vote's signature as a proposal", func() person.SigLine {
+			return retarget(p, func(l *person.SigLine) { l.Sig = good.Sig; l.Round = good.Round })
+		}(), "doesn't check against"},
+	} {
+		if _, _, err := personSigAction(st, "a1", bound, ever, c.line); err == nil || !strings.Contains(err.Error(),
+			c.want) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestShellJoin(t *testing.T) {
+	got := shellJoin("oas", "person", "sign", "https://h.example/s/x#oas1abc", "vote", "p-1", "yes", "it's", "")
+	want := `oas person sign 'https://h.example/s/x#oas1abc' vote p-1 yes 'it'\''s' ''`
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}

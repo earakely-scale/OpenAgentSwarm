@@ -171,6 +171,22 @@ func HostVKey(name, hostKey string) (string, error) {
 // parseUnder parses a checkpoint of child, checks the host's signature under hostKey and its witness quorum under k,
 // and returns it with the name its origin carries.
 func parseUnder(signed []byte, child, hostKey string, k Keys) (*tlog.Checkpoint, string, int, error) {
+	cp, name, tenure, err := parseHost(signed, child, hostKey)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	vkeys, q := k.WitnessRule()
+	if len(vkeys) == 0 {
+		return nil, "", 0, errors.New("the child names no witnesses")
+	}
+	if n := tlog.Cosigners(signed, vkeys); n < q {
+		return nil, "", 0, fmt.Errorf("the checkpoint carries %d of the %d witness cosignatures it needs", n, q)
+	}
+	return cp, name, tenure, nil
+}
+
+// parseHost parses a checkpoint of child and checks the host's signature under hostKey.
+func parseHost(signed []byte, child, hostKey string) (*tlog.Checkpoint, string, int, error) {
 	text, err := noteText(signed)
 	if err != nil {
 		return nil, "", 0, err
@@ -192,13 +208,6 @@ func parseUnder(signed []byte, child, hostKey string, k Keys) (*tlog.Checkpoint,
 	}
 	if cp, err = tlog.ParseCheckpoint(signed, vkey); err != nil {
 		return nil, "", 0, err
-	}
-	vkeys, q := k.WitnessRule()
-	if len(vkeys) == 0 {
-		return nil, "", 0, errors.New("the child names no witnesses")
-	}
-	if n := tlog.Cosigners(signed, vkeys); n < q {
-		return nil, "", 0, fmt.Errorf("the checkpoint carries %d of the %d witness cosignatures it needs", n, q)
 	}
 	return cp, name, tenure, nil
 }
@@ -303,14 +312,8 @@ func CheckAnchor(child string, k Keys, standbys int, signed []byte, leaves []Lea
 	if err != nil {
 		return nil, err
 	}
-	if got.Tenure < k.Tenure {
-		return nil, fmt.Errorf("the checkpoint's state is at tenure %d, before the %d the parent holds", got.Tenure, k.Tenure)
-	}
-	switch {
-	case got.Tenure == k.Tenure && got.HostKey != k.HostKey:
-		return nil, errors.New("the checkpoint's state names another host in the tenure the parent holds")
-	case got.Tenure > k.Tenure && !slices.ContainsFunc(k.Standbys, func(s Standby) bool { return s.Key == got.HostKey }):
-		return nil, errors.New("the checkpoint's state names a host that isn't one of the standbys the parent holds")
+	if err := hostFollows(k, got); err != nil {
+		return nil, err
 	}
 	cp, _, tenure, err := parseUnder(signed, child, got.HostKey, k)
 	if err != nil {
@@ -337,6 +340,55 @@ func CheckAnchor(child string, k Keys, standbys int, signed []byte, leaves []Lea
 	}
 	if n := tlog.Cosigners(signed, sbs); n < standbys {
 		return nil, fmt.Errorf("the checkpoint carries %d of the %d standby cosignatures an anchor needs", n, standbys)
+	}
+	return &Checked{Checkpoint: cp, State: state, Keys: got, Parent: parent}, nil
+}
+
+// hostFollows checks that the host and tenure a checkpoint's state names, got, follow the keys k held: k's host in
+// k's tenure, or one of k's standbys in a later one.
+// ErrAnotherHost is a checkpoint whose state names another host than the keys it is checked under, in their tenure.
+var ErrAnotherHost = errors.New("the checkpoint's state names another host in the tenure the parent holds")
+
+func hostFollows(k, got Keys) error {
+	if got.Tenure < k.Tenure {
+		return fmt.Errorf("the checkpoint's state is at tenure %d, before the %d the parent holds", got.Tenure, k.Tenure)
+	}
+	switch {
+	case got.Tenure == k.Tenure && got.HostKey != k.HostKey:
+		return ErrAnotherHost
+	case got.Tenure > k.Tenure && !slices.ContainsFunc(k.Standbys, func(s Standby) bool { return s.Key == got.HostKey }):
+		return errors.New("the checkpoint's state names a host that isn't one of the standbys the parent holds")
+	}
+	return nil
+}
+
+// CheckOwn checks a swarm's checkpoint for its own light client, a person's device reading a proposal, under the keys
+// it holds, k: as CheckAnchor with no standbys for a swarm with witnesses, and on its host's signature alone for a
+// swarm with none, which is all such a swarm's checkpoints carry (the witnesses its state names since, if any, must
+// cosign).
+func CheckOwn(swarm string, k Keys, signed []byte, leaves []Leaf) (*Checked, error) {
+	if vkeys, _ := k.WitnessRule(); len(vkeys) > 0 {
+		return CheckAnchor(swarm, k, 0, signed, leaves)
+	}
+	state, got, parent, err := readLeaves(signed, leaves)
+	if err != nil {
+		return nil, err
+	}
+	if err := hostFollows(k, got); err != nil {
+		return nil, err
+	}
+	cp, _, tenure, err := parseHost(signed, swarm, got.HostKey)
+	if err != nil {
+		return nil, err
+	}
+	if tenure != got.Tenure {
+		return nil, fmt.Errorf("the checkpoint's origin is tenure %d and its state tenure %d", tenure, got.Tenure)
+	}
+	if vkeys, q := got.WitnessRule(); len(vkeys) > 0 {
+		if n := tlog.Cosigners(signed, vkeys); n < q {
+			return nil, fmt.Errorf("the swarm names witnesses, and the checkpoint carries %d of the %d cosignatures "+
+				"of theirs it needs", n, q)
+		}
 	}
 	return &Checked{Checkpoint: cp, State: state, Keys: got, Parent: parent}, nil
 }

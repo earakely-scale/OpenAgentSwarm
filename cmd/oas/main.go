@@ -177,8 +177,14 @@ Your person key (on a device that runs no agent: an OpenSSH key, ideally on a se
   oas person bind --swarm <s> --principal <p> --root | --admitted-by <p> | [--strike] [--remove]
                                         sign the binding of your key to your principal, printed as a line to carry
   oas person admit <line>               admit a person you know: type the fingerprint they told you, and sign
-  oas person attach <line>              on an agent's machine: have its bridge log the binding
-  oas person status                     the keys in the person home and the bindings it signed
+  oas person sign <share link> vote <p> yes|no|abstain [--statement] [--principal <p>]
+                                        rules 6: read proposal p from the swarm's host, not your agent, see it in plain
+                                        words, and sign your vote, printed as a line to carry
+  oas person propose <share link> <type> <value> --rationale … [--statement] [--principal <p>]
+                                        rules 6: sign a proposal, shown against the swarm's state, as a line to carry
+  oas person attach <line>              on an agent's machine: have its bridge log the binding, or send the signed
+                                        vote or proposal once it checks against its replica
+  oas person status                     the keys in the person home, the bindings it signed and its signatures
   oas leave [--purge] | root | start | stop [--all]
                                         (--purge also deletes what joining made here: the membership folder with its
                                         key, and the workspace if joining made it; it asks first)
@@ -2337,8 +2343,9 @@ var commandFlags = map[string][]string{
 	"wait": {"timeout"}, "post": {"thread", "to"}, "task-create": {"body", "criteria", "id-only", "origin", "repo",
 		"starter", "title"}, "submit-code": {"summary"}, "repo create": nil, "repo sync": nil, "repo notes": nil,
 	"repo export": {"branch", "remote"}, "repo list": nil, "claim": nil, "release": nil, "renew": nil, "reopen": nil,
-	"submit": {"file", "summary"}, "review": {"accept-protected", "note"}, "propose": {"force", "rationale", "reconfirms"},
-	"propose-standby": {"rationale", "remove"}, "vote": {"force", "reason"}, "contest": {"reason"},
+	"submit": {"file", "summary"}, "review": {"accept-protected", "note"}, "propose": {"force", "rationale", "reconfirms",
+		"sign", "unsigned"},
+	"propose-standby": {"rationale", "remove"}, "vote": {"force", "reason", "sign", "unsigned"}, "contest": {"reason"},
 	"sponsor": {"note"}, "leave": {"purge"}, "fetch": nil, "fetch-submission": nil, "share": nil, "vote-policy": nil,
 	"ack-goal": nil, "delegate": nil, "rotate-key": {"member", "out"}, "vouch": nil, "report": nil,
 	"challenge": {"exit", "head", "log"}, "challenges": {"limit"}, "challenge-verdict": nil,
@@ -2541,6 +2548,10 @@ func runMember(cmd string, args []string) error {
 	removeName := fs.String("remove", "", "propose-standby: the standby to drop")
 	force := fs.Bool("force", false, "propose, vote: send a committee change whose relay mailbox the policy's "+
 		"witnesses won't cosign, which the bridge refuses otherwise (a person's call, in a terminal)")
+	signIt := fs.Bool("sign", false, "propose, vote: have your person sign it on their own device: print the oas "+
+		"person sign command for that device and send nothing")
+	unsigned := fs.Bool("unsigned", false, "propose, vote: send it from here, without your person's signature, where "+
+		"the log binds a person key to your principal and the change is the people's")
 	limit := fs.Int("limit", 0, "how many: messages 30 unless given; inbox and tasks at most 50 unless given, and "+
 		"never more than 200")
 	all := fs.Bool("all", false, "inbox: every message addressed to you, read or not, from before you joined too; it "+
@@ -2724,6 +2735,15 @@ func runMember(cmd string, args []string) error {
 		if err := headlessProposal(ctx, c, arg(0), *reconfirms); err != nil {
 			return err
 		}
+		if *signIt && *unsigned {
+			return errors.New("--sign and --unsigned: one or the other")
+		}
+		if !*unsigned && *reconfirms == "" {
+			if handed, err := personHandover(ctx, c, os.Stdout, bridge.HandoverRequest{Type: arg(0), Value: arg(1),
+				Rationale: *rationale, Sign: *signIt}); err != nil || handed {
+				return err
+			}
+		}
 		body := map[string]any{"type": arg(0), "value": arg(1), "rationale": *rationale}
 		if *reconfirms != "" {
 			body["reconfirms"] = *reconfirms
@@ -2755,6 +2775,15 @@ func runMember(cmd string, args []string) error {
 		err = c.Call(ctx, "/propose-standby", map[string]any{"url": arg(0), "remove": *removeName,
 			"rationale": *rationale}, &out)
 	case "vote":
+		if *signIt && *unsigned {
+			return errors.New("--sign and --unsigned: one or the other")
+		}
+		if !*unsigned {
+			if handed, err := personHandover(ctx, c, os.Stdout, bridge.HandoverRequest{Proposal: arg(0),
+				Choice: arg(1), Sign: *signIt}); err != nil || handed {
+				return err
+			}
+		}
 		body := map[string]any{"proposal": arg(0), "choice": arg(1), "reason": *reason}
 		if *force {
 			if !personAtTerminal() {
