@@ -94,6 +94,10 @@ func newGen4(seed uint64, rules int) *gen {
 }
 
 func (g *gen) randomStep4(a *gActor) {
+	if g.cfg.rules >= 7 && g.chance(0.3) {
+		g.randomPeople(a)
+		return
+	}
 	if g.cfg.rules >= 6 && g.chance(0.35) {
 		g.randomFed(a)
 		return

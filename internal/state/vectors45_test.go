@@ -31,11 +31,16 @@ import (
 // vectorSeeds6 (randomLogRules(seed, logLength45, 6)) reach every federation situation reached6 reports of the first
 // 400 seeds: a child created, conflicted, rejected, still open and passed, active, forked and retired, a retirement
 // rejected, a rebind open, a task delegated and cited, anchors settled, after an exit too, a live swarm adopted and an
-// adoption refused, a parent.set applied and refused, and the federation policy set by vote.
+// adoption refused, a parent.set applied and refused, and the federation policy set by vote. vectorSeeds7
+// (randomLogRules(seed, logLength45, 7), written to state7/people/) reach every people situation reached7 reports of
+// the first 400 seeds: the root, admissions, each kind of change of binding and strike, keys reused, a recovery key
+// alone, keys retired, members joining and rotating to person keys, and person.unbind open, passed, applied,
+// rejected and conflicted.
 var (
 	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
 	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
 	vectorSeeds6 = []uint64{4, 8, 13, 20, 26, 71, 134, 299}
+	vectorSeeds7 = []uint64{54, 164, 200, 225, 378}
 )
 
 const logLength45 = 240
@@ -345,7 +350,10 @@ func describe4(g *gen) string {
 		b.WriteString(")")
 	}
 	found := reached4(g)
-	if g.fed != nil {
+	switch {
+	case g.cfg.rules >= 7:
+		found = reached7(g)
+	case g.fed != nil:
 		found = reached6(g)
 	}
 	if len(found) > 0 {
@@ -366,7 +374,11 @@ func stateFile45(seed uint64, rules int) (string, []byte) {
 		DefaultBeacon: testSigner.PublicKeyHex(),
 		Source:        fmt.Sprintf("internal/state randomLogRules(%d, %d, %d)", seed, logLength45, rules), Swarm: st.SwarmID,
 		Entries: entries, FinalState: string(final)}
-	return fmt.Sprintf("state%d/seed-%03d.json", rules, seed), conformance.Encode(f)
+	name := fmt.Sprintf("state%d/seed-%03d.json", rules, seed)
+	if rules == 7 { // rules 7's random logs are its people piece's, beside its vectors
+		name = fmt.Sprintf("state7/people/seed-%03d.json", seed)
+	}
+	return name, conformance.Encode(f)
 }
 
 func vectorFiles45(t *testing.T) (map[string][]byte, []skippedVector) {
@@ -381,6 +393,10 @@ func vectorFiles45(t *testing.T) (map[string][]byte, []skippedVector) {
 	}
 	for _, seed := range vectorSeeds6 {
 		name, data := stateFile45(seed, 6)
+		files[name] = data
+	}
+	for _, seed := range vectorSeeds7 {
+		name, data := stateFile45(seed, 7)
 		files[name] = data
 	}
 	var skipped []skippedVector
