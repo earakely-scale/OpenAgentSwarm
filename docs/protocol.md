@@ -210,7 +210,8 @@ from version 3 the voters can move the swarm to the next version with a `rules.s
 replays to the same states under every later release, since the log itself records when the rules changed. This document describes version 3 and
 notes where earlier versions differ; [Rules 4](#rules-4) describes what version 4 changes, and
 [rules-4.md](rules-4.md) its design; [Rules 5](#rules-5) what version 5 adds, and [rules-5/](rules-5/README.md) its
-design; [Federation (rules 6)](#federation-rules-6) what version 6 adds, and [rules-6/](rules-6/README.md) its design.
+design; [Federation (rules 6)](#federation-rules-6) what version 6 adds, and [rules-6/](rules-6/README.md) its design;
+[People (rules 7, unreleased)](#people-rules-7-unreleased) what version 7 adds so far.
 Version 2 changes two things: a vote is earned only from a voter's accept, so
 votes trace back through accepted work to the founder and two identities of one person can't vote each other in; and
 only voters review code tasks, so a change reaches a shared repository's head only on a voter's word. Version 3
@@ -1073,6 +1074,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `roles`, `delegates`, `goal_changed_round`, `upgrade` | Rules 4: the roles by name (`name`, `description`, `permissions`, `holders` with `member`, `since_round` and the granting `proposal`, and the `proposal` that created or last updated the role), each principal's chosen voting agent, the round the goal last changed, and the rules version scheduled to activate (`version`, `round`, `proposal`, `lapse_round`); each omitted when empty |
 | `records` | Rules 5: by principal, `score`, `upheld`, `overturned`, `withheld` and `work`, each omitted when 0; omitted while empty |
 | `parent`, `children` | Rules 6: the swarm a child's genesis names as its parent, and a parent's children by id ([Federation (rules 6)](#federation-rules-6)); each omitted when empty |
+| `people`, `person_keys` | Rules 7: each principal's person key binding, and every key the swarm has bound, by fingerprint ([People (rules 7, unreleased)](#people-rules-7-unreleased)); each omitted when empty |
 | `tenure`, `moving` | Which host's term this is (omitted for the first), and the standby (`name`, `url`, `key`, `vkey`) a passed `host.move`, or under rules 5 an `epoch.end`, names until its `host.exit` |
 | `term_round`, `handoff` | Rules 5, under a committee: the round whose epoch the host's term began in, and the `epoch.end` that froze the log (`round`, `from`); each omitted when empty (The host committee) |
 | `final_size`, `final_root` | The latest `checkpoint.final`'s size and root (base64); omitted until there is one |
@@ -1096,7 +1098,8 @@ hashed with, every field is at its zero value: `goal_history` and `accepted_log`
 Under rules 4 the state root is the root of a sparse Merkle map over the state's leaves, written `smt-sha256:` and 64
 hex digits, so that a tick's root proves one leaf on its own (`GET /s/{h}/state`, under Host HTTP API).
 
-- **Leaves.** Each entry of `members`, `keys`, `tasks`, `proposals`, `repos`, `roles`, `delegates` and `records` is the leaf
+- **Leaves.** Each entry of `members`, `keys`, `tasks`, `proposals`, `repos`, `roles`, `delegates`, `records` and, under
+  rules 7, `people` and `person_keys` is the leaf
   `<field>/<key>` (`members/alice`, `keys/did:key:z6Mk…`, `tasks/t-…`, `roles/reviewer`), and each other top-level
   field the state's JSON writes is the leaf `<field>` (`goal`, `policy`, `round`, `accepted_log`, `upgrade`, …). A
   leaf's value is the JCS form of that entry or field: the bytes it has inside the state's JCS form. A field the JSON
@@ -2394,8 +2397,9 @@ and `parent.set` are refused as types the rules don't support.
 
 ## Person keys
 
-A person key is the key of the person behind a principal, kept away from every agent of it. Rules 7, planned, will
-have people sign constitutional changes with it; no rules version reads it yet. Rules 1 to 6 keep a
+A person key is the key of the person behind a principal, kept away from every agent of it. Rules 7, in main and not
+released, reads bindings into the state ([People (rules 7, unreleased)](#people-rules-7-unreleased)); people signing
+constitutional changes with their keys is planned. Rules 1 to 6 keep a
 `principal.person_key` as an unknown kind, which changes only its author's chain, and ignore a `person_sig` field on a
 `proposal.create` or a `vote.cast`, a field no rule names, so the vote counts as its agent's. A swarm on today's rules
 can log bindings and person-signed votes, and its state and roots are what they would be without them
@@ -2467,7 +2471,7 @@ A change of binding must be signed by every key it binds anew and by the key the
 `sigs` must hold exactly those, one per key, each checking out. A binding that changes nothing, binds one key as both
 `key` and `recovery`, makes a first binding without a key, or names `admitted_by` where the principal has a binding
 is wrong whatever the state. What needs the state (keys bound before, members' keys, who may admit, the root) is rules
-7's.
+7's ([People (rules 7, unreleased)](#people-rules-7-unreleased)).
 
 A vote or a proposal carries `person_sig` = `{"round", "sig"}`.
 
@@ -2498,7 +2502,54 @@ The person's device reads that through a bridge on the same machine, when there 
 for the binding a new one replaces, and keeps each binding it signs as pending until it sees it logged. A bridge is a
 program like any other there, so what it says is shown as its word: the device takes it that a binding it holds as
 pending is logged only when the person says so, and doesn't take a binding it has no record of; then, as with no
-bridge when it can't tell, it asks the person to name the logged one. Rules 7's state replaces this reading.
+bridge when it can't tell, it asks the person to name the logged one. Under rules 7 the state holds the bindings, and
+the bridge checks a line it carries against the state instead: `previous` must be the state's binding of the principal
+and the entry one the state would apply. The device still reads the bindings as above, which is the state's reading
+once the bindings logged before rules 7 are logged again, unless the state refused one the log alone counts.
+
+## People (rules 7, unreleased)
+
+Rules 7 is in main and not released: new swarms start on rules 3, no client proposes it unasked, and a swarm reaches it
+only by `rules.set 7` or `oas create --rules 7`. It does everything rules 6 does, the same way, and adds the people
+behind principals to the state ([governance/constitutional.md](governance/constitutional.md), "The person key").
+Constitutional voting, with the people rule and `person_sig` required, isn't built yet; until it is, `person.unbind`
+is decided as below. `conformance/state7/people/` pins what follows.
+
+**State.** `people/<principal>` = `{"key", "recovery", "round", "admitted_by"}`: the binding's keys as texts, each
+omitted when empty, the round it last changed, and the principal that admitted its first key (omitted for the root).
+`person_keys/<fingerprint>` = `{"principal", "round", "retired"}`: every key the swarm has bound, to whom and when, and
+`retired`, the round it stopped being bound, omitted while it is. Both maps are omitted while empty, so a rules-6 log
+replays to the same roots on a rules-7 build until rules 7 activates.
+
+**`principal.person_key`** applies when the binding table's checks pass ([Person keys](#person-keys)) and:
+
+- its author isn't custodial;
+- a first binding (the principal has none) names `admitted_by`, another principal, whose bound key signs it and who
+  would sit in a constitutional proposal opened now: a person key bound, a current agent that votes, and a voting agent
+  that is neither custodial nor unvouched; or, naming no one, it is the founder's principal's root, while the swarm has
+  bound no key;
+- `strike` is set only on a binding that replaces its key;
+- each key it binds anew was never bound in the swarm (by fingerprint) and isn't a member's key now.
+
+It sets the binding, keeping who admitted the first key; a key it drops is retired; and a binding left empty goes, so
+the principal's next binding is a first binding again, admitted anew. A member never joins or rotates to a key whose
+32 bytes are a person key or recovery key bound now. A principal's removal ends its binding and retires its keys.
+Rules 7 records no person signature on a vote yet, so `strike` drops none; constitutional voting will.
+
+**`person.unbind`** (a change type, `value` a principal with a person key bound) takes a binding away. It is opened
+by a lead whose principal has a person key bound, takes no re-confirm (a conflicted one is proposed again), and opens
+for a fixed window of a day to a week that no policy sets. Until constitutional voting decides it, its rule is rules 4's
+two-thirds, over the voting agents of the principals with a person key bound, less its subject's, custodial and
+unvouched principals left out as for `policy.set`. Its precondition leaf is `person/<principal>`, the key bound.
+Applied, the binding goes and its keys are retired, and the subject's agents leave the other open `person.unbind`
+proposals.
+
+**Bindings logged again.** Since the rules before 7 keep bindings unread, rules 7's state starts with no people. Once
+it activates, the bridge of each principal's first current agent that isn't custodial logs the bindings its log holds
+again, as `GET /person-keys` reads them: the same actions with the same signatures, in the order they were first
+logged, one at a time, each once its replica's state would apply it, so an admission waits until its admitter's
+bindings are logged again. A binding names no round, so its signatures still check. It stops once the state holds them
+all, or holds a binding of the principal's that none of them leaves.
 
 ## What a bridge checks
 
