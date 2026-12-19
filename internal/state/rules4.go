@@ -183,6 +183,9 @@ func (s *State) checkPrincipalClaim(c PrincipalClaim, key string) error {
 // The policy's durations, with their defaults.
 
 func (s *State) window(key string) Window {
+	if constitutional(key) {
+		return constitutionalWindow
+	}
 	if w, ok := s.Policy.Windows[key]; ok {
 		return w
 	}
@@ -553,7 +556,7 @@ func (s *State) dormantAgent(m *Member) bool {
 func excludesCustodial(typ string) bool {
 	switch typ {
 	case "member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind",
-		"child.adopt", "parent.set":
+		"child.adopt", "parent.set", "person.unbind":
 		return true
 	}
 	return false
@@ -888,6 +891,10 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		if s.RulesIn() >= 6 {
 			return s.checkChange6(typ, value)
 		}
+	case "person.unbind":
+		if s.RulesIn() >= 7 {
+			return s.checkUnbind(value)
+		}
 	}
 	return "", "", "", fmt.Errorf("change type %q is not supported", typ)
 }
@@ -941,6 +948,8 @@ func (s *State) leaves(typ, value string) []string {
 		return []string{"repo/" + name}
 	case "child.create", "child.retire", "child.rebind", "child.adopt", "parent.set":
 		return []string{childLeaf(typ, value)}
+	case "person.unbind":
+		return []string{"person/" + value}
 	}
 	return nil
 }
@@ -995,6 +1004,8 @@ func (s *State) leaf(key string) any {
 		return s.childStatus(rest)
 	case "parent":
 		return s.Parent
+	case "person":
+		return s.personLeaf(rest)
 	}
 	return nil
 }
@@ -1049,6 +1060,11 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 	if err != nil {
 		return "", err
 	}
+	if constitutional(typ) {
+		if err := s.canOpen7(mem, reconfirms); err != nil {
+			return "", err
+		}
+	}
 	for _, oid := range slices.Sorted(maps.Keys(s.Proposals)) {
 		if other := s.Proposals[oid]; other.Status == "open" && other.Type == typ && other.Value == value {
 			return "", errors.New("an identical proposal is already open")
@@ -1073,7 +1089,11 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 	} else {
 		w := s.window(window)
 		p.MinRound, p.MaxRound = satAdd(s.Round, w.Min), satAdd(s.Round, w.Max)
-		p.Electorate, p.Dormant, p.Third = s.electorate4(seatType(typ, rule), subject, p.MinRound)
+		if constitutional(typ) {
+			p.Electorate, p.Dormant, p.Third = s.seats7(typ, subject)
+		} else {
+			p.Electorate, p.Dormant, p.Third = s.electorate4(seatType(typ, rule), subject, p.MinRound)
+		}
 	}
 	if _, dup := s.Proposals[pid]; dup {
 		return "", errors.New("proposal id collision")
@@ -1458,6 +1478,8 @@ func (s *State) applyProposal4(p *Proposal) {
 		s.resetRepo(repo, keep, p.ID)
 	case "child.create", "child.retire", "child.rebind", "child.adopt", "parent.set":
 		conflict = s.applyChange6(p)
+	case "person.unbind":
+		s.unbind(p.Value)
 	}
 	switch {
 	case conflict != "":
@@ -1503,14 +1525,20 @@ func (s *State) ban(principal string) {
 		}
 	}
 	s.strike(gone)
+	if s.RulesIn() >= 7 {
+		s.endBinding(principal) // its binding ends with it
+	}
 }
 
 // strike takes agents out of every open proposal, and every lazy one still open to objection, whose electorate is the
 // vote's an objection turns it into: its electorate, votes, dormant list, objections and third, so its N goes down by
 // them.
-func (s *State) strike(agents []string) {
+func (s *State) strike(agents []string) { s.strikeWhere(agents, nil) }
+
+// strikeWhere is strike over the proposals only takes, every one when only is nil.
+func (s *State) strikeWhere(agents []string, only func(*Proposal) bool) {
 	for _, p := range s.Proposals { // each proposal's change depends only on itself
-		if p.Status != "open" && !p.objectable() {
+		if (p.Status != "open" && !p.objectable()) || (only != nil && !only(p)) {
 			continue
 		}
 		hit := false
@@ -1714,6 +1742,9 @@ func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, erro
 	}
 	if _, used := s.Keys[r.Key]; used {
 		return target.ID, errors.New("key already belongs to a member")
+	}
+	if err := s.personKeyFree(r.Key); err != nil {
+		return target.ID, err
 	}
 	s.touchMember(target)
 	target.Key = r.Key
