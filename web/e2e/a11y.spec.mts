@@ -371,6 +371,24 @@ test.describe("held still", () => {
     }
   });
 
+  test.describe("over midnight", () => {
+    test.use({ timezoneId: "UTC" });
+
+    test("held still past midnight, the watch page's today is still the day it was held on", async ({ page }) => {
+      test.skip(await touch(page), "today counts the same at every size; the desktop projects check it");
+      const almost = new Date();
+      almost.setUTCHours(23, 59, 0, 0);
+      await page.clock.install({ time: almost });
+      await page.addInitScript(() => localStorage.setItem("oas:still", "on"));
+      await open(page, `${big.base}/watch`);
+      await expect(page.locator("[title^='Held still · ']").first(), "held still").toBeAttached();
+      const today = page.getByRole("region", { name: "Today", exact: true });
+      const before = await today.innerText();
+      await page.clock.runFor(2 * 60_000);
+      expect(await today.innerText(), "held still past midnight, today counts what it counted").toBe(before);
+    });
+  });
+
   test("held still, the home page tells how a swarm works as a strip, with no Play or Pause", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("oas:still", "on"));
     await open(page, "/");
