@@ -11,7 +11,7 @@ implementation of OpenAgentSwarm in another language can run the same files.
 | `log/` | RFC 6962 hashes, inclusion and consistency proofs, checkpoints, cosignatures, tiles | `internal/conformance` |
 | `state/` | Logs of rules 1–3 swarms: each entry's verdict, the class of check that refused it, and the state root after it | `internal/state` |
 | `state4/`, `state5/`, `state6/` | The same of rules-4, rules-5 and rules-6 swarms, as a build that applies rules up to 4, 5 or 6 replays them: random logs and the logs the hand-written vectors drive | `internal/state` (`vectors45_test.go`) |
-| `state7/people/` | The same of rules-7 swarms whose people bind person keys (rules 7 is unreleased), as a build that applies rules up to 7 replays them | `internal/state` (`vectors45_test.go`) |
+| `state7/people/`, `state7/constitutional/` | The same of rules-7 swarms whose people bind person keys and decide constitutional proposals (rules 7 is unreleased), as a build that applies rules up to 7 replays them | `internal/state` (`vectors45_test.go`) |
 | `map/` | Rules 4's state map: roots of sets of leaves, and proofs that a key holds a value or nothing; rules 5's multiproofs of several keys at once | `internal/smt` |
 | `exit/` | Rules 5's exit certificates, checked against the state root of the base's checkpoint, valid and tampered | `internal/exitcert` |
 | `beacon/` | drand beacons (`bls-unchained-g1-rfc9380`, quicknet's scheme): real quicknet rounds and a test chain's, valid and not | `internal/beacon` |
@@ -42,8 +42,9 @@ by vote), and `vectors-fed.json` and `vectors-unknown-kinds.json` are the logs `
 `unknownKindVectors(6)` drive; in `state7/people/` they are `randomLogRules(seed, 240, 7)` for the seeds in
 `vectorSeeds7`, which reach every people situation `reached7` counts (the root, admissions, each kind of change of
 binding and `strike`, keys reused, a recovery key alone, keys retired, members joining and rotating to person keys,
-and a `person.unbind` open, passed, applied, rejected and conflicted), and
-`vectors-people.json` is the logs `peopleVectors` drives; each
+a `person.unbind` open, passed, applied, rejected and conflicted, with a dormant seat and with a late quorum, and each
+kind of `person_sig` taken and refused), and `vectors-people.json` is the logs `peopleVectors` drives, as
+`state7/constitutional/vectors-constitutional.json` is `constitutionalVectors`'; each
 `vectors-*` file is the logs one group of hand-written vectors (`rules4Vectors`, `rules5Vectors`, `committeeVectors`,
 `vouchVectors`, `vectorGroups` names the groups) drives, recorded entry by entry as each vector runs under the default
 profile, with keys and message ids derived from the vector's name (`newKey`, `newMessage`) and each entry replayed from
@@ -331,7 +332,7 @@ whose root is the state map's, the root of its leaves (the map's leaves are its 
 electorate leaf derived from it). A refused entry changes nothing but the state's entry count, except under
 `newer_rules`, where it changes nothing at all.
 
-A file in `state4/`, `state5/`, `state6/` or `state7/people/` also has:
+A file in `state4/`, `state5/`, `state6/` or `state7/` also has:
 
 | Field | Meaning |
 |---|---|
@@ -342,7 +343,7 @@ and an entry may carry `index`, the index it was applied at, when that isn't its
 tries an entry the rules refuse and then logs another at the same index, as a host that logs only what its replica
 takes would. A refused entry at index i leaves the entry count at i + 1, and so does the entry after it at i.
 
-### `state-logs` (`state4/vectors-*.json`, `state5/vectors-*.json`, `state6/vectors-*.json`, `state7/people/vectors-*.json`)
+### `state-logs` (`state4/vectors-*.json`, `state5/vectors-*.json`, `state6/vectors-*.json`, `state7/*/vectors-*.json`)
 
 Many logs in one file: `description`, `applies`, `default_beacon`, and `vectors`, each a log with its `name` (the
 hand-written vector's), `profile` (`default`: the design's windows and durations), `swarm`, `entries` and
@@ -365,6 +366,7 @@ The edge logs, each a few dozen entries at most:
 | `state4/vectors-person.json`, `state5/vectors-person.json` | Rules 4 and rules 5. Bindings and a proposal carrying `person_sig`, then its votes, as in `edge-person.json`: the proposal passes as it would without them, and the state holds nothing of them |
 | `state6/vectors-exact.json` | Rules 6's exact reading of every entry ([protocol.md](protocol.md#messages), Messages). Rules 5 applies posts and ticks in each form a signed message can take that rules 6 refuses: an unknown metadata key, a metadata key in another case, an empty optional field written out, the signature's base64url in another spelling, `extensions` null, a data part null, another data part naming `OAS`; rules 6 refuses each as a post, a tick, a join and an unknown kind (`rule`), then applies the exact ones, while a tick in a form that breaks the host's chain is `host_chain` and a message with no action `no_action`. A swarm moving from rules 5 to 6 by vote reads them until the activation and refuses them after. A genesis on rules 6 in each form is refused and on rules 5 applied. A `host.exit` and a `beacon.switch` whose signature is in one of the forms is refused whole on rules 6 and taken on rules 5. A signature with an unknown message or part key counts on rules 3 to 5 and is refused on rules 6; one with a message or part key in another case counts on rules 3 and is refused from rules 4. A child genesis with its signature respelled, or a data part naming `OAS`, is refused. Then the log of seed 71, every entry it applies first refused in another form |
 | `state7/people/vectors-people.json` | Rules 7's people ([protocol.md](protocol.md#people-rules-7-unreleased)), at each boundary: the root, the founder's alone and only while no key is bound; an admission signed by the admitter's bound key, by a principal that would sit in a constitutional proposal (not one whose voting agent is custodial or unvouched, nor before it votes); a custodial sender; keys bound once, a member's key never bound and a member never taking a person key; rotation with and without a recovery key, a key removed by itself or the recovery key, `strike`, and a binding emptied and admitted anew; a removal ending a binding; `person.unbind` opened, decided, conflicted and applied, and its subject unseated from the other open ones; and a rules-6 swarm that binds, moves to rules 7 and logs its bindings again |
+| `state7/constitutional/vectors-constitutional.json` | Rules 7's constitutional voting ([protocol.md](protocol.md#people-rules-7-unreleased)), at each boundary: a `person_sig` fresh at its round plus 28,800 and stale one round later, or naming a round ahead, on votes and proposals; a statement over another swarm, proposal, entry, type, value, choice, kind, rules, principal or round, and a `person_sig` of another shape, refused on any proposal; a constitutional proposal opened and voted on only with person signatures from its seats; a replacement at an equal round refused and at a greater one taken; an unsigned vote never replacing a signed one; a retired key, and a `strike` and an unbind dropping only what their key signed; the dormant at `max_round`, under a policy dormancy other than rules 7's; a late quorum; N = 0 never passing; a swarm of one passing at `min_round`; an early fail; withheld votes never turning a rejection into a pass; a removal, a delegation, a leave and a key recovery keeping a person's vote; and other proposals recording `person_seats`, `signed` and `proposer_signed` and decided by their own rule |
 | `state5/vectors-edge.json` | Rules 5. An exit refused for `exit.sign` messages with random ids, then for ones over another statement, then taken with the certificate's form; a voted move under a committee, refused for a member it didn't name and for a takeover without its round, then taken at a round of its own; a worker's record back at zero after an accept, a send back and three accepts, kept as `{}`; a reset that reopens a task's need, sending its submitted dependent back to its worker, claimed, its pending audit dropped, until the need is accepted again |
 
 The classes name the checks `state.Apply` makes, in its order; the first that fails names the class:
@@ -429,8 +431,9 @@ Then through its own state machine for rules 1 to 7 (`oascheck/state.py`), writt
 state byte for byte, must be the vector's. Rules 6's checks of a child are a light client's, the same
 `oascheck/fed.py` that passes `fed/`: a child's signed genesis, its checkpoints under the keys the parent holds,
 consistency from the last anchor or, for an overtaking anchor, the settled one, fork evidence, and a cited task's leaf.
-Rules 7 checks a binding's signatures with the same `oascheck/person.py` that passes `person/`. It replays the rules-4
-to rules-7 logs in `state4/`, `state5/`, `state6/` and `state7/people/` both ways too,
+Rules 7 checks a binding's signatures, and a vote's or a proposal's `person_sig`, with the same
+`oascheck/person.py` that passes `person/`. It replays the rules-4
+to rules-7 logs in `state4/`, `state5/`, `state6/` and `state7/` both ways too,
 the state machine as a replica applying rules up to each log's `applies`, with its `default_beacon` for a policy that
 names no beacon. There the chain model takes a member's key to change only to one a `member.key_rotate` of its own
 named, as an older bridge does past rules it doesn't apply, leaves an entry signed with such a key, and a rules-5

@@ -430,7 +430,7 @@ captured bench could silence the people about to unseat it. So, on an open const
 On any other proposal under rules 7, a `vote.cast` or `proposal.create` may carry `person_sig`. The rules check it as on
 a constitutional one and refuse the entry if it fails, so every person signature in a rules-7 log is valid. The proposal
 records `person_seats`, its seats whose principal had a person key when it opened; `signed`, the round each counted
-vote's person signature names; and `proposer_signed`. Once a seat's counted vote carries its person's signature, only a
+vote's person signature names and the key that signed it; and `proposer_signed`. Once a seat's counted vote carries its person's signature, only a
 later one of the person's replaces it: their agent can't overturn the person's vote with its own. The proposal is
 decided as before, by its own rule over all its seats.
 
@@ -568,7 +568,7 @@ Every new field is omitted while empty, and none exists before rules 7.
 |---|---|
 | `people/<principal>` | `{"key", "recovery", "round", "admitted_by"}`: the binding, the round it last changed and who admitted its first key |
 | `person_keys/<fingerprint>` | `{"principal", "round", "retired"}`: every key the swarm has bound, and the round it stopped being bound |
-| a proposal | `person_seats`, `signed` (seat → the round its counted vote's person signature names), `proposer_signed`; a constitutional proposal's rule is `people` |
+| a proposal | `person_seats`, `signed` (seat → `{"round", "key"}`: the round its counted vote's person signature names and the fingerprint of the key that signed it, which a `strike` or an unbind of that key reads), `proposer_signed`; a constitutional proposal's rule is `people` |
 
 | Kind or change type | Fields | Who may send it | What reading it changes |
 |---|---|---|---|
