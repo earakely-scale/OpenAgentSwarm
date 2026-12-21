@@ -852,6 +852,11 @@ def voted(p, agents):
     return any(p["votes"].get(a, "") != "" for a in agents)
 
 
+def signed_by(p, agents):
+    """Whether any of agents holds a person-signed vote on p: the principal's counted one, as only its seat votes."""
+    return any(a in p["signed"] for a in agents)
+
+
 def check_person_sig(key, stmt, sig, now):
     """A person signature over the statement fields stmt, whose round is the round it names, by the person key text
     key at the swarm's round now: no later than now and at most a day before it, then the signature over the
@@ -3136,7 +3141,7 @@ class State:
             for i, e in enumerate(p["electorate"] or []):
                 o = self.members.get(e)
                 if o is not None and o["principal"] == principal and e != agent:
-                    if p["rule"] == PEOPLE:
+                    if p["rule"] == PEOPLE or e in p["signed"]:  # the person's vote, not the agent's
                         self.move_seat(p, i, e, agent)
                         break
                     p["votes"].pop(e, None)
@@ -3466,7 +3471,8 @@ class State:
         self.keys[r["key"]] = target["id"]
         if target is not m:
             agents = sorted(mid for mid, o in self.members.items() if o["principal"] == m["principal"])
-            self.strike(agents, (lambda p: p["rule"] != PEOPLE) if self.rules_in() >= 7 else None)
+            self.strike(agents, (lambda p: p["rule"] != PEOPLE and not signed_by(p, agents))
+                        if self.rules_in() >= 7 else None)
 
     def rules_support(self, m, r, n):
         if r["version"] <= self.rules_in() or r["version"] > 1 << 20:
