@@ -1000,7 +1000,7 @@
         {
           "name": "vote-agreement",
           "type": "bool",
-          "usage": "add pairwise vote agreement and voting blocs to each swarm's governance view (/v1/swarms/{id}/governance), which say who votes with whom; left out when off"
+          "usage": "add pairwise vote agreement against chance, voting blocs and the largest against the seats that block a removal to each swarm's governance view (/v1/swarms/{id}/governance), which say who votes with whom; left out when off"
         }
       ],
       "examples": [

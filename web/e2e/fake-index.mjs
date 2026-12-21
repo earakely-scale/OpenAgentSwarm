@@ -834,6 +834,7 @@ export function build(now = new Date(), { scale = false } = {}) {
       entry: 40 + k * 7,
     }));
     persons.forEach((p, k) => k && (p.admitted_by = persons[k - 1].principal));
+    s.answeredFor = persons[3].agents;
     d.people = { checked_by: "index", root: persons[0].principal, persons };
     const personOf = new Map(persons.map((p) => [p.agents[0], p]));
 
@@ -921,8 +922,15 @@ export function build(now = new Date(), { scale = false } = {}) {
     const lat = [[18, 1500, 7200], [26, 2400, 10800], [31, 1800, 9000], [22, 3300, 14400], [40, 1200, 5400], [35, 2100, 8100], [29, 2700, 12600], [24, 1680, 6600], [33, 2520, 11700], [12, 960, 4200]];
     s.governance.review_latency = lat.map(([reviews, median_seconds, p90_seconds], k) => ({ day: day(9 - k), reviews, median_seconds, p90_seconds }));
     s.governance.reviewer_disagreement = { scored: 412, overturned: 23, rate_permille: 55 };
-    const pair = (a, b, shared, agreed) => ({ member: voters[a].id, with: voters[b].id, shared, agreed });
-    s.governance.votes = { proposals: ps.filter((p) => p.status !== "open").length, pairs: [pair(0, 3, 21, 20), pair(0, 1, 21, 19), pair(1, 3, 20, 18), pair(2, 4, 19, 11), pair(0, 2, 18, 9)], blocs: [{ voters: [voters[0].id, voters[1].id, voters[3].id].sort() }] };
+    const pair = (a, b, shared, agreed, chance_permille) => ({ member: voters[a].id, with: voters[b].id, shared, agreed, chance_permille });
+    // The removal line is the latest two-thirds vote's electorate, every voter seated, more than a third to block.
+    const line = ps.filter((p) => ["member.remove", "policy.set", "host.move", "rules.set"].includes(p.type)).sort((a, b) => b.opened.localeCompare(a.opened))[0];
+    s.governance.votes = {
+      proposals: ps.filter((p) => p.status !== "open").length,
+      pairs: [pair(0, 3, 21, 20, 520), pair(0, 1, 21, 19, 610), pair(1, 3, 20, 18, 580), pair(2, 4, 19, 11, 500), pair(0, 2, 18, 9, 470)],
+      blocs: [{ voters: [voters[0].id, voters[1].id, voters[3].id].sort() }],
+      removal: { proposal: line.id, opened: line.opened, electorate: voters.length, blocks: Math.floor(voters.length / 3) + 1, largest: 3 },
+    };
   }
 
   /** A task's thread as the index gives it: each step of its timeline as the action it was, each submission naming
@@ -2023,6 +2031,10 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
     if (PARTIAL_LATE.path.test(new URL(req.url ?? "/", "http://index").pathname)) setTimeout(reply, PARTIAL_LATE.ms);
     else reply();
   });
+  // Longer than any client keeps an idle connection (Node's agent and undici drop theirs within 5 s), so the site's
+  // proxy never sends a request on a connection the index is just closing, which it would answer 500, a socket hang up.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, host, () => {
