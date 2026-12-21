@@ -599,6 +599,21 @@ func (s *State) electorate4(typ, subject string, minRound uint64) (agents, dorma
 	return s.seats(typ, principals)
 }
 
+// RemovalSeats is the electorate a member.remove of the member given would get if opened now: its agents and which of
+// them are dormant. A removal seats no unvouched third, as member.remove is vouched-only. It is nil before rules 4 and
+// for a member no member.remove can name.
+func (s *State) RemovalSeats(member string) (agents, dormant []string) {
+	if s.RulesIn() < 4 {
+		return nil, nil
+	}
+	rule, window, subject, err := s.checkChange4("member.remove", member)
+	if err != nil {
+		return nil, nil
+	}
+	agents, dormant, _ = s.electorate4(seatType("member.remove", rule), subject, satAdd(s.Round, s.window(window).Min))
+	return agents, dormant
+}
+
 // seats is the electorate of a sorted list of principals: each one's voting agent now, custodial principals left out
 // of the types they don't vote on and elsewhere capped at half the others, the earliest joined first, and which of
 // the agents are dormant. Under rules 5's vouching, unvouched principals, custodial ones included, are seated as
