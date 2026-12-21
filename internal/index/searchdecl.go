@@ -252,7 +252,8 @@ func leanOutline(n int, line func(int) (string, int)) ([]decl, []scope) {
 			case f[0] == "namespace" && len(f) > 1:
 				space, depth := inner()
 				written := strings.Count(f[1], ".") + 1
-				if depth+written > maxNesting || len(space)+1+len(f[1]) > maxSpaceName {
+				// Frames count too, as empty parts (namespace ...) add frames and no depth.
+				if depth+written > maxNesting || len(frames)+written > maxNesting || len(space)+1+len(f[1]) > maxSpaceName {
 					// Too deep or too long a namespace to read: its end still closes it.
 					frames = append(frames, frame{space: space, parts: depth, event: -1, run: written})
 					break

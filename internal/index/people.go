@@ -200,8 +200,9 @@ func (a *peopleAcc) note(st *state.State, index int64, id, kind, author string, 
 // binding counts a principal.person_key as rules 7 will (constitutional.md, "Binding" and "Admission and the root"):
 // sent by a current agent of its principal that isn't custodial; signed as internal/person's Check asks, against the
 // binding the index counted last; a first binding the founder's principal's root while the swarm has bound no key, or
-// admitted by another principal whose key is bound and who would sit in a policy.set; and binding anew no key the swarm
-// ever bound, to any principal, and no member's key. One the index doesn't count changes nothing here.
+// admitted by another principal whose key is bound and who would sit in a policy.set; binding anew no key the swarm
+// ever bound, to any principal, and no member's key; and striking only when it replaces a key. One the index doesn't
+// count changes nothing here.
 func (a *peopleAcc) binding(st *state.State, index int64, author string, raw json.RawMessage) {
 	act, err := person.DecodeAction(raw)
 	m := st.Members[author]
@@ -213,6 +214,9 @@ func (a *peopleAcc) binding(st *state.State, index int64, author string, raw jso
 	var prev person.Binding
 	if cur != nil {
 		prev = person.Binding{Key: cur.key, Recovery: cur.recovery}
+	}
+	if act.Strike && (prev.Key == "" || act.Key == prev.Key) {
+		return
 	}
 	admitter, admitterFP := "", ""
 	if prev.Empty() {
