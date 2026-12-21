@@ -649,11 +649,23 @@ func tallyHiddenUntil(st *state.State, p *state.Proposal) uint64 {
 
 // Repo is a shared repository and its recent history.
 type Repo struct {
-	Name    string   `json:"name"`
-	Head    string   `json:"head"`
-	Steps   int      `json:"steps"`
-	Resets  int      `json:"resets,omitempty"`
-	Commits []Commit `json:"commits"`
+	Name       string      `json:"name"`
+	Head       string      `json:"head"`
+	Steps      int         `json:"steps"`
+	Resets     int         `json:"resets,omitempty"`
+	ResetVotes []ResetVote `json:"reset_votes,omitempty"`
+	Commits    []Commit    `json:"commits"`
+}
+
+// MaxResetVotes bounds the resets a repository lists, the latest kept.
+const MaxResetVotes = 20
+
+// ResetVote is a voted reset of a repository: a correction that took accepted changes back out of it.
+type ResetVote struct {
+	Proposal string `json:"proposal"`
+	At       string `json:"at,omitempty"`
+	Kept     int    `json:"kept"`
+	Dropped  int    `json:"dropped"`
 }
 
 // Commit is a commit on a repository's logged head, credited from its trailers and the task it closed.
@@ -1082,8 +1094,13 @@ func (t snap) detail(now uint64) Detail {
 	sort.Strings(names)
 	for _, n := range names {
 		r := st.Repos[n]
-		d.Repositories = append(d.Repositories, Repo{Name: r.Name, Head: r.Head, Steps: len(r.Steps),
-			Resets: len(r.Resets), Commits: append([]Commit{}, t.commits[n]...)})
+		rp := Repo{Name: r.Name, Head: r.Head, Steps: len(r.Steps), Resets: len(r.Resets),
+			Commits: append([]Commit{}, t.commits[n]...)}
+		for _, rs := range r.Resets[max(0, len(r.Resets)-MaxResetVotes):] {
+			rp.ResetVotes = append(rp.ResetVotes, ResetVote{Proposal: rs.Proposal, At: roundTime(rs.Round), Kept: rs.Kept,
+				Dropped: len(rs.Dropped)})
+		}
+		d.Repositories = append(d.Repositories, rp)
 	}
 	status := t.b.Status()
 	d.Integrity.Entries = st.Entries

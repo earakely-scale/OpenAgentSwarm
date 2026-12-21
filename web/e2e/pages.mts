@@ -79,6 +79,8 @@ export type Swarm = {
   decided?: { people: string; agents: string };
   /** On PEOPLE.swarm, the agents one person answers for, the first a voter's. */
   answeredFor?: string[];
+  /** On big, a task whose accepted change a reset vote took back out. */
+  undoneTask?: string;
   /** On big, a commit between two of Life/Growth.lean's changes that didn't touch it, and the change (from 0) a page
    * pinned there shows. */
   lifePinned?: { sha: string; step: number };
@@ -3530,6 +3532,15 @@ export const PAGES: Row[] = [
   { name: "thread", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/thread`, landmark: h1(), old: 404, slow: true },
   { name: "accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}`, landmark: h1(), act: all(diffFits, citeByKeys, reviewChecked) },
   { name: "waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}`, landmark: h1() },
+  // A task whose accepted change a reset vote took back out says so, naming the vote and the change. An older index
+  // tells no task what a reset did to it.
+  {
+    name: "task a vote undid",
+    path: (s) => !!s.undoneTask && `${s.base}/tasks/${enc(s.undoneTask)}`,
+    landmark: h1(),
+    says: old ? undefined : /A vote undid this task's accepted work\. p-[0-9a-f]+ reset \S+ .+ ago, taking its change [0-9a-f]{12} back out\./,
+    lacks: old ? /A vote undid/ : undefined,
+  },
   { name: "changes", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/changes`, landmark: h1(), slow: true, act: apart },
   { name: "changes of an accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}/changes`, landmark: h1(), act: old ? undefined : reviewByKeyboard, slow: true },
   { name: "changes of a waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}/changes`, landmark: h1(), slow: true },
@@ -4094,7 +4105,7 @@ function isoWeek(t: number) {
 
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
   const swarm = data.swarms.find((s) => s.summary.handle === handle)!;
-  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor } = swarm;
+  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor, undoneTask } = swarm;
   const d = process.env.E2E_MODE === "old" ? older(detail) : detail;
   const paths = (map?.files ?? []).map((f) => f.path);
   const nested = paths.filter((p) => p.includes("/"));
@@ -4130,6 +4141,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     proposal: d.proposals[0]?.id,
     decided,
     answeredFor,
+    undoneTask,
     lifePinned: handle === "big" ? lifeBetween(provSteps(data, swarm), detail.task_list, LIFE.growth) : undefined,
     day: new Date(started + (handle === "big" ? 3 * 86_400_000 : 0)).toISOString().slice(0, 10),
     today: data.now.toISOString().slice(0, 10),

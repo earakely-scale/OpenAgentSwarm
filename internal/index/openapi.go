@@ -582,6 +582,8 @@ var typeDocs = map[string]string{
 	"Artifact":       "A file a submission names, stored on the swarm's host by its digest.",
 	"TaskDetail":     "One task's page: everything in its board row, and what it asks, its latest submission, its thread and its change.",
 	"Submission":     "A task's latest submission.",
+	"Undo":           "A voted reset that took a task's accepted change back out of its repository.",
+	"ResetVote":      "A voted reset of a repository: a correction that took accepted changes back out of it.",
 	"Change":         "The code a task's submission adds to a repository, read from the index's mirror or, while it waits for review, from its bundle.",
 	"FileStat":       "One file's lines added and removed.",
 	"Related":        "A task linked to another.",
@@ -868,11 +870,17 @@ var fieldDocs = map[string]string{
 	"Proposal.tally_shows_at":           "When its tally shows.",
 	"Proposal.people":                   "What its people did; left out until the index has read it, and for a swarm the index doesn't follow.",
 
-	"Repo.name":    "The repository's name.",
-	"Repo.head":    "Its reviewed head: the commit of the latest accepted change no reset dropped, or empty before the first.",
-	"Repo.steps":   "Accepted changes it holds.",
-	"Repo.resets":  "Voted resets that dropped changes from it.",
-	"Repo.commits": "The latest 40 commits on its head, newest first.",
+	"Repo.name":        "The repository's name.",
+	"Repo.head":        "Its reviewed head: the commit of the latest accepted change no reset dropped, or empty before the first.",
+	"Repo.steps":       "Accepted changes it holds.",
+	"Repo.resets":      "Voted resets that dropped changes from it.",
+	"Repo.reset_votes": "The latest 20 of those resets, oldest first: the corrections that took accepted work back out of it.",
+
+	"ResetVote.proposal": "The repo.reset proposal that passed.",
+	"ResetVote.at":       "When it applied.",
+	"ResetVote.kept":     "The accepted changes it kept, counted from the repository's first.",
+	"ResetVote.dropped":  "The accepted changes after those that it took back out.",
+	"Repo.commits":       "The latest 40 commits on its head, newest first.",
 
 	"Commit.sha":         "The commit's id.",
 	"Commit.subject":     "Its message's first line, at most 200 bytes. Member-written.",
@@ -951,6 +959,11 @@ var fieldDocs = map[string]string{
 	"TaskDetail.thread":     "Everything logged on it, oldest first, the latest 400 at most: its creation, claims, submissions, reviews and messages.",
 	"TaskDetail.related":    "Tasks it needs, tasks that need it, and tasks either names by id, 50 at most.",
 	"TaskDetail.reviewers":  "The members who may review its waiting submission now, by the swarm's rule, 20 at most; those whose accept would count toward the worker's vote first.",
+	"TaskDetail.undone":     "Each voted reset that took its accepted change back out of its repository, oldest first: a correction, which reopened it.",
+
+	"Undo.proposal": "The repo.reset proposal that passed.",
+	"Undo.at":       "When it applied.",
+	"Undo.head":     "The head of the accepted change it dropped.",
 
 	"Submission.by":        "The member that submitted it.",
 	"Submission.time":      "When.",

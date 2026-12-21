@@ -150,7 +150,15 @@ export type Commit = {
   reviewer?: string;
 };
 
-export type Repo = { name: string; head: string; steps: number; resets?: number; commits: Commit[] };
+export type Repo = {
+  name: string;
+  head: string;
+  steps: number;
+  resets?: number;
+  /** The latest voted resets, oldest first, from an index that lists them: corrections that took accepted work back out. */
+  reset_votes?: { proposal: string; at?: string; kept: number; dropped: number }[];
+  commits: Commit[];
+};
 
 export type StandbyCheck = {
   name: string;
@@ -272,7 +280,11 @@ export type TaskDetail = Task & {
   related?: Related[];
   /** Who may review the waiting submission now, by the swarm's rule; `credits` when the accept counts toward the worker's vote. */
   reviewers?: { id: string; credits: boolean }[];
+  /** Each voted reset that took its accepted change back out, oldest first, from an index that says: a correction. */
+  undone?: Undo[];
 };
+
+export type Undo = { proposal: string; at?: string; head: string };
 
 export type TaskRef = { id: string; title: string; status: string; time?: string; decision?: string };
 

@@ -17,6 +17,7 @@ const enc = encodeURIComponent;
 const told = process.env.E2E_MODE !== "old";
 
 const FEEDS = SWARMS.flatMap((s) => [
+  { page: s.base, feed: `${s.base}/feed.xml` },
   { page: `${s.base}/agents/${enc(s.agent)}`, feed: `${s.base}/agents/${enc(s.agent)}/feed.xml` },
   { page: `${s.base}/results`, feed: `${s.base}/results/feed.xml` },
   ...(told

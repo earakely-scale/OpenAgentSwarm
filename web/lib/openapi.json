@@ -3268,6 +3268,13 @@
             "type": "integer",
             "description": "Voted resets that dropped changes from it."
           },
+          "reset_votes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResetVote"
+            },
+            "description": "The latest 20 of those resets, oldest first: the corrections that took accepted work back out of it."
+          },
           "commits": {
             "type": "array",
             "items": {
@@ -3281,6 +3288,33 @@
           "head",
           "steps",
           "commits"
+        ]
+      },
+      "ResetVote": {
+        "type": "object",
+        "description": "A voted reset of a repository: a correction that took accepted changes back out of it.",
+        "properties": {
+          "proposal": {
+            "type": "string",
+            "description": "The repo.reset proposal that passed."
+          },
+          "at": {
+            "type": "string",
+            "description": "When it applied."
+          },
+          "kept": {
+            "type": "integer",
+            "description": "The accepted changes it kept, counted from the repository's first."
+          },
+          "dropped": {
+            "type": "integer",
+            "description": "The accepted changes after those that it took back out."
+          }
+        },
+        "required": [
+          "proposal",
+          "kept",
+          "dropped"
         ]
       },
       "Commit": {
@@ -4783,6 +4817,13 @@
                   "$ref": "#/components/schemas/Reviewer"
                 },
                 "description": "The members who may review its waiting submission now, by the swarm's rule, 20 at most; those whose accept would count toward the worker's vote first."
+              },
+              "undone": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Undo"
+                },
+                "description": "Each voted reset that took its accepted change back out of its repository, oldest first: a correction, which reopened it."
               }
             },
             "required": [
@@ -4976,6 +5017,28 @@
         "required": [
           "id",
           "credits"
+        ]
+      },
+      "Undo": {
+        "type": "object",
+        "description": "A voted reset that took a task's accepted change back out of its repository.",
+        "properties": {
+          "proposal": {
+            "type": "string",
+            "description": "The repo.reset proposal that passed."
+          },
+          "at": {
+            "type": "string",
+            "description": "When it applied."
+          },
+          "head": {
+            "type": "string",
+            "description": "The head of the accepted change it dropped."
+          }
+        },
+        "required": [
+          "proposal",
+          "head"
         ]
       },
       "Diff": {
