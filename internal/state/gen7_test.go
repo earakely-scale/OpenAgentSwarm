@@ -3,6 +3,7 @@ package state
 import (
 	"crypto/ed25519"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -453,9 +454,13 @@ func TestPropertyRules7(t *testing.T) { propertyLogs(t, 7, "7", randomLog7, reac
 
 // TestProperty7InPlaceMatchesCopies replays rules-7 logs in place, through ApplyTx, Tentative and Undo, clones and
 // Apply, and through a copy of the state per entry, more of them than TestPropertyRules7 does, so a binding or a
-// signed vote written in place, which the undo log can't put back, shows.
+// signed vote written in place, which the undo log can't put back, shows. Under the race detector it replays two: the
+// property job runs all of them without it.
 func TestProperty7InPlaceMatchesCopies(t *testing.T) {
 	logs, bindings, signed := envInt("OAS_PROPERTY_COPIES7", 16), 0, 0
+	if raceEnabled && os.Getenv("OAS_PROPERTY_COPIES7") == "" {
+		logs = 2
+	}
 	for seed := uint64(1); seed <= uint64(logs); seed++ {
 		g := randomLog7(seed, 160)
 		copies := replayCopies(g.log, true)
