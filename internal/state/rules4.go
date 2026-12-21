@@ -1724,8 +1724,9 @@ func (s *State) delegate(mem *Member, act proto.Action) (string, error) {
 // seat makes agent its principal's agent in every open rules-4 proposal the principal votes on (and every lazy one
 // still open to objection), after a delegation or when the principal's voting agent left. The previous agent's vote
 // is dropped, since only the seated agent's counts. Where custodial principals don't vote and the new agent is
-// custodial, the principal is struck instead, as the electorate would have left it out. A people-rule proposal
-// (rules 7) moves the seat with its person's vote instead (moveSeat).
+// custodial, the principal is struck instead, as the electorate would have left it out. Under rules 7 a seat whose
+// counted vote is person-signed, and any seat of a people-rule proposal, moves with its vote instead (moveSeat): the
+// agent didn't make that vote, its person did.
 func (s *State) seat(principal, agent string) {
 	custodial := s.Members[agent].Custodial
 	for _, p := range s.Proposals { // each proposal's change depends only on itself
@@ -1735,7 +1736,7 @@ func (s *State) seat(principal, agent string) {
 		for i, e := range p.Electorate {
 			if m := s.Members[e]; m != nil && m.Principal == principal && e != agent {
 				s.touchProposal(p)
-				if p.Rule == rulePeople {
+				if _, signed := p.Signed[e]; p.Rule == rulePeople || signed {
 					moveSeat(p, i, e, agent)
 					break
 				}
@@ -1762,7 +1763,8 @@ func (s *State) seat(principal, agent string) {
 
 // keyRotate replaces a member's key (rules 4): its own, or, as a key recovery, another current agent's of the same
 // principal, which strikes the principal from every open proposal since a stolen key may have voted, but under rules 7
-// a people-rule proposal, whose votes are its people's. Only the principal's voting agent recovers, so a stolen key of
+// not from a people-rule proposal or one where the principal's counted vote is person-signed, which no member key
+// made. Only the principal's voting agent recovers, so a stolen key of
 // another agent can't take the principal over. The new key signs the rotation (KeyRotateStatement at the message's
 // position n), so no rotation names a key its author doesn't hold.
 func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, error) {
@@ -1813,7 +1815,7 @@ func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, erro
 			}
 		}
 		if s.RulesIn() >= 7 {
-			s.strikeWhere(agents, func(p *Proposal) bool { return p.Rule != rulePeople })
+			s.strikeWhere(agents, func(p *Proposal) bool { return p.Rule != rulePeople && !signedBy(p, agents) })
 		} else {
 			s.strike(agents)
 		}

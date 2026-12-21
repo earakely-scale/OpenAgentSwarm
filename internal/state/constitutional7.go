@@ -15,7 +15,8 @@ import (
 // with its proposer's person signature and is decided by the people rule over seats7's seats, every constant fixed by
 // rules 7's text; a vote on it counts only with its person's signature, from a seat. Any other proposal under rules 7
 // may carry person signatures too: each is checked, a failing one refuses the entry, the proposal records them
-// (person_seats, signed, proposer_signed), and its own rule decides it. The functions are named after
+// (person_seats, signed, proposer_signed), and its own rule decides it, while a delegation, a leave or a key recovery
+// leaves a person-signed vote standing as on a people-rule proposal (seat, keyRotate). The functions are named after
 // formal/people/People.tla's operators: inWindow is InWindow, openOK7 and voteOK7 are OpenOK's and VoteOK's checks of
 // signatures, decide7 is Decide, and peopleCount's passEarly, failEarly and passMax are PassEarly, FailEarly and
 // PassMax over its nMax (NMax) and nLow (NLow).
@@ -299,6 +300,12 @@ func voted(p *Proposal, agents []string) bool {
 		}
 	}
 	return false
+}
+
+// signedBy reports whether any of agents holds a person-signed vote on p: the principal's counted one, as only its
+// seat votes.
+func signedBy(p *Proposal, agents []string) bool {
+	return slices.ContainsFunc(agents, func(a string) bool { _, ok := p.Signed[a]; return ok })
 }
 
 // strikeSigned is People.tla's Strike: it drops from every open proposal each counted vote that key, a key text,

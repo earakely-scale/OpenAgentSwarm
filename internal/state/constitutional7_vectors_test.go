@@ -502,6 +502,86 @@ func constitutionalVectors() []vector {
 			w.tickTo(p.MinRound)
 			w.want(pid, "applied")
 		}},
+		{"constitutional/a person-signed vote on another proposal moves with its seat on a delegation or a leave, and " +
+			"the agent seated can't replace it unsigned", func(c *vctx) {
+			w := c.peopleWorld("all", 3)
+			f, m0, m1, m2 := w.founder, w.by["m00"], w.by["m01"], w.by["m02"]
+			w.bindAll(k, m0, m1)
+			guard := w.joinCustodialUnder("m00-guard", m0)
+			b := w.joinUnder("m01-b", m1)
+			pol := w.open(f, "policy.set", `{"listed":false}`) // a type custodial principals don't vote on
+			w.castSigned(pol, "yes", m0, m1)
+			s0, s1 := w.p(pol).Signed["m00"], w.p(pol).Signed["m01"]
+			mustOK(c.t, w.apply(m0, map[string]any{"oas": "principal.delegate", "agent": guard.id}, ""))
+			mustOK(c.t, w.apply(m1, map[string]any{"oas": "member.leave"}, ""))
+			p := w.p(pol)
+			if fmt.Sprint(p.Electorate) != "[founder m00-guard m01-b m02]" || p.Votes["m00-guard"] != "yes" ||
+				p.Votes["m01-b"] != "yes" || len(p.Signed) != 2 || p.Signed["m00-guard"] != s0 ||
+				p.Signed["m01-b"] != s1 || fmt.Sprint(p.PersonSeats) != "[founder m00-guard m01-b]" {
+				c.t.Fatalf("the policy change after the cases: %+v", p)
+			}
+			mustFailWith(c.t, w.vote(guard, pol, "no"), "only a later signature of the person's replaces it")
+			mustFailWith(c.t, w.vote(b, pol, "no"), "only a later signature of the person's replaces it")
+			w.tickBy(1)
+			mustOK(c.t, w.voteWith(b, pol, "abstain", w.voteSig(b, k("m01"), pol, "abstain", w.st.Round)))
+			if sv := w.p(pol).Signed["m01-b"]; sv.Round != w.st.Round || sv.Key != s1.Key {
+				c.t.Fatalf("m01's next signature %+v", sv)
+			}
+			mustOK(c.t, w.voteSigned(f, pol, "yes"))
+			mustOK(c.t, w.vote(m2, pol, "yes"))
+			w.tickTo(p.MinRound)
+			w.want(pol, "applied")
+		}},
+		{"constitutional/a key recovery keeps a person-signed vote on another proposal, and its seat", func(c *vctx) {
+			w := c.peopleWorld("all", 2)
+			f, m0, m1 := w.founder, w.by["m00"], w.by["m01"]
+			w.bindAll(k, m0)
+			twin := w.joinUnder("m00-b", m0)
+			goal := w.open(f, "goal.set", "A goal m00's person votes on")
+			mustOK(c.t, w.voteSigned(m0, goal, "yes"))
+			sv := w.p(goal).Signed["m00"]
+			key := newKey()
+			mustOK(c.t, w.apply(m0, w.rotation(m0, twin.id, key), ""))
+			twin.key = key
+			p := w.p(goal)
+			if fmt.Sprint(p.Electorate) != "[founder m00 m01]" || p.Votes["m00"] != "yes" || p.Signed["m00"] != sv ||
+				fmt.Sprint(p.PersonSeats) != "[founder m00]" {
+				c.t.Fatalf("the goal after the recovery: %+v", p)
+			}
+			mustFailWith(c.t, w.vote(m0, goal, "no"), "only a later signature of the person's replaces it")
+			mustOK(c.t, w.vote(m1, goal, "yes"))
+			w.tickTo(p.MinRound) // two yes of three, m00's still its person's
+			w.want(goal, "applied")
+		}},
+		{"constitutional/an unsigned vote on another proposal is dropped on a delegation or a leave and struck on a key " +
+			"recovery, as under rules 4, while a person-signed one beside it stays", func(c *vctx) {
+			w := c.peopleWorld("all", 3)
+			f, m0, m1, m2 := w.founder, w.by["m00"], w.by["m01"], w.by["m02"]
+			w.bindAll(k, m0, m1, m2)
+			guard := w.joinCustodialUnder("m00-guard", m0)
+			b := w.joinUnder("m01-b", m1)
+			twin2 := w.joinUnder("m02-b", m2)
+			plain := w.open(f, "policy.set", `{"listed":false}`)
+			signed := w.open(f, "policy.set", `{"listed":true}`)
+			w.cast(plain, "yes", m0, m1, m2)
+			w.castSigned(signed, "yes", m0, m1, m2)
+			// m00 delegates to a custodial agent, m01's voting agent leaves, m02's voting agent recovers its twin's key
+			mustOK(c.t, w.apply(m0, map[string]any{"oas": "principal.delegate", "agent": guard.id}, ""))
+			mustOK(c.t, w.apply(m1, map[string]any{"oas": "member.leave"}, ""))
+			key := newKey()
+			mustOK(c.t, w.apply(m2, w.rotation(m2, twin2.id, key), ""))
+			twin2.key = key
+			if p := w.p(plain); fmt.Sprint(p.Electorate) != "[founder m01-b]" || len(p.Votes) != 0 ||
+				fmt.Sprint(p.PersonSeats) != "[founder m01-b]" {
+				c.t.Fatalf("the unsigned policy change after the cases: %+v", p)
+			}
+			if p := w.p(signed); fmt.Sprint(p.Electorate) != "[founder m00-guard m01-b m02]" || len(p.Votes) != 3 ||
+				len(p.Signed) != 3 {
+				c.t.Fatalf("the signed policy change after the cases: %+v", p)
+			}
+			mustOK(c.t, w.vote(b, plain, "no")) // the agent seated votes for itself, as before
+			mustFailWith(c.t, w.vote(guard, plain, "yes"), "not in this proposal's electorate")
+		}},
 		{"constitutional/other proposals record person_seats, signed and proposer_signed, and keep their own rule",
 			func(c *vctx) {
 				w := c.peopleWorld("all", 2)
