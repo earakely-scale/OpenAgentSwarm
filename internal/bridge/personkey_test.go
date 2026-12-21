@@ -178,11 +178,11 @@ func TestRelogged(t *testing.T) {
 	k := func(seed string) string { return persontest.Ed25519(persontest.Seed(seed)).Key.String() }
 	key, rec, key2, key3 := k("relog key"), k("relog recovery"), k("relog key 2"), k("relog key 3")
 	steps := []loggedAction{
-		{person.Action{Key: key, Recovery: rec}, "e1"},
-		{person.Action{Recovery: rec}, "e2"},
-		{person.Action{Key: key2, Recovery: rec}, "e3"},
-		{person.Action{}, "e4"},
-		{person.Action{Key: key3, AdmittedBy: "anon:bb"}, "e5"},
+		{person.Action{Key: key, Recovery: rec}, "entry-1"},
+		{person.Action{Recovery: rec}, "entry-2"},
+		{person.Action{Key: key2, Recovery: rec}, "entry-3"},
+		{person.Action{}, "entry-4"},
+		{person.Action{Key: key3, AdmittedBy: "anon:bb"}, "entry-5"},
 	}
 	fp := func(text string) string {
 		pk, err := person.ParseKey(text)
