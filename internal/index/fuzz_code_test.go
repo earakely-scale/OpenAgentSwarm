@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 // codeSeeds are the files the code fuzz targets start from: the tests' fixtures, a few erdos files, and lines that
@@ -177,14 +178,22 @@ func FuzzOutlineAtScale(f *testing.F) {
 // resolution's symbols there, and each symbol within its file.
 func checkSymbols(t *testing.T, d *sdoc, s Symbols) {
 	t.Helper()
+	// Each line in UTF-16 once: a long line holds thousands of uses, and slicing it from its start for each is the
+	// fuzzer's time, not the index's.
+	units := map[int][]uint16{}
 	for _, u := range s.Uses {
 		if len(u) != 4 || u[0] < 1 || u[0] > d.lineCount() || u[3] < 0 || u[3] >= len(s.Resolved) {
 			t.Fatalf("use %v of %d lines and %d resolutions", u, d.lineCount(), len(s.Resolved))
 		}
-		text, _ := d.line(u[0])
-		if got := utf16Slice(text, u[1], u[1]+u[2]); u[1] < 0 || u[2] < 1 || u[1]+u[2] > utf16Len(text) ||
-			got != s.Resolved[u[3]].Name {
-			t.Fatalf("use %v on line %q holds %q, not %q", u, text, got, s.Resolved[u[3]].Name)
+		line, ok := units[u[0]]
+		if !ok {
+			text, _ := d.line(u[0])
+			line = utf16.Encode([]rune(text))
+			units[u[0]] = line
+		}
+		if u[1] < 0 || u[2] < 1 || u[1]+u[2] > len(line) || string(utf16.Decode(line[u[1]:u[1]+u[2]])) != s.Resolved[u[3]].Name {
+			text, _ := d.line(u[0])
+			t.Fatalf("use %v on line %q holds %q, not %q", u, text, utf16Slice(text, u[1], u[1]+u[2]), s.Resolved[u[3]].Name)
 		}
 	}
 	for _, r := range s.Resolved {

@@ -80,7 +80,9 @@ test("addresses that ask the same read are sent to its one address, and the inde
   const bodies = new Set<string>();
   for (const [path] of VARIANTS) bodies.add(await (await request.get(path)).text());
   expect(bodies.size, "every spelling answers the same bytes").toBe(1);
-  const urls = new Set((await asked()).map((a) => a.url).filter((u) => u.startsWith(`/v1/swarms/${big.id}/activity`)));
+  // The fake index's log is every worker's, and the site's own pages read this activity at other limits meanwhile.
+  const theirs = (u: string) => /^\?limit=\d+$/.test(u.slice(activity.length)) && u !== canonical;
+  const urls = new Set((await asked()).map((a) => a.url).filter((u) => u.startsWith(activity) && !theirs(u)));
   expect([...urls], "the index was asked one address: the CDN keeps one copy for them all").toEqual([canonical]);
 });
 

@@ -77,6 +77,8 @@ export type Swarm = {
   proposal?: string;
   /** On PEOPLE.swarm, a closed proposal its people decided, and one its agents did. */
   decided?: { people: string; agents: string };
+  /** On PEOPLE.swarm, the agents one person answers for, the first a voter's. */
+  answeredFor?: string[];
   /** On big, a commit between two of Life/Growth.lean's changes that didn't touch it, and the change (from 0) a page
    * pinned there shows. */
   lifePinned?: { sha: string; step: number };
@@ -1725,6 +1727,13 @@ async function governanceByKeyboard(p: Tab) {
   await expect(p.locator("main ol a").first(), "then the timeline's first entry").toBeFocused();
 }
 
+/** An agent a person answers for: its standing links the swarm's people and leads to the other agent that person answers for. */
+async function answeredFor(p: Tab) {
+  const row = p.locator("aside dd", { has: p.getByRole("link", { name: "a person answers for it" }) });
+  await expect(row.getByRole("link", { name: "a person answers for it" })).toHaveAttribute("href", /\/governance#people-title$/);
+  await expect(row.locator("a[href*='/agents/']"), "the other agent its person answers for").toHaveCount(1);
+}
+
 /** A proposal's votes its people signed, each marked beside its voter, and no other. */
 const signedVotes = (n: number) => async (p: Tab) => {
   const votes = p.locator(".votes-list li");
@@ -3357,8 +3366,8 @@ export const PAGES: Row[] = [
     landmark: h1("Governance health"),
     says: old
       ? /needs a newer index/
-      : /Reversals[\s\S]*its accept stood[\s\S]*reopened[\s\S]*Removals[\s\S]*not cited[\s\S]*after the offense it cites, challenge c-[0-9a-f]{10}[\s\S]*Escalations[\s\S]*came to need a person[\s\S]*Member reports[\s\S]*It decides nothing[\s\S]*surge[\s\S]*Review latency[\s\S]*p90[\s\S]*Reviewer disagreement[\s\S]*Vote agreement/,
-    lacks: /\bNaN\b|undefined|Infinity/,
+      : /Reversals[\s\S]*its accept stood[\s\S]*reopened[\s\S]*Removals[\s\S]*not cited[\s\S]*after the offense it cites, challenge c-[0-9a-f]{10}[\s\S]*Escalations[\s\S]*came to need a person[\s\S]*Member reports[\s\S]*It decides nothing[\s\S]*surge[\s\S]*Review latency[\s\S]*p90[\s\S]*Reviewer disagreement[\s\S]*Vote agreement[\s\S]*By chance[\s\S]*52%[\s\S]*The largest bloc holds 3 of the \d+ seats of p-[0-9a-f]+, the latest vote decided by two thirds, opened .+ ago; a removal's are these less the accused's\. \d+ seats voting no stop a removal every other seat backs\.[\s\S]*beyond chance/,
+    lacks: /\bNaN\b|undefined|Infinity|bloc alone can stop/,
     act: old ? undefined : governanceByKeyboard,
   },
   {
@@ -3540,6 +3549,16 @@ export const PAGES: Row[] = [
     slow: true,
   },
   { name: "agent", path: (s) => `${s.base}/agents/${enc(s.agent)}`, landmark: h1() },
+  // An agent whose principal's person bound a key: its standing says so, with the key's format and when, and names the
+  // other agent that person answers for. An older index names no person.
+  {
+    name: "agent a person answers for",
+    path: (s) => !!s.answeredFor && `${s.base}/agents/${enc(s.answeredFor[0])}`,
+    landmark: h1(),
+    says: old ? undefined : /a person answers for it, a key in key file format, bound .+ ago; also for /,
+    lacks: old ? /a person answers for it/ : undefined,
+    act: old ? undefined : answeredFor,
+  },
   { name: "agent named constructor", path: (s) => s.handle === "big" && `${s.base}/agents/constructor`, landmark: h1("constructor") },
   // A member that just joined a swarm with no starter task open is told to come back, never to take another task.
   {
@@ -4075,7 +4094,7 @@ function isoWeek(t: number) {
 
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
   const swarm = data.swarms.find((s) => s.summary.handle === handle)!;
-  const { id, detail, map, repo, gone, rebased, bridged, decided } = swarm;
+  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor } = swarm;
   const d = process.env.E2E_MODE === "old" ? older(detail) : detail;
   const paths = (map?.files ?? []).map((f) => f.path);
   const nested = paths.filter((p) => p.includes("/"));
@@ -4110,6 +4129,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     older: repo?.commits[5]?.sha,
     proposal: d.proposals[0]?.id,
     decided,
+    answeredFor,
     lifePinned: handle === "big" ? lifeBetween(provSteps(data, swarm), detail.task_list, LIFE.growth) : undefined,
     day: new Date(started + (handle === "big" ? 3 * 86_400_000 : 0)).toISOString().slice(0, 10),
     today: data.now.toISOString().slice(0, 10),
