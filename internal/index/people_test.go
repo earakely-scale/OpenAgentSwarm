@@ -144,6 +144,8 @@ func TestPeopleBindingsAsRules7ReadsThem(t *testing.T) {
 	want("admitted by itself", "bob", "")
 	bind("bob", person.Binding{}, person.Action{Key: str(kB), AdmittedBy: pr("founder")}, kB)
 	want("an admission without the admitter's signature", "bob", "")
+	bind("bob", person.Binding{}, person.Action{Key: str(kB), AdmittedBy: pr("founder"), Strike: true}, kB, kF)
+	want("a first binding that strikes, replacing no key", "bob", "")
 	bind("bob", person.Binding{}, person.Action{Key: str(kB), AdmittedBy: pr("founder")}, kB, kF)
 	want("admitted by the founder", "bob", str(kB))
 
@@ -165,6 +167,11 @@ func TestPeopleBindingsAsRules7ReadsThem(t *testing.T) {
 	want("a new key", "alice", str(kA2))
 	bind("alice", person.Binding{Key: str(kA2)}, person.Action{Key: str(kA)}, kA, kA2)
 	want("a retired key bound again", "alice", str(kA2))
+	kR := personKey("alice recovery")
+	bind("alice", person.Binding{Key: str(kA2)}, person.Action{Key: str(kA2), Recovery: str(kR), Strike: true}, kA2, kR)
+	if b := a.bound[pr("alice")]; b == nil || b.key != str(kA2) || b.recovery != "" {
+		t.Fatalf("a strike that keeps its key: alice's binding %+v", b)
+	}
 	bind("dave", person.Binding{}, person.Action{Key: str(kD), AdmittedBy: pr("alice")}, kD, kA2)
 	want("dave", "dave", str(kD))
 	st.Members["dave"].Removed = true
