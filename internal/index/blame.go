@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -283,9 +284,10 @@ func parseIncremental(out []byte) ([][]int, []string, map[string]string) {
 				at[cur] = i
 				shas = append(shas, cur)
 			}
-			start, _ := strconv.Atoi(m[3])
-			n, _ := strconv.Atoi(m[4])
-			if start > 0 && n > 0 {
+			// A group whose last line no int holds is no file's, and adding it to a run would wrap.
+			start, err1 := strconv.Atoi(m[3])
+			n, err2 := strconv.Atoi(m[4])
+			if err1 == nil && err2 == nil && start > 0 && n > 0 && start <= math.MaxInt-n {
 				groups = append(groups, group{start, n, i})
 			}
 			continue
