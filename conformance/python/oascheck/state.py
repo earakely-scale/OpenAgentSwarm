@@ -3125,13 +3125,18 @@ class State:
             if not any(a in (p["electorate"] or []) for a in agents):
                 continue
             for a in agents:
-                p["electorate"] = without(p["electorate"], a)
-                p["votes"].pop(a, None)
-                p["signed"].pop(a, None)
-                p["dormant"] = without(p["dormant"], a)
-                p["objections"] = without(p["objections"], a)
-                p["third"] = without(p["third"], a)
-                p["person_seats"] = without(p["person_seats"], a)
+                self.unseat(p, a)
+
+    @staticmethod
+    def unseat(p, a):
+        """Takes agent a out of p: its seat, vote, signature, dormant mark, place in the third and objection."""
+        p["electorate"] = without(p["electorate"], a)
+        p["votes"].pop(a, None)
+        p["signed"].pop(a, None)
+        p["dormant"] = without(p["dormant"], a)
+        p["objections"] = without(p["objections"], a)
+        p["third"] = without(p["third"], a)
+        p["person_seats"] = without(p["person_seats"], a)
 
     def seat(self, principal, agent):
         custodial = self.members[agent]["custodial"]
@@ -4136,7 +4141,8 @@ class State:
 
     def strike_signed(self, principal, key):
         """People.tla's Strike: drops from every open proposal each counted vote that key, a key text, signed for
-        principal, keeping the seat."""
+        principal, keeping the seat; a custodial agent's seat on a proposal of another rule whose type custodial
+        principals don't vote on goes too, as rules 4 would have struck it when the seat moved there (seat)."""
         try:
             fp = person.parse_key(key).fingerprint()
         except person.Refused:
@@ -4145,11 +4151,14 @@ class State:
             p = self.proposals[pid]
             if p["status"] != "open":
                 continue
-            for e in p["electorate"] or []:
+            for e in list(p["electorate"] or []):
                 sv = p["signed"].get(e)
-                if sv is not None and sv["key"] == fp and self.members[e]["principal"] == principal:
+                m = self.members[e]
+                if sv is not None and sv["key"] == fp and m["principal"] == principal:
                     p["votes"].pop(e, None)
                     p["signed"].pop(e, None)
+                    if p["rule"] != PEOPLE and m["custodial"] and p["type"] in MARGIN:
+                        self.unseat(p, e)
 
     def check_unbind(self, value):
         b = self.people.get(value)

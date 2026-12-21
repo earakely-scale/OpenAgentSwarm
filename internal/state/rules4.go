@@ -1598,13 +1598,7 @@ func (s *State) strikeWhere(agents []string, only func(*Proposal) bool) {
 		}
 		s.touchProposal(p)
 		for _, a := range agents {
-			p.Electorate = without(p.Electorate, a)
-			delete(p.Votes, a)
-			delete(p.Signed, a)
-			p.Dormant = without(p.Dormant, a)
-			p.Objections = without(p.Objections, a)
-			p.Third = without(p.Third, a)
-			p.PersonSeats = without(p.PersonSeats, a)
+			unseat(p, a)
 		}
 	}
 }

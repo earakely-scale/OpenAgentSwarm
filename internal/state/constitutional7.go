@@ -302,6 +302,17 @@ func voted(p *Proposal, agents []string) bool {
 	return false
 }
 
+// unseat takes agent a out of p: its seat, vote, signature, dormant mark, place in the third and objection.
+func unseat(p *Proposal, a string) {
+	p.Electorate = without(p.Electorate, a)
+	delete(p.Votes, a)
+	delete(p.Signed, a)
+	p.Dormant = without(p.Dormant, a)
+	p.Objections = without(p.Objections, a)
+	p.Third = without(p.Third, a)
+	p.PersonSeats = without(p.PersonSeats, a)
+}
+
 // signedBy reports whether any of agents holds a person-signed vote on p: the principal's counted one, as only its
 // seat votes.
 func signedBy(p *Proposal, agents []string) bool {
@@ -309,7 +320,9 @@ func signedBy(p *Proposal, agents []string) bool {
 }
 
 // strikeSigned is People.tla's Strike: it drops from every open proposal each counted vote that key, a key text,
-// signed for principal, keeping the seat, so the person signs again with the key bound now.
+// signed for principal, keeping the seat, so the person signs again with the key bound now. A custodial agent's seat
+// on a proposal of another rule that custodial principals don't vote on goes too, as rules 4 would have struck it
+// when the seat moved to that agent with its signed vote (seat).
 func (s *State) strikeSigned(principal, key string) {
 	k, err := person.ParseKey(key)
 	if err != nil {
@@ -322,10 +335,14 @@ func (s *State) strikeSigned(principal, key string) {
 			continue
 		}
 		for _, e := range p.Electorate {
-			if sv, ok := p.Signed[e]; ok && sv.Key == fp && s.Members[e].Principal == principal {
+			m := s.Members[e]
+			if sv, ok := p.Signed[e]; ok && sv.Key == fp && m.Principal == principal {
 				s.touchProposal(p)
 				delete(p.Votes, e)
 				delete(p.Signed, e)
+				if p.Rule != rulePeople && m.Custodial && excludesCustodial(p.Type) {
+					unseat(p, e)
+				}
 			}
 		}
 	}

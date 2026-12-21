@@ -582,6 +582,57 @@ func constitutionalVectors() []vector {
 			mustOK(c.t, w.vote(b, plain, "no")) // the agent seated votes for itself, as before
 			mustFailWith(c.t, w.vote(guard, plain, "yes"), "not in this proposal's electorate")
 		}},
+		{"constitutional/a custodial seat a signed vote moved on a type custodial principals don't vote on goes when " +
+			"the person's strike or an unbind drops the vote, and a seat of another agent stays without it",
+			func(c *vctx) {
+				w := c.peopleWorld("all", 3)
+				f, m0, m1, m2 := w.founder, w.by["m00"], w.by["m01"], w.by["m02"]
+				w.bindAll(k, m0, m1, m2)
+				g0 := w.joinCustodialUnder("m00-guard", m0)
+				b1 := w.joinUnder("m01-b", m1)
+				g2 := w.joinCustodialUnder("m02-guard", m2)
+				unbind := w.openSigned(f, "person.unbind", w.principal(m2)) // seats: the founder, m00 and m01
+				w.castSigned(unbind, "yes", f, m0, m1)
+				// a policy change opened just before the unbind can apply, so it is open still when it does: the
+				// people rule's window is fixed, the policy's scales with the profile
+				w.tickTo(w.p(unbind).MinRound - 20)
+				pol := w.open(f, "policy.set", `{"listed":false}`)
+				w.castSigned(pol, "yes", m0, m1, m2)
+				for _, d := range [][2]*actor{{m0, g0}, {m1, b1}, {m2, g2}} {
+					mustOK(c.t, w.apply(d[0], map[string]any{"oas": "principal.delegate", "agent": d[1].id}, ""))
+				}
+				if p := w.p(pol); fmt.Sprint(p.Electorate) != "[founder m00-guard m01-b m02-guard]" || len(p.Signed) != 3 {
+					c.t.Fatalf("the policy change after the delegations: %+v", p)
+				}
+				// m00's person strikes: the custodial seat goes from the policy change, as rules 4 would have struck
+				// it at the delegation, and stays, without the vote, in the unbind, whose seats are its people's
+				mustOK(c.t, w.bind(m0, person.Action{Key: k("m00 2").Key.String(), Strike: true}, "", true, k("m00 2"),
+					k("m00")))
+				if p := w.p(pol); fmt.Sprint(p.Electorate) != "[founder m01-b m02-guard]" || p.Votes["m00-guard"] != "" ||
+					slices.Contains(p.PersonSeats, "m00-guard") {
+					c.t.Fatalf("the policy change after m00's strike: %+v", p)
+				}
+				if p := w.p(unbind); !slices.Contains(p.Electorate, "m00-guard") || p.Votes["m00-guard"] != "" {
+					c.t.Fatalf("the unbind after m00's strike: %+v", p)
+				}
+				mustFailWith(c.t, w.vote(g0, pol, "no"), "not in this proposal's electorate")
+				// m01's person strikes: m01-b isn't custodial, so its seat stays without the vote, and votes for itself
+				mustOK(c.t, w.bind(m1, person.Action{Key: k("m01 2").Key.String(), Strike: true}, "", true, k("m01 2"),
+					k("m01")))
+				if p := w.p(pol); !slices.Contains(p.Electorate, "m01-b") || p.Votes["m01-b"] != "" {
+					c.t.Fatalf("the policy change after m01's strike: %+v", p)
+				}
+				mustOK(c.t, w.vote(b1, pol, "no"))
+				w.castSigned(unbind, "yes", b1) // two yes of three seats
+				// the unbind applies, striking what m02's key signed: m02-guard's seat goes too
+				w.tickTo(w.p(unbind).MinRound)
+				w.want(unbind, "applied")
+				if p := w.p(pol); p.Status != "open" || fmt.Sprint(p.Electorate) != "[founder m01-b]" ||
+					len(p.Signed) != 0 {
+					c.t.Fatalf("the policy change after the unbind: %+v", p)
+				}
+				mustFailWith(c.t, w.vote(g2, pol, "yes"), "not in this proposal's electorate")
+			}},
 		{"constitutional/other proposals record person_seats, signed and proposer_signed, and keep their own rule",
 			func(c *vctx) {
 				w := c.peopleWorld("all", 2)
