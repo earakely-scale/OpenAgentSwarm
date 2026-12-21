@@ -169,12 +169,21 @@ type VotePair struct {
 }
 
 // BlockLine is the electorate of a swarm's latest vote decided by two thirds, as a removal is, and how many of its
-// seats voting no stop a removal every other seat backs, against the most of them one bloc holds.
+// seats voting no stop a removal every other seat backs, against the most of them one bloc holds: over every seat,
+// over the seats not dormant (dormant seats silent at the close leave the count), and under rules 5's vouching over
+// the vouched seats, whose yes must reach a quorum of their own.
 type BlockLine struct {
-	Proposal   string `json:"proposal"`
-	Electorate int    `json:"electorate"`
-	Blocks     int    `json:"blocks"`
-	Largest    int    `json:"largest"`
+	Proposal       string `json:"proposal"`
+	Opened         string `json:"opened,omitempty"`
+	Electorate     int    `json:"electorate"`
+	Blocks         int    `json:"blocks"`
+	Largest        int    `json:"largest"`
+	Dormant        int    `json:"dormant,omitempty"`
+	AwakeBlocks    int    `json:"awake_blocks,omitempty"`
+	LargestAwake   int    `json:"largest_awake,omitempty"`
+	Vouched        int    `json:"vouched,omitempty"`
+	VouchedBlocks  int    `json:"vouched_blocks,omitempty"`
+	LargestVouched int    `json:"largest_vouched,omitempty"`
 }
 
 // VoteBloc is voters joined by pairs that voted alike.
@@ -846,27 +855,57 @@ func twoThirdsVote(p *state.Proposal) bool {
 	return false
 }
 
-// blockLine is a two-thirds vote's electorate against the blocs. Two thirds pass with yes at the quorum and twice the
-// no, so with every other seat voting yes, b seats voting no stop a removal when 3b > n, or when the n-b left are under
-// the quorum.
+// blockLine is a two-thirds vote's electorate against the blocs.
 func blockLine(p *state.Proposal, blocs []VoteBloc) *BlockLine {
 	n := len(p.Electorate)
-	l := &BlockLine{Proposal: p.ID, Electorate: n, Blocks: min(n/3+1, n-state.Quorum(n)+1)}
-	seated := make(map[string]bool, n)
+	l := &BlockLine{Proposal: p.ID, Opened: roundTime(p.OpenedAt), Electorate: n, Blocks: fewestNo(n)}
+	seated, dormant, third := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range p.Electorate {
 		seated[e] = true
 	}
+	for _, e := range p.Dormant {
+		if seated[e] && !dormant[e] {
+			dormant[e] = true
+			l.Dormant++
+		}
+	}
+	for _, e := range p.Third {
+		third[e] = seated[e]
+	}
+	if l.Dormant > 0 {
+		l.AwakeBlocks = fewestNo(n - l.Dormant)
+	}
+	if len(p.Third) > 0 {
+		l.Vouched = n - len(p.Third)
+		l.VouchedBlocks = l.Vouched - state.Quorum(l.Vouched) + 1
+	}
 	for _, b := range blocs {
-		seats := 0
+		var seats, awake, vouched int
 		for _, v := range b.Voters {
 			if seated[v] {
 				seats++
+				if !dormant[v] {
+					awake++
+				}
+				if !third[v] {
+					vouched++
+				}
 			}
 		}
 		l.Largest = max(l.Largest, seats)
+		if l.Dormant > 0 {
+			l.LargestAwake = max(l.LargestAwake, awake)
+		}
+		if l.Vouched > 0 {
+			l.LargestVouched = max(l.LargestVouched, vouched)
+		}
 	}
 	return l
 }
+
+// fewestNo is how many of n seats voting no stop a two-thirds vote the other seats back: two thirds pass with yes at
+// the quorum and twice the no, so b no votes stop it when 3b > n, or when the n-b left are under the quorum.
+func fewestNo(n int) int { return min(n/3+1, n-state.Quorum(n)+1) }
 
 // governance is the replay of a swarm the index follows, made on first use, with its bridge; nil for a swarm it
 // doesn't follow.

@@ -929,7 +929,7 @@ export function build(now = new Date(), { scale = false } = {}) {
       proposals: ps.filter((p) => p.status !== "open").length,
       pairs: [pair(0, 3, 21, 20, 520), pair(0, 1, 21, 19, 610), pair(1, 3, 20, 18, 580), pair(2, 4, 19, 11, 500), pair(0, 2, 18, 9, 470)],
       blocs: [{ voters: [voters[0].id, voters[1].id, voters[3].id].sort() }],
-      removal: { proposal: line.id, electorate: voters.length, blocks: Math.floor(voters.length / 3) + 1, largest: 3 },
+      removal: { proposal: line.id, opened: line.opened, electorate: voters.length, blocks: Math.floor(voters.length / 3) + 1, largest: 3 },
     };
   }
 

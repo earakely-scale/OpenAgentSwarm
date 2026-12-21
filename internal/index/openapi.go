@@ -1285,10 +1285,17 @@ var fieldDocs = map[string]string{
 
 	"VoteBloc.voters": "Its voters, sorted.",
 
-	"BlockLine.proposal":   "The proposal whose electorate this is: the latest opened of those decided by two thirds, as member.remove, policy.set, host.move and rules.set are.",
-	"BlockLine.electorate": "Its seats.",
-	"BlockLine.blocks":     "The fewest of those seats whose no votes stop a removal every other seat votes for: two thirds need yes at the quorum and at least twice the no, so more than a third.",
-	"BlockLine.largest":    "The most of those seats one bloc holds; a bloc at blocks or more can keep any member it holds, or any other, from removal.",
+	"BlockLine.proposal":        "The proposal whose electorate this is: the latest opened of those decided by two thirds, as member.remove, policy.set, host.move and rules.set are.",
+	"BlockLine.electorate":      "Its seats.",
+	"BlockLine.blocks":          "The fewest of those seats whose no votes stop a removal every other seat votes for: two thirds need yes at the quorum and at least twice the no, so more than a third.",
+	"BlockLine.largest":         "The most of those seats one bloc holds; a bloc at blocks or more can stop any removal.",
+	"BlockLine.opened":          "When the proposal opened: its electorate is the swarm's as of then. A removal's leaves out the accused's own seats.",
+	"BlockLine.dormant":         "Seats dormant when it opened. Under rules 4 a dormant seat that doesn't vote leaves the count at the close, so fewer block.",
+	"BlockLine.awake_blocks":    "With the dormant seats silent, the fewest of the rest whose no votes stop a removal the others back.",
+	"BlockLine.largest_awake":   "The most seats not dormant one bloc holds.",
+	"BlockLine.vouched":         "Under rules 5's vouching, its vouched seats: every seat but its third. Their yes must reach a quorum of their own.",
+	"BlockLine.vouched_blocks":  "The fewest vouched seats whose no votes keep the vouched yes under that quorum, which stops a removal too.",
+	"BlockLine.largest_vouched": "The most vouched seats one bloc holds.",
 
 	"People.checked_by": "Who checked the bindings and signatures: index, this index from the log, until rules 7, whose state holds them, when it is rules.",
 	"People.root":       "The founder's principal, whose first binding no one admitted: every other person was admitted by one bound before. Left out while no key is bound.",

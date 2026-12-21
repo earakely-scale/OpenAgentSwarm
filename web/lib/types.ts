@@ -141,7 +141,21 @@ export type Person = {
 /** The person signature a counted vote carries, which the index checked. */
 export type VotePerson = { key: string; round: number; entry: number };
 /** A two-thirds vote's electorate, as a removal's is: the seats whose no stops a removal, against the most one bloc holds. */
-export type BlockLine = { proposal: string; electorate: number; blocks: number; largest: number };
+export type BlockLine = {
+  proposal: string;
+  opened?: string;
+  electorate: number;
+  blocks: number;
+  largest: number;
+  /** Seats dormant when it opened, and with them silent at the close, the fewest of the rest that block. */
+  dormant?: number;
+  awake_blocks?: number;
+  largest_awake?: number;
+  /** Under rules 5's vouching: the vouched seats, whose yes must reach a quorum of their own, and the fewest that block it. */
+  vouched?: number;
+  vouched_blocks?: number;
+  largest_vouched?: number;
+};
 
 export type Commit = {
   sha: string;

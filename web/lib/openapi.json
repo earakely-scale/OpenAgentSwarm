@@ -4432,6 +4432,10 @@
             "type": "string",
             "description": "The proposal whose electorate this is: the latest opened of those decided by two thirds, as member.remove, policy.set, host.move and rules.set are."
           },
+          "opened": {
+            "type": "string",
+            "description": "When the proposal opened: its electorate is the swarm's as of then. A removal's leaves out the accused's own seats."
+          },
           "electorate": {
             "type": "integer",
             "description": "Its seats."
@@ -4442,7 +4446,31 @@
           },
           "largest": {
             "type": "integer",
-            "description": "The most of those seats one bloc holds; a bloc at blocks or more can keep any member it holds, or any other, from removal."
+            "description": "The most of those seats one bloc holds; a bloc at blocks or more can stop any removal."
+          },
+          "dormant": {
+            "type": "integer",
+            "description": "Seats dormant when it opened. Under rules 4 a dormant seat that doesn't vote leaves the count at the close, so fewer block."
+          },
+          "awake_blocks": {
+            "type": "integer",
+            "description": "With the dormant seats silent, the fewest of the rest whose no votes stop a removal the others back."
+          },
+          "largest_awake": {
+            "type": "integer",
+            "description": "The most seats not dormant one bloc holds."
+          },
+          "vouched": {
+            "type": "integer",
+            "description": "Under rules 5's vouching, its vouched seats: every seat but its third. Their yes must reach a quorum of their own."
+          },
+          "vouched_blocks": {
+            "type": "integer",
+            "description": "The fewest vouched seats whose no votes keep the vouched yes under that quorum, which stops a removal too."
+          },
+          "largest_vouched": {
+            "type": "integer",
+            "description": "The most vouched seats one bloc holds."
           }
         },
         "required": [
