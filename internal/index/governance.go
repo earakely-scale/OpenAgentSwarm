@@ -38,11 +38,15 @@ const governanceBudget = 10 * time.Second
 const replaySlice = 250 * time.Millisecond
 
 // Bounds on what the opt-in vote agreement lists, and what makes a bloc: voters connected by pairs that shared at
-// least blocShared closed votes and agreed on nine in ten of them.
+// least blocShared closed votes, agreed on nine in ten of them, and beyond chance by more than half of what chance left
+// to agree on (Cohen's kappa over a half), so a swarm that votes yes on everything isn't one bloc.
 const (
 	MaxVotePairs = 500
 	blocShared   = 3
 )
+
+// twoThirds is rules 4's rule for the votes a removal's is decided by, as its proposals record it.
+const twoThirds = "two-thirds"
 
 // maxGovChallenges bounds the challenges a replay keeps to look up the one a removal's rationale cites.
 const maxGovChallenges = 100_000
@@ -146,20 +150,31 @@ type ReviewerDisagreement struct {
 	RatePermille uint64 `json:"rate_permille"`
 }
 
-// VoteAgreement is how alike voters voted on closed proposals.
+// VoteAgreement is how alike voters voted on closed proposals, and the blocs against the seats that block a removal.
 type VoteAgreement struct {
 	Proposals int        `json:"proposals"`
 	Pairs     []VotePair `json:"pairs"`
 	Capped    bool       `json:"capped,omitempty"`
 	Blocs     []VoteBloc `json:"blocs"`
+	Removal   *BlockLine `json:"removal,omitempty"`
 }
 
-// VotePair is two voters' yes and no votes on the same closed proposals.
+// VotePair is two voters' yes and no votes on the same closed proposals, and how often they would agree by chance.
 type VotePair struct {
-	Member string `json:"member"`
-	With   string `json:"with"`
-	Shared int    `json:"shared"`
-	Agreed int    `json:"agreed"`
+	Member         string `json:"member"`
+	With           string `json:"with"`
+	Shared         int    `json:"shared"`
+	Agreed         int    `json:"agreed"`
+	ChancePermille int    `json:"chance_permille"`
+}
+
+// BlockLine is the electorate of a swarm's latest vote decided by two thirds, as a removal is, and how many of its
+// seats voting no stop a removal every other seat backs, against the most of them one bloc holds.
+type BlockLine struct {
+	Proposal   string `json:"proposal"`
+	Electorate int    `json:"electorate"`
+	Blocks     int    `json:"blocks"`
+	Largest    int    `json:"largest"`
 }
 
 // VoteBloc is voters joined by pairs that voted alike.
@@ -705,7 +720,9 @@ func disagreement(st *state.State) *ReviewerDisagreement {
 }
 
 // voteAgreement compares every two voters' yes and no votes on the closed proposals they both voted on, abstentions
-// left out, and joins into blocs the voters whose pairs agreed on nine in ten of at least blocShared of them.
+// left out, each pair against the agreement two voters voting yes as often as they did on those would reach by chance;
+// joins into blocs the voters whose pairs agreed on nine in ten of at least blocShared of them and well beyond chance;
+// and measures the blocs against the seats that block a removal.
 func voteAgreement(st *state.State) *VoteAgreement {
 	ids := make([]string, 0, len(st.Proposals))
 	for id := range st.Proposals {
@@ -713,9 +730,18 @@ func voteAgreement(st *state.State) *VoteAgreement {
 	}
 	slices.Sort(ids)
 	out := &VoteAgreement{Pairs: []VotePair{}, Blocs: []VoteBloc{}}
-	pairs := map[[2]string]*VotePair{}
+	type count struct {
+		VotePair
+		yes, withYes int // of the shared votes, how many each of the two voted yes
+	}
+	pairs := map[[2]string]*count{}
+	var line *state.Proposal
 	for _, id := range ids {
 		p := st.Proposals[id]
+		if twoThirdsVote(p) && (line == nil || p.OpenedEntry > line.OpenedEntry ||
+			p.OpenedEntry == line.OpenedEntry && p.OpenedAt >= line.OpenedAt) {
+			line = p
+		}
 		if p.Status == "open" {
 			continue
 		}
@@ -732,14 +758,20 @@ func voteAgreement(st *state.State) *VoteAgreement {
 		slices.Sort(cast)
 		for i, x := range cast {
 			for _, y := range cast[i+1:] {
-				vp := pairs[[2]string{x, y}]
-				if vp == nil {
-					vp = &VotePair{Member: x, With: y}
-					pairs[[2]string{x, y}] = vp
+				c := pairs[[2]string{x, y}]
+				if c == nil {
+					c = &count{VotePair: VotePair{Member: x, With: y}}
+					pairs[[2]string{x, y}] = c
 				}
-				vp.Shared++
+				c.Shared++
+				if p.Votes[x] == "yes" {
+					c.yes++
+				}
+				if p.Votes[y] == "yes" {
+					c.withYes++
+				}
 				if p.Votes[x] == p.Votes[y] {
-					vp.Agreed++
+					c.Agreed++
 				}
 			}
 		}
@@ -754,10 +786,15 @@ func voteAgreement(st *state.State) *VoteAgreement {
 		parent[x] = x
 		return x
 	}
-	for _, vp := range pairs {
-		out.Pairs = append(out.Pairs, *vp)
-		if vp.Shared >= blocShared && vp.Agreed*10 >= vp.Shared*9 {
-			if x, y := find(vp.Member), find(vp.With); x != y {
+	for _, c := range pairs {
+		n := c.Shared
+		chance := c.yes*c.withYes + (n-c.yes)*(n-c.withYes) // the agreements chance gives, times n
+		c.ChancePermille = chance * 1000 / (n * n)
+		out.Pairs = append(out.Pairs, c.VotePair)
+		// Kappa over a half, times 2n*n: agreed beyond chance by more than half of what it left. Never when chance is
+		// all, as for two voters who voted yes on everything.
+		if n >= blocShared && c.Agreed*10 >= n*9 && 2*c.Agreed*n > n*n+chance {
+			if x, y := find(c.Member), find(c.With); x != y {
 				parent[max(x, y)] = min(x, y)
 			}
 		}
@@ -790,7 +827,45 @@ func voteAgreement(st *state.State) *VoteAgreement {
 		x, y := out.Blocs[i].Voters, out.Blocs[j].Voters
 		return len(x) > len(y) || len(x) == len(y) && x[0] < y[0]
 	})
+	if line != nil {
+		out.Removal = blockLine(line, out.Blocs)
+	}
 	return out
+}
+
+// twoThirdsVote says whether a proposal is decided by two thirds, as a removal is: by the rule it records under rules
+// 4, and by its type before.
+func twoThirdsVote(p *state.Proposal) bool {
+	if p.Rule != "" {
+		return p.Rule == twoThirds
+	}
+	switch p.Type {
+	case "member.remove", "policy.set", "host.move", "rules.set":
+		return true
+	}
+	return false
+}
+
+// blockLine is a two-thirds vote's electorate against the blocs. Two thirds pass with yes at the quorum and twice the
+// no, so with every other seat voting yes, b seats voting no stop a removal when 3b > n, or when the n-b left are under
+// the quorum.
+func blockLine(p *state.Proposal, blocs []VoteBloc) *BlockLine {
+	n := len(p.Electorate)
+	l := &BlockLine{Proposal: p.ID, Electorate: n, Blocks: min(n/3+1, n-state.Quorum(n)+1)}
+	seated := make(map[string]bool, n)
+	for _, e := range p.Electorate {
+		seated[e] = true
+	}
+	for _, b := range blocs {
+		seats := 0
+		for _, v := range b.Voters {
+			if seated[v] {
+				seats++
+			}
+		}
+		l.Largest = max(l.Largest, seats)
+	}
+	return l
 }
 
 // governance is the replay of a swarm the index follows, made on first use, with its bridge; nil for a swarm it

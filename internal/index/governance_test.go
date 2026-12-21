@@ -249,8 +249,11 @@ func TestGovernanceFromALog(t *testing.T) {
 		t.Fatalf("no votes with the switch on: %s", raw)
 	}
 	if g.Votes.Proposals != 3 || len(g.Votes.Pairs) != 1 || g.Votes.Pairs[0] != (VotePair{Member: "alice",
-		With: "founder", Shared: 1, Agreed: 1}) || len(g.Votes.Blocs) != 0 {
+		With: "founder", Shared: 1, Agreed: 1, ChancePermille: 1000}) || len(g.Votes.Blocs) != 0 {
 		t.Errorf("votes: %+v", g.Votes)
+	}
+	if l := g.Votes.Removal; l == nil || *l != (BlockLine{Proposal: removeDave, Electorate: 1, Blocks: 1}) {
+		t.Errorf("the line is the latest removal's electorate, the founder alone: %+v", l)
 	}
 	r.x.VoteAgreement = false
 	if _, raw = read(); bytes.Contains(raw, []byte(`"votes"`)) {
@@ -412,11 +415,14 @@ func TestGovernanceVotesAndRecords(t *testing.T) {
 	if p := pair("a", "d"); p.Shared != 2 || p.Agreed != 1 {
 		t.Errorf("a and d: %+v", p)
 	}
-	if v.Pairs[0] != (VotePair{Member: "a", With: "b", Shared: 4, Agreed: 4}) {
-		t.Errorf("the pair that shared most isn't first: %+v", v.Pairs)
+	if v.Pairs[0] != (VotePair{Member: "a", With: "b", Shared: 4, Agreed: 4, ChancePermille: 625}) {
+		t.Errorf("the pair that shared most isn't first, or its chance isn't 3 yes of 4 each: %+v", v.Pairs)
 	}
 	if len(v.Blocs) != 1 || !slices.Equal(v.Blocs[0].Voters, []string{"a", "b"}) {
 		t.Errorf("blocs: %+v", v.Blocs)
+	}
+	if v.Removal != nil {
+		t.Errorf("a line with no proposal decided by two thirds: %+v", v.Removal)
 	}
 
 	st.Records = map[string]*state.ReviewRecord{"p1": {Upheld: 7, Overturned: 1}, "p2": {Upheld: 1, Overturned: 1}}
@@ -459,5 +465,94 @@ func TestGovernanceForgetsIdleReplays(t *testing.T) {
 	x.forgetIdleGovernance(now)
 	if x.swarms["idle"].gov != nil || x.swarms["read"].gov != read {
 		t.Fatalf("after forgetting: idle %v, read %v", x.swarms["idle"].gov, x.swarms["read"].gov)
+	}
+}
+
+// TestVoteBlocsBeyondChance makes no bloc of voters who agree because everyone voted yes, and one of voters who voted
+// no together on the one proposal the rest passed.
+func TestVoteBlocsBeyondChance(t *testing.T) {
+	st := state.New()
+	st.SwarmID, st.Rules = "s", 4
+	for i := range 10 {
+		id := fmt.Sprintf("p-%d", i)
+		votes := map[string]string{"a": "yes", "b": "yes", "c": "yes", "d": "yes"}
+		if i == 0 {
+			votes["c"], votes["d"] = "no", "no"
+		}
+		st.Proposals[id] = &state.Proposal{ID: id, Status: "applied", Votes: votes}
+	}
+	v := voteAgreement(st)
+	for _, p := range v.Pairs {
+		want := map[string]int{"a b": 1000, "c d": 820, "a c": 900, "a d": 900, "b c": 900, "b d": 900}[p.Member+" "+p.With]
+		if p.ChancePermille != want {
+			t.Errorf("%s and %s: chance %d, want %d", p.Member, p.With, p.ChancePermille, want)
+		}
+	}
+	if len(v.Blocs) != 1 || !slices.Equal(v.Blocs[0].Voters, []string{"c", "d"}) {
+		t.Errorf("blocs: %+v; want c and d alone, a and b agreeing only as chance would", v.Blocs)
+	}
+}
+
+// TestVoteBlocsAgainstTheRemovalLine reads the line from the latest vote decided by two thirds, a removal's or any
+// other's, by the rule it records or, before rules 4, by its type, and counts a bloc's seats in it alone.
+func TestVoteBlocsAgainstTheRemovalLine(t *testing.T) {
+	seats := func(n int, first ...string) []string {
+		out := append([]string{}, first...)
+		for i := len(first); i < n; i++ {
+			out = append(out, fmt.Sprintf("v%02d", i))
+		}
+		return out
+	}
+	st := state.New()
+	st.SwarmID, st.Rules = "s", 4
+	for i := range 4 {
+		id := fmt.Sprintf("p-%d", i)
+		v := map[string]string{"a": "yes", "b": "yes", "c": "yes", "gone": "yes", "x": "no"}
+		if i%2 == 1 {
+			v = map[string]string{"a": "no", "b": "no", "c": "no", "gone": "no", "x": "yes"}
+		}
+		st.Proposals[id] = &state.Proposal{ID: id, Type: "goal.set", Rule: "majority", Status: "applied", Votes: v,
+			OpenedEntry: int64(10 + i), Electorate: seats(30)}
+	}
+	st.Proposals["p-old"] = &state.Proposal{ID: "p-old", Type: "member.remove", Rule: twoThirds, Status: "rejected",
+		OpenedEntry: 20, Electorate: seats(3, "a", "b", "c")}
+	st.Proposals["p-new"] = &state.Proposal{ID: "p-new", Type: "policy.set", Rule: twoThirds, Status: "open",
+		OpenedEntry: 30, Electorate: seats(12, "a", "b", "c")}
+	st.Proposals["p-zz"] = &state.Proposal{ID: "p-zz", Type: "member.remove", Rule: "majority", Status: "open",
+		OpenedEntry: 40, Electorate: seats(5)}
+	v := voteAgreement(st)
+	if len(v.Blocs) != 1 || !slices.Equal(v.Blocs[0].Voters, []string{"a", "b", "c", "gone"}) {
+		t.Fatalf("blocs: %+v", v.Blocs)
+	}
+	if l := v.Removal; l == nil || *l != (BlockLine{Proposal: "p-new", Electorate: 12, Blocks: 5, Largest: 3}) {
+		t.Errorf("line: %+v; want p-new's 12 seats, 5 to block, and the bloc's 3 seated, gone not among them", l)
+	}
+
+	legacy := state.New()
+	legacy.SwarmID, legacy.Rules = "s", 3
+	legacy.Proposals["p-1"] = &state.Proposal{ID: "p-1", Type: "member.remove", Status: "applied", OpenedAt: 5,
+		Electorate: seats(7)}
+	legacy.Proposals["p-2"] = &state.Proposal{ID: "p-2", Type: "goal.set", Status: "applied", OpenedAt: 9,
+		Electorate: seats(9)}
+	if l := voteAgreement(legacy).Removal; l == nil || *l != (BlockLine{Proposal: "p-1", Electorate: 7, Blocks: 3}) {
+		t.Errorf("rules 3: %+v; want p-1, a removal by its type", l)
+	}
+}
+
+// TestRemovalBlockersAreTheRulesFewest checks the line against two thirds as the rules decide it, yes at the quorum
+// and at least twice the no, every other seat voting yes: the fewest no votes that stop a removal.
+func TestRemovalBlockersAreTheRulesFewest(t *testing.T) {
+	for n := 1; n <= 300; n++ {
+		fewest := 0
+		for b := 0; b <= n; b++ {
+			yes := n - b
+			if !(yes >= state.Quorum(n) && 3*yes >= n && yes >= 2*b) {
+				fewest = b
+				break
+			}
+		}
+		if got := blockLine(&state.Proposal{Electorate: make([]string, n)}, nil).Blocks; got != fewest {
+			t.Errorf("%d seats: %d block, want %d", n, got, fewest)
+		}
 	}
 }

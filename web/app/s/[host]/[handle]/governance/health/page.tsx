@@ -15,7 +15,7 @@ import { unloaded } from "@/lib/missing";
 import { spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
-import type { Detail, EscalationDay, Governance } from "@/lib/types";
+import type { BlockLine, Detail, EscalationDay, Governance } from "@/lib/types";
 
 export const revalidate = 30;
 
@@ -344,9 +344,24 @@ function Disagreement({ g }: { g: Governance }) {
   );
 }
 
+/** The largest bloc against the seats that stop a removal, in the electorate of the latest vote decided by two thirds. */
+function BlockedRemoval({ d, l, blocs }: { d: Detail; l: BlockLine; blocs: number }) {
+  const listed = d.proposals.some((p) => p.id === l.proposal);
+  const vote = listed ? <IntentLink href={`${swarmPath(d)}/governance/${encodeURIComponent(l.proposal)}`}>{l.proposal}</IntentLink> : <span className="mono">{clip(l.proposal, 24)}</span>;
+  const enough = blocs > 0 && l.largest >= l.blocks;
+  return (
+    <p>
+      <strong className={enough ? s.warn : undefined}>{blocs === 0 ? "No bloc" : `The largest bloc holds ${l.largest}`}</strong> {blocs === 0 ? "among" : "of"} the{" "}
+      {plural(l.electorate, "seat")} of {vote}, the latest vote decided by two thirds, as removals are. {plural(l.blocks, "seat")} voting no{" "}
+      {l.blocks === 1 ? "stops" : "stop"} a removal every other seat backs{enough ? ", so this bloc alone can stop any removal." : "."}
+    </p>
+  );
+}
+
 function Agreement({ d, g }: { d: Detail; g: Governance }) {
   const v = g.votes;
   if (!v) return null;
+  const chance = v.pairs.some((x) => x.chance_permille !== undefined);
   return (
     <Group id="voting" title="How voters voted" note={`over ${plural(v.proposals, "closed proposal")}`}>
       <Area id="agreement" title="Vote agreement" wide sub={v.capped ? "the pairs that shared the most votes" : undefined}>
@@ -363,6 +378,11 @@ function Agreement({ d, g }: { d: Detail; g: Governance }) {
                 <th scope="col" style={{ padding: "4px 8px", fontWeight: 550, width: "5.5em", textAlign: "right" }}>
                   Agreed
                 </th>
+                {chance && (
+                  <th scope="col" style={{ padding: "4px 0 4px 8px", fontWeight: 550, width: "5em", textAlign: "right" }}>
+                    By chance
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -377,6 +397,11 @@ function Agreement({ d, g }: { d: Detail; g: Governance }) {
                   <td style={{ padding: "6px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                     {x.agreed} of {x.shared}
                   </td>
+                  {chance && (
+                    <td style={{ padding: "6px 0 6px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                      {x.chance_permille === undefined ? "" : `${Math.round(x.chance_permille / 10)}%`}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -396,9 +421,12 @@ function Agreement({ d, g }: { d: Detail; g: Governance }) {
             </ul>
           </>
         )}
+        {v.removal && <BlockedRemoval d={d} l={v.removal} blocs={v.blocs.length} />}
         <p className={s.aside}>
-          Each pair&apos;s yes and no votes on the closed proposals they both voted on, abstentions left out. A bloc is voters joined by pairs that agreed on nine in
-          ten of at least three shared votes.
+          Each pair&apos;s yes and no votes on the closed proposals they both voted on, abstentions left out.
+          {chance && " By chance is how often two voters would agree who voted yes as often as these two each did on those votes, but independently."} A bloc
+          is voters joined by pairs that agreed on nine in ten of at least three shared votes
+          {chance ? ", and beyond chance by more than half of what chance left them to agree on: voters who vote yes on everything agree by chance alone." : "."}
         </p>
       </Area>
     </Group>

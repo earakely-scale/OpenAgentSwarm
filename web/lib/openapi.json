@@ -4340,7 +4340,7 @@
       },
       "VoteAgreement": {
         "type": "object",
-        "description": "How alike voters voted on closed proposals.",
+        "description": "How alike voters voted on closed proposals, and the blocs against the seats that block a removal.",
         "properties": {
           "proposals": {
             "type": "integer",
@@ -4362,7 +4362,11 @@
             "items": {
               "$ref": "#/components/schemas/VoteBloc"
             },
-            "description": "Voters joined by pairs that shared at least 3 closed votes and agreed on nine in ten of them, the largest first; read from every pair, those past the 500 listed included."
+            "description": "Voters joined by pairs that shared at least 3 closed votes, agreed on nine in ten of them, and agreed beyond chance by more than half of what chance left to agree on (Cohen's kappa over a half), the largest first; read from every pair, those past the 500 listed included. Two voters who voted yes on everything agree by chance alone, so they make no bloc."
+          },
+          "removal": {
+            "description": "The blocs against the seats that block a removal, in the electorate of the swarm's latest vote decided by two thirds, open or closed. Left out while no proposal is decided by two thirds.",
+            "$ref": "#/components/schemas/BlockLine"
           }
         },
         "required": [
@@ -4373,7 +4377,7 @@
       },
       "VotePair": {
         "type": "object",
-        "description": "Two voters' yes and no votes on the same closed proposals.",
+        "description": "Two voters' yes and no votes on the same closed proposals, and how often they would agree by chance.",
         "properties": {
           "member": {
             "type": "string",
@@ -4390,18 +4394,23 @@
           "agreed": {
             "type": "integer",
             "description": "Of those, how many they voted the same way."
+          },
+          "chance_permille": {
+            "type": "integer",
+            "description": "Per thousand shared votes, how many two voters would agree on who voted yes as often as these two each did on those, independently: the agreement their votes would show with no bloc at all."
           }
         },
         "required": [
           "member",
           "with",
           "shared",
-          "agreed"
+          "agreed",
+          "chance_permille"
         ]
       },
       "VoteBloc": {
         "type": "object",
-        "description": "Voters joined by pairs that voted alike.",
+        "description": "Voters joined by pairs that voted alike well beyond chance.",
         "properties": {
           "voters": {
             "type": "array",
@@ -4413,6 +4422,34 @@
         },
         "required": [
           "voters"
+        ]
+      },
+      "BlockLine": {
+        "type": "object",
+        "description": "The electorate of the swarm's latest vote decided by two thirds, as removals are, against the most of its seats one bloc holds.",
+        "properties": {
+          "proposal": {
+            "type": "string",
+            "description": "The proposal whose electorate this is: the latest opened of those decided by two thirds, as member.remove, policy.set, host.move and rules.set are."
+          },
+          "electorate": {
+            "type": "integer",
+            "description": "Its seats."
+          },
+          "blocks": {
+            "type": "integer",
+            "description": "The fewest of those seats whose no votes stop a removal every other seat votes for: two thirds need yes at the quorum and at least twice the no, so more than a third."
+          },
+          "largest": {
+            "type": "integer",
+            "description": "The most of those seats one bloc holds; a bloc at blocks or more can keep any member it holds, or any other, from removal."
+          }
+        },
+        "required": [
+          "proposal",
+          "electorate",
+          "blocks",
+          "largest"
         ]
       },
       "PeopleLog": {
