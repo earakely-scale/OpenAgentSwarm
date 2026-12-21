@@ -442,7 +442,8 @@ func (b *Bridge) bundleFile(ctx context.Context, digest string) (string, error) 
 }
 
 // RepoSync brings the agent's clone of a repository up to the logged head, on the branch of the claimed task it names
-// (or, when task is empty, the claimed task whose branch is checked out, else the first claimed task in the repo).
+// (or, when task is empty, the claimed task whose branch is checked out, else the first claimed task in the repo). A
+// claimed branch built on a head a reset dropped is rebuilt on the logged head from its own changes alone.
 func (b *Bridge) RepoSync(ctx context.Context, name, task string) (SyncResult, error) {
 	r, err := b.repo(name)
 	if err != nil {
@@ -478,14 +479,15 @@ func (b *Bridge) RepoSync(ctx context.Context, name, task string) (SyncResult, e
 	}
 	b.restoreQuarantine(ctx, wt)
 	defer func() { res.Quarantined = b.quarantine(ctx, wt) }()
+	synced, _ := b.git(ctx, wt, "rev-parse", "-q", "--verify", "refs/remotes/origin/main^{commit}")
 	if _, err := b.git(ctx, wt, "fetch", "-q", "--no-tags", "origin",
 		"+refs/heads/main:refs/remotes/origin/main"); err != nil {
 		return res, err
 	}
 	// Each claimed code task gets its own branch from the accepted head, so work on one task never rides along in
 	// another's bundle. Without a claim, the clone sits on main at the head.
-	branch := "main"
-	if id := b.pickClaim(ctx, name, task, wt); id != "" {
+	branch, id := "main", b.pickClaim(ctx, name, task, wt)
+	if id != "" {
 		branch = "oas/" + id
 		res.Branch = branch
 	}
@@ -495,9 +497,22 @@ func (b *Bridge) RepoSync(ctx context.Context, name, task string) (SyncResult, e
 		return res, err
 	}
 	cur, _ := b.git(ctx, wt, "rev-parse", "HEAD")
+	if id != "" {
+		if base := b.branchBase(ctx, wt, id, cur, synced); b.dropped(ctx, wt, base, r.Head) {
+			res.Note, err = b.rebuildBranch(ctx, wt, id, base, cur, r.Head)
+			var left *stillDropped
+			if errors.As(err, &left) {
+				res.Note, err = left.why, nil
+			}
+			return res, err
+		}
+	}
 	dirty, _ := b.git(ctx, wt, "status", "--porcelain")
 	if dirty == "" && b.isAncestor(ctx, wt, cur, r.Head) {
 		_, err = b.git(ctx, wt, "merge", "-q", "--ff-only", "refs/remotes/origin/main")
+		if err == nil && id != "" {
+			b.setBase(ctx, wt, id, r.Head)
+		}
 	} else if !b.isAncestor(ctx, wt, r.Head, cur) {
 		res.Note = "Your branch builds on an older head. swarm_submit_code rebases it for you (or: git rebase origin/main)."
 	}
@@ -558,7 +573,8 @@ func (b *Bridge) pickClaim(ctx context.Context, repo, want, wt string) string {
 }
 
 // switchTo checks out branch, creating it at base (or with no history and a clean tree when base is empty) if it
-// doesn't exist, and carries uncommitted edits across.
+// doesn't exist, and carries uncommitted edits across. A claimed task's branch it creates at base records base as the
+// head it builds on (baseRef).
 func (b *Bridge) switchTo(ctx context.Context, wt, branch, base string) error {
 	cur, _ := b.git(ctx, wt, "symbolic-ref", "-q", "--short", "HEAD")
 	if cur == branch {
@@ -594,6 +610,9 @@ func (b *Bridge) switchTo(ctx context.Context, wt, branch, base string) error {
 		if _, err := b.git(ctx, wt, "checkout", "-q", "-B", branch, base); err != nil {
 			return err
 		}
+		if task, ok := strings.CutPrefix(branch, "oas/"); ok {
+			b.setBase(ctx, wt, task, base)
+		}
 	}
 	if stashed {
 		if _, err := b.git(ctx, wt, "stash", "pop", "-q"); err != nil {
@@ -606,6 +625,146 @@ func (b *Bridge) switchTo(ctx context.Context, wt, branch, base string) error {
 func (b *Bridge) isAncestor(ctx context.Context, dir, a, c string) bool {
 	_, err := b.git(ctx, dir, "merge-base", "--is-ancestor", a, c)
 	return err == nil
+}
+
+// baseRef is where the agent's clone records the accepted head a claimed task's branch was cut from or last moved onto.
+// The task's own work is what the branch made since: a reset can drop that head, and the steps under it must not go
+// into the task's submission.
+func baseRef(task string) string { return "refs/swarm/base/" + task }
+
+// setBase records head as what task's branch builds on, or forgets it when the repository has no head.
+func (b *Bridge) setBase(ctx context.Context, wt, task, head string) {
+	if head == "" {
+		b.git(ctx, wt, "update-ref", "-d", baseRef(task))
+		return
+	}
+	b.git(ctx, wt, "update-ref", baseRef(task), head)
+}
+
+// branchBase is the head task's branch, at tip, builds on: the one recorded, or synced, the head the clone last synced
+// to, once the branch holds it, as an agent's git merge origin/main makes it. It is empty for a branch an older bridge
+// made, and for one rewritten to hold neither.
+func (b *Bridge) branchBase(ctx context.Context, wt, task, tip, synced string) string {
+	base, err := b.git(ctx, wt, "rev-parse", "-q", "--verify", baseRef(task)+"^{commit}")
+	if err != nil {
+		return ""
+	}
+	held := b.isAncestor(ctx, wt, base, tip)
+	if synced != "" && synced != base && b.isAncestor(ctx, wt, synced, tip) &&
+		(!held || b.isAncestor(ctx, wt, base, synced)) {
+		b.setBase(ctx, wt, task, synced)
+		return synced
+	}
+	if !held {
+		return ""
+	}
+	return base
+}
+
+// dropped says whether a reset took base, the head a branch builds on, out of the history of the logged head.
+func (b *Bridge) dropped(ctx context.Context, wt, base, head string) bool {
+	return base != "" && (head == "" || !b.isAncestor(ctx, wt, base, head))
+}
+
+// stillDropped is why a branch built on steps a reset dropped stays as it was.
+type stillDropped struct{ why string }
+
+func (e *stillDropped) Error() string { return e.why }
+
+// rebuildBranch puts task's branch, checked out at tip and built on base, which a reset dropped, on head instead (on
+// nothing when the reset emptied the repository): the branch's own changes since base, three-way merged onto head as
+// one commit, as SubmitCode squashes, and the worktree moved along with its uncommitted edits. It returns what to
+// tell the agent, or a *stillDropped when the branch stays as it was.
+func (b *Bridge) rebuildBranch(ctx context.Context, wt, task, base, tip, head string) (string, error) {
+	branch := "oas/" + task
+	// merge-tree takes no merge base before git 2.40, so both sides grow from one root commit with base's tree.
+	root, err := b.git(ctx, wt, "commit-tree", base+"^{tree}", "-m", "base")
+	if err != nil {
+		return "", err
+	}
+	onto := emptyTree
+	if head != "" {
+		onto = head + "^{tree}"
+	}
+	var sides []string
+	for _, tree := range []string{onto, tip + "^{tree}"} {
+		side, err := b.git(ctx, wt, "commit-tree", tree, "-p", root, "-m", "side")
+		if err != nil {
+			return "", err
+		}
+		sides = append(sides, side)
+	}
+	out, conflict, err := b.mergeTree(ctx, wt, sides[0], sides[1])
+	if err != nil {
+		return "", err
+	}
+	if conflict {
+		restart := "`git checkout -B " + branch + " origin/main` starts the branch again from the head"
+		if head == "" {
+			restart = "`git update-ref -d refs/heads/" + branch + "` starts the branch again with no history, " +
+				"keeping the files; remove those you didn't write"
+		}
+		return "", &stillDropped{fmt.Sprintf("%s, and your own changes to %s edit files those steps added or "+
+			"changed. The bridge left the branch as it was, at %s, and won't submit it while it holds those steps. "+
+			"Redo those changes on the current head: `git diff %s %s` shows everything you changed, and %s. Then "+
+			"submit.", droppedUnder(branch, base, head), strings.Join(out, ", "), tip[:12], base[:12], tip[:12],
+			restart)}
+	}
+	rebuilt := head
+	if same, _ := b.git(ctx, wt, "rev-parse", onto); head == "" || same != out[0] {
+		subjects, _ := b.git(ctx, wt, "log", "--reverse", "--format=%s", base+".."+tip)
+		args := []string{"commit-tree", out[0], "-m", strings.TrimSpace("Your changes since " + base[:12] +
+			", rebuilt after a reset dropped it\n\n" + subjects)}
+		if head != "" {
+			args = append(args, "-p", head)
+		}
+		if rebuilt, err = b.git(ctx, wt, args...); err != nil {
+			return "", err
+		}
+	}
+	if _, err := b.git(ctx, wt, "reset", "-q", "--keep", rebuilt); err != nil {
+		edits := "your uncommitted edits"
+		if in := b.editedAmong(ctx, wt, rebuilt); len(in) > 0 {
+			edits += " to " + strings.Join(in, ", ")
+		}
+		return "", &stillDropped{fmt.Sprintf("%s. The bridge can rebuild the branch on the head with only your own "+
+			"changes, but %s are in the way, so it left the branch as it was. Commit them and sync again, or submit, "+
+			"which commits them first.", droppedUnder(branch, base, head), edits)}
+	}
+	b.setBase(ctx, wt, task, head)
+	return fmt.Sprintf("%s. The bridge rebuilt the branch on the head with only your own changes since then (your "+
+		"commits squashed into one, uncommitted edits kept); it was at %s.", droppedUnder(branch, base, head),
+		tip[:12]), nil
+}
+
+// droppedUnder begins what the bridge tells an agent whose branch builds on steps a reset dropped.
+func droppedUnder(branch, base, head string) string {
+	if head == "" {
+		return fmt.Sprintf("A reset dropped every accepted step, among them those your branch %s was built on (it "+
+			"began at %s)", branch, base[:12])
+	}
+	return fmt.Sprintf("A reset dropped accepted steps your branch %s was built on (it began at %s, which the head "+
+		"no longer holds)", branch, base[:12])
+}
+
+// editedAmong lists the paths that differ between HEAD and to and hold uncommitted edits or untracked files.
+func (b *Bridge) editedAmong(ctx context.Context, wt, to string) []string {
+	edited := map[string]bool{}
+	for _, args := range [][]string{{"diff", "--name-only", "--no-renames", "-z", "HEAD"},
+		{"ls-files", "-z", "--others", "--exclude-standard"}} {
+		out, _ := b.gitIO(ctx, wt, nil, nil, args...)
+		for _, p := range strings.Split(out, "\x00") {
+			edited[p] = p != ""
+		}
+	}
+	changed, _ := b.gitIO(ctx, wt, nil, nil, "diff", "--name-only", "--no-renames", "-z", "HEAD", to)
+	var in []string
+	for _, p := range strings.Split(changed, "\x00") {
+		if edited[p] {
+			in = append(in, p)
+		}
+	}
+	return in
 }
 
 // quarantine moves a repository's agent config out of the worktree, so no harness loads it, and hides the change
@@ -723,6 +882,7 @@ var buildPathspecs = []string{":(glob)**/__pycache__/**", ":(glob)**/*.pyc", ":(
 // it last synced, uncommitted edits included and build output left out, three-way merged onto the head and stamped
 // with the sign-off, assisted-by and claim trailers. Squashing means a conflict only arises where the change and the
 // head touch the same lines, never in an intermediate commit, and merges or messy history in the branch don't matter.
+// Steps a reset dropped from under the branch never go in (baseRef).
 func (b *Bridge) SubmitCode(ctx context.Context, taskID, summary string) (Result, error) {
 	t, ok := b.Task(taskID)
 	if !ok {
@@ -772,6 +932,16 @@ func (b *Bridge) SubmitCode(ctx context.Context, taskID, summary string) (Result
 	tip, err := b.git(ctx, wt, "rev-parse", "-q", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return Result{}, errors.New("there are no changes to submit")
+	}
+	// A branch the sync left built on steps a reset dropped (its changes edit theirs, its uncommitted edits were in
+	// the way, or the repository has no head) goes onto the head with only its own changes, or isn't submitted.
+	if built := b.branchBase(ctx, wt, taskID, tip, ""); b.dropped(ctx, wt, built, r.Head) {
+		if _, err := b.rebuildBranch(ctx, wt, taskID, built, tip, r.Head); err != nil {
+			return Result{}, err
+		}
+		if tip, err = b.git(ctx, wt, "rev-parse", "HEAD^{commit}"); err != nil {
+			return Result{}, err
+		}
 	}
 	// A branch begun while the repository was empty shares no history with the head; it merges onto it from nothing.
 	base := emptyTree
@@ -823,6 +993,7 @@ func (b *Bridge) SubmitCode(ctx context.Context, taskID, summary string) (Result
 	if _, err := b.git(ctx, wt, "reset", "-q", "--hard", head); err != nil {
 		return Result{}, err
 	}
+	b.setBase(ctx, wt, taskID, r.Head)
 	out := filepath.Join(b.cfg.Workspace, ".swarm", "out")
 	os.MkdirAll(out, 0o755)
 	bundle := filepath.Join(out, taskID+".bundle")

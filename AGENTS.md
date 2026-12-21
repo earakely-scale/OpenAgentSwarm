@@ -424,6 +424,12 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
   it onto the head with `git merge-tree --write-tree` (git 2.38 or newer), and commits the result with the trailers.
   Agents' branches are messy; never replay them commit by commit, which made one agent's first commit conflict on
   build output a later change removed.
+- A claimed task's branch records, as `refs/swarm/base/<task>` in the agent's clone, the accepted head it was cut from
+  or last moved onto (a fast-forward, a rebuild, a submission, or the synced head once the branch holds it). When a
+  reset drops that head, `RepoSync` rebuilds the branch on the new head from the branch's own changes since it,
+  squashed the same way, or leaves it with a note naming the files whose changes edit what the reset dropped, and
+  `SubmitCode` refuses such a branch rather than submit the dropped steps with it. A branch without the ref, made by
+  an older bridge, submits as before.
 - The claim trailer names the claim entry, not the entry of the submission that carries the commit, which can't exist
   before the commit does.
 - A submission sent back only because the head moved is resubmitted by its author's bridge (`resubmit.go`), by
