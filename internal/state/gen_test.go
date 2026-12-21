@@ -70,6 +70,7 @@ type gen struct {
 	reached   map[string]bool   // rules-4 situations the log reached that the final state doesn't show
 	seals     map[string]*gSeal // rules 5: what members' bridges keep of their sealed verdicts, by commitment
 	fed       *genFed           // rules 6: the child the generator creates and anchors (gen6_test.go)
+	people    *genPeople        // rules 7: the person keys the generator minted (gen7_test.go)
 }
 
 // gSeal is what a generated member's bridge keeps of a sealed rules-5 verdict until it reveals it.

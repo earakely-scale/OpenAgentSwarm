@@ -1,8 +1,9 @@
-"""The state machine of rules 1 to 6 (docs/protocol.md, The state machine, Governance, Rules 4 and the rules-5
-sections; docs/rules-4.md; docs/rules-5/; docs/rules-6/federation.md): each entry's verdict, the class of check that
-refused it, and the state whose JCS form hashes to the root, or under rules 4 the state map whose root it is. Written
-from the spec; where the spec left a rule open, the reference implementation's behavior decided it, and the spec now
-says so. Rules 6 checks a child swarm only as a light client does, through fed.py."""
+"""The state machine of rules 1 to 7 (docs/protocol.md, The state machine, Governance, Rules 4 and the rules-5
+sections, Rules 7; docs/rules-4.md; docs/rules-5/; docs/rules-6/federation.md; docs/governance/constitutional.md):
+each entry's verdict, the class of check that refused it, and the state whose JCS form hashes to the root, or under
+rules 4 the state map whose root it is. Written from the spec; where the spec left a rule open, the reference
+implementation's behavior decided it, and the spec now says so. Rules 6 checks a child swarm only as a light client
+does, through fed.py; rules 7 checks person keys' signatures through person.py."""
 
 import base64
 import hashlib
@@ -10,7 +11,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from . import bls, ed25519, exitcert, fed, jcs, note, smt, wire
+from . import bls, ed25519, exitcert, fed, jcs, note, person, smt, wire
 from .encoding import b64url_decode, b64url_encode
 
 SUPPORTED = 3
@@ -35,7 +36,10 @@ HEX64 = re.compile(r"^[0-9a-f]{64}\Z")
 RESERVED = {"system", "user", "owner", "admin", "host", "anthropic", "openai", "google", "claude", "codex", "gemini"}
 SPACE = set("\t\n\v\f\r \x85\xa0     　") | {chr(c) for c in range(0x2000, 0x200b)}
 MARGIN = {"member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind",
-          "child.adopt", "parent.set"}
+          "child.adopt", "parent.set", "person.unbind"}
+
+# Rules 7's constitutional change types, which only people decide; each opens for a day and closes within a week.
+CONSTITUTIONAL = {"person.unbind"}
 
 # Rules 4's windows (min, max) by change type, and its durations' defaults.
 WINDOWS = {"goal.set": (HOUR, 2 * DAY), "charter.set": (HOUR, 2 * DAY), "role.create": (HOUR, 2 * DAY),
@@ -856,6 +860,7 @@ class State:
         self.handoff = None
         self.records = {}
         self.parent, self.children = "", {}
+        self.people, self.person_keys = {}, {}
 
     # The state's JSON, which the root hashes (docs/protocol.md, State and the state root).
 
@@ -877,7 +882,9 @@ class State:
                               "upgrade": self.upgrade, "term_round": self.term_round, "handoff": self.handoff,
                               "records": {k: omit_empty(r) for k, r in self.records.items()},
                               "parent": self.parent,
-                              "children": {k: self._child_json(c) for k, c in self.children.items()}}))
+                              "children": {k: self._child_json(c) for k, c in self.children.items()},
+                              "people": {k: self._person_json(b) for k, b in self.people.items()},
+                              "person_keys": {k: self._person_key_json(x) for k, x in self.person_keys.items()}}))
         for k, r in st.get("repos", {}).items():
             r.update(name=k, head=self.repos[k]["head"], steps=self.repos[k]["steps"])
         return st
@@ -901,7 +908,8 @@ class State:
         JSON writes, a member's credits apart, and under rules 5 the exit electorate's leaf."""
         out = []
         for k, v in self.to_json().items():
-            if k in ("members", "keys", "tasks", "proposals", "repos", "roles", "delegates", "records", "children"):
+            if k in ("members", "keys", "tasks", "proposals", "repos", "roles", "delegates", "records", "children",
+                     "people", "person_keys"):
                 for key, x in v.items():
                     if k == "members" and "credits" in x:
                         out.append(("credits/" + key, jcs.canonical(x["credits"])))
@@ -1002,6 +1010,8 @@ class State:
         return sat(a, b) if self.rules_in() >= 4 else a + b
 
     def window(self, key):
+        if key in CONSTITUTIONAL:
+            return DAY, WEEK
         w = (self.policy["windows"] or {}).get(key)
         if w is not None:
             return w["min"], w["max"]
@@ -1275,6 +1285,8 @@ class State:
             self.task_reveal(m, self.read(act, kind))
         elif kind in ("child.anchor", "child.fork", "task.delegate", "task.cite") and self.rules_in() >= 6:
             getattr(self, kind.replace(".", "_"))(index, m, self.read(act, kind))
+        elif kind == "principal.person_key" and self.rules_in() >= 7:
+            self.bind(m)
         elif r4 and kind in ("proposal.contest", "principal.delegate", "member.key_rotate", "rules.support",
                              "beacon.switch") or (kind == "member.vouch" and self.rules_in() >= 5):
             getattr(self, kind.replace(".", "_"))(m, self.read(act, kind), n)
@@ -1662,6 +1674,7 @@ class State:
             raise rule("agent id %r is taken" % author)
         if key in self.keys:
             raise rule("key already belongs to a member")
+        self.person_key_free(key)
         if n != 1 or prev != "":
             raise rule("a join starts the author chain at n=1")
         if self.join["mode"] == "password":
@@ -2819,6 +2832,8 @@ class State:
             return MAJORITY, typ, ""
         if typ in ("child.create", "child.retire", "child.rebind", "child.adopt", "parent.set") and self.rules_in() >= 6:
             return self.check_change6(typ, value)
+        if typ == "person.unbind" and self.rules_in() >= 7:
+            return self.check_unbind(value)
         raise rule("change type %r is not supported" % typ)
 
     @staticmethod
@@ -2897,6 +2912,8 @@ class State:
             return ["repo/" + value.partition("@")[0]]
         if typ in ("child.create", "child.retire", "child.rebind", "child.adopt", "parent.set"):
             return [self.child_leaf(typ, value)]
+        if typ == "person.unbind":
+            return ["person/" + value]
         return []
 
     def leaf_value(self, key):
@@ -2939,6 +2956,8 @@ class State:
             return None if c is None else c["status"]
         if kind == "parent":
             return self.parent
+        if kind == "person":
+            return self.person_leaf(rest)
         return None
 
     def leaf_hash(self, key):
@@ -2957,6 +2976,8 @@ class State:
             if self.round > sat(old["conflicted_round"], self.duration("reconfirm_rounds")):
                 raise rule("too late to re-confirm %s" % old["id"])
         r, window, subject = self.check_change4(typ, value)
+        if typ in CONSTITUTIONAL:
+            self.can_open7(m, reconfirms)
         self.no_identical(typ, value)
         pid = "p-" + eid[7:17]
         p = self.new_proposal(pid, typ, value, rationale, m, eid)
@@ -2973,8 +2994,11 @@ class State:
         else:
             mn, mx = self.window(window)
             p["min_round"], p["max_round"] = sat(self.round, mn), sat(self.round, mx)
-            p["electorate"], p["dormant"], p["third"] = self.electorate4(VOTER_SEATS if r == VOTER_GRANT else typ,
-                                                                         subject, p["min_round"])
+            if typ in CONSTITUTIONAL:
+                p["electorate"], p["dormant"], p["third"] = self.seats7(typ, subject)
+            else:
+                p["electorate"], p["dormant"], p["third"] = self.electorate4(VOTER_SEATS if r == VOTER_GRANT else typ,
+                                                                             subject, p["min_round"])
         if pid in self.proposals:
             raise rule("proposal id collision")
         self.proposals[pid] = p
@@ -3039,9 +3063,11 @@ class State:
     def objectable(p):
         return p["rule"] == LAZY and p["status"] in ("passed", "provisional")
 
-    def strike(self, agents):
+    def strike(self, agents, only=None):
+        """Takes agents out of every open proposal, and every lazy one still open to objection, that only takes (every
+        one when only is None)."""
         for p in self.proposals.values():
-            if p["status"] != "open" and not self.objectable(p):
+            if (p["status"] != "open" and not self.objectable(p)) or (only is not None and not only(p)):
                 continue
             if not any(a in (p["electorate"] or []) for a in agents):
                 continue
@@ -3089,6 +3115,8 @@ class State:
                 self.leave(m)
                 gone.append(mid)
         self.strike(gone)
+        if self.rules_in() >= 7:
+            self.end_binding(principal)
 
     def decide4(self, p):
         if p["rule"] == LAZY:
@@ -3261,6 +3289,8 @@ class State:
                 self.reset_repo(repo, keep, p["id"])
         elif typ in ("child.create", "child.retire", "child.rebind", "child.adopt", "parent.set"):
             conflict = self.apply_change6(p)
+        elif typ == "person.unbind":
+            self.unbind(value)
         if conflict:
             p["status"], p["result"], p["conflicted_round"] = "conflicted", conflict, self.round
         elif p["rule"] == LAZY and self.round < p["max_round"]:
@@ -3363,6 +3393,7 @@ class State:
             raise rule("proof: not the new key's signature of this rotation")
         if r["key"] in self.keys:
             raise rule("key already belongs to a member")
+        self.person_key_free(r["key"])
         target["key"] = r["key"]
         self.keys[r["key"]] = target["id"]
         if target is not m:
@@ -3896,6 +3927,162 @@ class State:
         t["status"] = "accepted"
         t["citation"] = {"child": c["id"], "task": ct["child_task"], "size": c["settled"]["size"],
                          "state": c["settled"]["state"], "entry": index}
+
+    # Rules 7's people (docs/governance/constitutional.md, "The person key"), named as formal/people/People.tla names
+    # them: bind is Bind (bind_ok's checks, then bind_do), new_keys New, first First, seatable Seatable, strike_signed
+    # Strike and unbind Unbind.
+
+    @staticmethod
+    def _person_json(b):
+        return dict(omit_empty({"key": b["key"], "recovery": b["recovery"], "admitted_by": b["admitted_by"]}),
+                    round=b["round"])
+
+    @staticmethod
+    def _person_key_json(k):
+        out = {"principal": k["principal"], "round": k["round"]}
+        if k["retired"] is not None:
+            out["retired"] = k["retired"]
+        return out
+
+    def binding(self, p):
+        b = self.people.get(p)
+        return {"key": b["key"], "recovery": b["recovery"]} if b else {"key": "", "recovery": ""}
+
+    def first(self, p):
+        return p not in self.people
+
+    @staticmethod
+    def new_keys(prev, nxt):
+        """The keys a change of binding binds anew: nxt's keys that prev doesn't hold."""
+        return [k for k in (nxt["key"], nxt["recovery"]) if k and k not in (prev["key"], prev["recovery"])]
+
+    def seatable(self, q):
+        """Whether q would sit in a constitutional proposal opened now: a person key bound, a current agent that votes,
+        and a voting agent rules 4's electorate seats for a type custodial and unvouched principals don't vote on."""
+        b = self.people.get(q)
+        if b is None or not b["key"] or not self.principal_votes(q):
+            return False
+        return len(self.seats("person.unbind", [q])[0] or []) == 1
+
+    def seats7(self, typ, subject):
+        return self.seats(typ, [p for p in sorted(self.people) if p != subject and self.people[p]["key"]
+                                and self.principal_votes(p)])
+
+    def root_due(self, p):
+        f = self.members.get(self.founder)
+        return f is not None and f["principal"] == p and not self.person_keys
+
+    def member_key(self, pub):
+        did = wire.did_key(pub)
+        mid = self.keys.get(did)
+        return mid is not None and mid in self.members and self.members[mid]["key"] == did
+
+    def bound_person_key(self, pub):
+        for p in sorted(self.people):
+            for t in (self.people[p]["key"], self.people[p]["recovery"]):
+                if t and person.parse_key(t).pub == pub:
+                    return p
+        return ""
+
+    def person_key_free(self, did):
+        """Under rules 7, refused for a member key that is a person key bound now."""
+        if self.rules_in() < 7:
+            return
+        p = self.bound_person_key(wire.parse_did_key(did))
+        if p:
+            raise rule("key is a person key bound to %s; a key is never both a person's and a member's" % p)
+
+    def bind(self, m):
+        self.read(self._act, "")
+        try:
+            a = person.action_fields(self._raw)
+            self.bind_ok(m, a)
+        except person.Refused as e:
+            raise rule("principal.person_key: %s" % e)
+        self.bind_do(m["principal"], a)
+
+    def bind_ok(self, m, a):
+        if m["custodial"]:
+            raise rule("a custodial agent sends no binding: its principal's person key is a person's")
+        p = m["principal"]
+        prev = self.binding(p)
+        admitter = ""
+        if self.first(p):
+            if not a["admitted_by"] and not self.root_due(p):
+                raise rule("a first binding names admitted_by: only the founder's principal binds without one, and "
+                           "only while the swarm has bound no key")
+            if a["admitted_by"] == p:
+                raise rule("a principal doesn't admit itself")
+            if a["admitted_by"]:
+                b = self.people.get(a["admitted_by"])
+                admitter = b["key"] if b else ""
+                if admitter and not self.seatable(a["admitted_by"]):
+                    raise rule("%s would hold no seat in a constitutional proposal opened now, so it admits no one" %
+                               a["admitted_by"])
+        person.check_binding(self.swarm, p, prev, self._raw, admitter)
+        if a["strike"] and (not prev["key"] or a["key"] == prev["key"]):
+            raise rule("strike drops the votes a replaced key signed, and this binding replaces no key")
+        for t in self.new_keys(prev, a):
+            k = person.parse_key(t)
+            if k.fingerprint() in self.person_keys:
+                raise rule("%s was bound in this swarm before; a key is bound once" % k.fingerprint())
+            if self.member_key(k.pub):
+                raise rule("%s is a member's key; a key is never both a person's and a member's" % k.fingerprint())
+
+    def bind_do(self, p, a):
+        prev, nxt = self.binding(p), {"key": a["key"], "recovery": a["recovery"]}
+        self.retire(self.new_keys(nxt, prev))
+        for t in self.new_keys(prev, nxt):
+            self.person_keys[person.parse_key(t).fingerprint()] = {"principal": p, "round": self.round,
+                                                                   "retired": None}
+        if not nxt["key"] and not nxt["recovery"]:
+            self.people.pop(p, None)
+        else:
+            old = self.people.get(p)
+            self.people[p] = {"key": nxt["key"], "recovery": nxt["recovery"], "round": self.round,
+                              "admitted_by": old["admitted_by"] if old else a["admitted_by"]}
+        if a["strike"]:
+            self.strike_signed(p, prev["key"])
+
+    def retire(self, texts):
+        for t in texts:
+            k = self.person_keys.get(person.parse_key(t).fingerprint())
+            if k is not None:
+                k["retired"] = self.round
+
+    def end_binding(self, p):
+        if p in self.people:
+            self.retire(self.new_keys({"key": "", "recovery": ""}, self.binding(p)))
+            del self.people[p]
+
+    def strike_signed(self, principal, key):
+        """People.tla's Strike: no rules version records yet which person key signed a vote, so there is none to drop;
+        constitutional voting, where votes carry person signatures, fills it in."""
+
+    def check_unbind(self, value):
+        b = self.people.get(value)
+        if b is None or not b["key"]:
+            raise rule("%r has no person key bound" % value)
+        return TWO_THIRDS, "person.unbind", value
+
+    def can_open7(self, m, reconfirms):
+        if reconfirms:
+            raise rule("a constitutional proposal takes no re-confirm: propose it again")
+        b = self.people.get(m["principal"])
+        if b is None or not b["key"]:
+            raise rule("a constitutional proposal is opened by a lead whose principal has a person key bound")
+
+    def person_leaf(self, p):
+        b = self.people.get(p)
+        return b["key"] if b else ""
+
+    def unbind(self, q):
+        key = self.people[q]["key"]
+        self.end_binding(q)
+        self.strike_signed(q, key)
+        self.strike(sorted(mid for mid, o in self.members.items() if o["principal"] == q),
+                    lambda p: p["type"] in CONSTITUTIONAL)
+
 
 def check_log(name, entries, final_state=None, supports=SUPPORTED, default_beacon=QUICKNET):
     """Replays a log through the state machine; returns its problems (the first divergence of verdict, class or root,

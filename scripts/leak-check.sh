@@ -27,8 +27,8 @@ found=0
 for i in "${!patterns[@]}"; do
   list=$files
   if [ "${names[$i]}" = "API key" ]; then
-    # conformance/state4 and state5 are generated logs, whose base64url signatures can read as such a key's prefix.
-    list=$(echo "$files" | grep -v -E '^conformance/state[45]/' || true)
+    # conformance/state4 to state7 are generated logs, whose base64url signatures can read as such a key's prefix.
+    list=$(echo "$files" | grep -v -E '^conformance/state[4-7]/' || true)
   fi
   if hits=$(echo "$list" | xargs grep -n -E -- "${patterns[$i]}" 2>/dev/null); then
     echo "leak check, ${names[$i]}:"

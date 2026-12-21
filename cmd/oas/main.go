@@ -1190,8 +1190,8 @@ func runCreate(args []string) error {
 		}
 		m.agent = parent.cfg.Agent
 	}
-	if *rules < 1 || *rules > state.RulesVersion {
-		return fmt.Errorf("--rules %d: this oas applies rules 1 to %d", *rules, state.RulesVersion)
+	if *rules < 1 || *rules > state.AppliedRules() {
+		return fmt.Errorf("--rules %d: this oas applies rules 1 to %d", *rules, state.AppliedRules())
 	}
 	flagCommittee, err := parseCommittee(*committeeFlag)
 	if err != nil {

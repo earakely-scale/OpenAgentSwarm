@@ -21,6 +21,7 @@ import (
 	"golang.org/x/mod/sumdb/note"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -42,7 +43,14 @@ const (
 	// objections, preconditions, principals with a designated voting agent, roles, and rules versions that activate
 	// at a drand round once voters' bridges support them. Version 5 (docs/rules-5/, on its branch): rules 4 so far;
 	// its tracks add a rotating host committee, exit certificates a relay can check, and review that is hard to game.
-	RulesVersion = 6
+	// Version 6: federation (fed6.go), children a parent anchors, delegates tasks to and cites. Version 7, unreleased
+	// (docs/governance/constitutional.md): people, the person keys principals bind (people7.go).
+	RulesVersion = 7
+	// ReleasedRules is the newest rules a release applies. RulesVersion runs ahead of it while a version is built in
+	// pieces: a release starts no swarm on rules 7, signals no support for it and stops at a swarm on it, as at any
+	// newer rules, so no swarm moves onto rules that its later pieces would read differently. Tests apply RulesVersion
+	// (appliedRules).
+	ReleasedRules = 6
 	// EarnAccepts is how many tasks accepted by voters a member needs for a vote under rules 3.
 	EarnAccepts      = 3
 	DefaultMinOpen   = 1200  // 1 hour
@@ -898,6 +906,10 @@ type State struct {
 	// replaced, never changed in place.
 	Parent   string            `json:"parent,omitempty"`
 	Children map[string]*Child `json:"children,omitempty"`
+	// Under rules 7 (people7.go): each principal's binding, and every key the swarm has bound, by its fingerprint.
+	// The maps are replaced, never changed in place.
+	People     map[string]*Person    `json:"people,omitempty"`
+	PersonKeys map[string]*PersonKey `json:"person_keys,omitempty"`
 
 	settled   []string          // tasks whose rules-5 verdicts the entry being applied settled; not part of the state
 	requeued  []string          // tasks the entry being applied sent back for a rebase; not part of the state
@@ -1304,6 +1316,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		} else {
 			err = s.read(act, &struct{}{})
 		}
+	case person.KindBinding:
+		if s.RulesIn() >= 7 {
+			eff.Summary, err = s.bind(mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
 	default:
 		// Unknown kinds are kept and shown but not interpreted, so newer agents never break older ones.
 		err = s.read(act, &struct{}{})
@@ -1561,6 +1579,9 @@ func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, a
 	}
 	if _, used := s.Keys[meta.Key]; used {
 		return errors.New("key already belongs to a member")
+	}
+	if err := s.personKeyFree(meta.Key); err != nil {
+		return err
 	}
 	if meta.N != 1 || meta.Prev != "" {
 		return errors.New("a join starts the author chain at n=1")
