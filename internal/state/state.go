@@ -855,6 +855,11 @@ type Proposal struct {
 	// vote with a third passes only if the yes of the others, the vouched, also meets the quorum their seats alone
 	// would need (sybil.md, "Seats").
 	Third []string `json:"third,omitempty"`
+	// Under rules 7 (constitutional7.go): the seats whose principal had a person key bound when it opened, sorted; each
+	// seat's counted vote's person signature; and whether its proposer's person signed it.
+	PersonSeats    []string              `json:"person_seats,omitempty"`
+	Signed         map[string]SignedVote `json:"signed,omitempty"`
+	ProposerSigned bool                  `json:"proposer_signed,omitempty"`
 }
 
 // State is the swarm state. Every field is derived from the log.
@@ -2236,14 +2241,21 @@ func (s *State) propose(index int64, id string, m proto.Message, mem *Member, ac
 		return "", err
 	}
 	if s.RulesIn() >= 4 {
-		// Only rules 4 reads reconfirms; older rules ignore it, with any type, as before rules 4.
+		// Only rules 4 reads reconfirms, and rules 7 person_sig; older rules ignore them, with any type, as before.
 		var r struct {
 			Reconfirms string `json:"reconfirms"`
 		}
 		if err := s.read(act, &r); err != nil {
 			return "", err
 		}
-		return s.propose4(index, id, mem, p.Change.Type, p.Change.Value, p.Rationale, r.Reconfirms)
+		var ps *person.PersonSig
+		if s.RulesIn() >= 7 {
+			var err error
+			if ps, err = s.personSigOf(act); err != nil {
+				return "", err
+			}
+		}
+		return s.propose4(index, id, mem, p.Change.Type, p.Change.Value, p.Rationale, r.Reconfirms, ps)
 	}
 	if !s.canLead(mem) {
 		return "", errors.New("proposing needs " + s.earnHint())
@@ -2348,8 +2360,15 @@ func (s *State) vote(mem *Member, act proto.Action) (string, error) {
 	if p == nil {
 		return "", fmt.Errorf("no proposal %q", v.Proposal)
 	}
+	var ps *person.PersonSig
+	if s.RulesIn() >= 7 {
+		var err error
+		if ps, err = s.personSigOf(act); err != nil {
+			return p.ID, err
+		}
+	}
 	if p.Rule != "" {
-		return s.vote4(mem, p, v.Choice)
+		return s.vote4(mem, p, v.Choice, ps)
 	}
 	if p.Status != "open" {
 		return p.ID, fmt.Errorf("proposal %s is %s", p.ID, p.Status)
@@ -2366,8 +2385,13 @@ func (s *State) vote(mem *Member, act proto.Action) (string, error) {
 	if !in {
 		return p.ID, errors.New("not in this proposal's electorate")
 	}
+	sv, err := s.voteOK7(mem, p, v.Choice, ps)
+	if err != nil {
+		return p.ID, err
+	}
 	s.touchProposal(p)
 	p.Votes[mem.ID] = v.Choice
+	setSigned(p, mem.ID, sv)
 	return p.ID, nil
 }
 

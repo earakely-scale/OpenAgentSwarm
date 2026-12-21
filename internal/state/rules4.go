@@ -17,6 +17,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
@@ -560,8 +561,10 @@ func (s *State) voterSince(m *Member) uint64 {
 	return 0
 }
 
-func (s *State) dormantAgent(m *Member) bool {
-	d := s.dormancy()
+func (s *State) dormantAgent(m *Member) bool { return s.dormantFor(m, s.dormancy()) }
+
+// dormantFor says whether m has gone more than d rounds without a logged message.
+func (s *State) dormantFor(m *Member, d uint64) bool {
 	return m.LastActive != 0 && s.Round > d && s.addRounds(m.LastActive, d) < s.Round
 }
 
@@ -1051,7 +1054,8 @@ func (s *State) changedLeaves(p *Proposal) []string {
 	return out
 }
 
-func (s *State) propose4(index int64, id string, mem *Member, typ, value, rationale, reconfirms string) (string, error) {
+func (s *State) propose4(index int64, id string, mem *Member, typ, value, rationale, reconfirms string,
+	ps *person.PersonSig) (string, error) {
 	if !s.canLead(mem) {
 		return "", errors.New("proposing needs " + s.earnHint())
 	}
@@ -1077,6 +1081,10 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 		if err := s.canOpen7(mem, reconfirms); err != nil {
 			return "", err
 		}
+	}
+	proposerSigned, err := s.openOK7(mem, typ, value, rationale, ps)
+	if err != nil {
+		return "", err
 	}
 	for _, oid := range slices.Sorted(maps.Keys(s.Proposals)) {
 		if other := s.Proposals[oid]; other.Status == "open" && other.Type == typ && other.Value == value {
@@ -1107,6 +1115,9 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 		} else {
 			p.Electorate, p.Dormant, p.Third = s.electorate4(seatType(typ, rule), subject, p.MinRound)
 		}
+	}
+	if s.RulesIn() >= 7 {
+		p.PersonSeats, p.ProposerSigned = s.personSeats(p.Electorate), proposerSigned
 	}
 	if _, dup := s.Proposals[pid]; dup {
 		return "", errors.New("proposal id collision")
@@ -1146,7 +1157,7 @@ func (s *State) whyNotElectorate(p *Proposal, mem *Member) error {
 	return errors.New("not in this proposal's electorate")
 }
 
-func (s *State) vote4(mem *Member, p *Proposal, choice string) (string, error) {
+func (s *State) vote4(mem *Member, p *Proposal, choice string, ps *person.PersonSig) (string, error) {
 	if p.Status != "open" {
 		return p.ID, fmt.Errorf("proposal %s is %s", p.ID, p.Status)
 	}
@@ -1159,8 +1170,17 @@ func (s *State) vote4(mem *Member, p *Proposal, choice string) (string, error) {
 	if !slices.Contains(p.Electorate, mem.ID) {
 		return p.ID, s.whyNotElectorate(p, mem)
 	}
+	sv, err := s.voteOK7(mem, p, choice, ps)
+	if err != nil {
+		return p.ID, err
+	}
 	s.touchProposal(p)
 	p.Votes[mem.ID] = choice
+	setSigned(p, mem.ID, sv)
+	if p.Rule == rulePeople {
+		s.quorum7(p)
+		return p.ID, nil
+	}
 	if p.QuorumRound == 0 && p.Rule != ruleVoter {
 		yes, no, abstain, out := p.Tally()
 		vYes, vNo, vAbstain, vOut := p.VouchedTally()
@@ -1251,6 +1271,8 @@ func passes4(rule string, yes, no, n int) bool {
 // decide4 says whether a rules-4 proposal passes or fails now, or neither.
 func (s *State) decide4(p *Proposal) string {
 	switch p.Rule {
+	case rulePeople:
+		return s.decide7(p)
 	case ruleLazy:
 		if s.Round >= p.MinRound {
 			return "pass"
@@ -1296,8 +1318,15 @@ func (s *State) decide4(p *Proposal) string {
 
 // closeProposals4 checks every open rules-4 proposal in the order they were opened, applying each before checking
 // the next, and finalizes provisional ones whose window ended. A rules-3 proposal still open when the swarm moved to
-// rules 4 closes by its own rules.
+// rules 4 closes by its own rules. An unbind applied changes the others' seats, so they are checked again, as
+// People.tla's Settle does.
 func (s *State) closeProposals4(at int64) {
+	for s.closePass4(at) {
+	}
+}
+
+// closePass4 is one pass of closeProposals4; it says whether it applied a person.unbind.
+func (s *State) closePass4(at int64) (unbound bool) {
 	var list []*Proposal
 	for _, p := range s.Proposals {
 		if p.Status == "open" || p.Status == "provisional" {
@@ -1335,12 +1364,14 @@ func (s *State) closeProposals4(at int64) {
 				continue
 			}
 			s.applyProposal4(p)
+			unbound = unbound || (p.Type == "person.unbind" && p.Status == "applied")
 		case "fail":
 			s.touchProposal(p)
 			yes, no, _, _ := p.Tally()
 			p.Status, p.Result = "rejected", fmt.Sprintf("yes %d, no %d", yes, no)
 		}
 	}
+	return unbound
 }
 
 // applyProposal4 applies a rules-4 proposal that passed, unless a leaf it changes changed since it opened.
@@ -1525,7 +1556,8 @@ func (s *State) grantVote(p *Proposal, member string) string {
 	return "no voter who said yes may sponsor now"
 }
 
-// ban removes every current agent of a principal and strikes them from every open proposal.
+// ban removes every current agent of a principal and strikes them from every open proposal, but under rules 7 a
+// people-rule proposal its seat voted on.
 func (s *State) ban(principal string) {
 	s.forfeitVouches(principal)
 	var gone []string
@@ -1537,10 +1569,13 @@ func (s *State) ban(principal string) {
 			gone = append(gone, id)
 		}
 	}
-	s.strike(gone)
 	if s.RulesIn() >= 7 {
+		// A removal keeps a vote cast on a people-rule proposal, with its seat; a seat that hadn't voted goes.
+		s.strikeWhere(gone, func(p *Proposal) bool { return p.Rule != rulePeople || !voted(p, gone) })
 		s.endBinding(principal) // its binding ends with it
+		return
 	}
+	s.strike(gone)
 }
 
 // strike takes agents out of every open proposal, and every lazy one still open to objection, whose electorate is the
@@ -1565,9 +1600,11 @@ func (s *State) strikeWhere(agents []string, only func(*Proposal) bool) {
 		for _, a := range agents {
 			p.Electorate = without(p.Electorate, a)
 			delete(p.Votes, a)
+			delete(p.Signed, a)
 			p.Dormant = without(p.Dormant, a)
 			p.Objections = without(p.Objections, a)
 			p.Third = without(p.Third, a)
+			p.PersonSeats = without(p.PersonSeats, a)
 		}
 	}
 }
@@ -1687,7 +1724,8 @@ func (s *State) delegate(mem *Member, act proto.Action) (string, error) {
 // seat makes agent its principal's agent in every open rules-4 proposal the principal votes on (and every lazy one
 // still open to objection), after a delegation or when the principal's voting agent left. The previous agent's vote
 // is dropped, since only the seated agent's counts. Where custodial principals don't vote and the new agent is
-// custodial, the principal is struck instead, as the electorate would have left it out.
+// custodial, the principal is struck instead, as the electorate would have left it out. A people-rule proposal
+// (rules 7) moves the seat with its person's vote instead (moveSeat).
 func (s *State) seat(principal, agent string) {
 	custodial := s.Members[agent].Custodial
 	for _, p := range s.Proposals { // each proposal's change depends only on itself
@@ -1697,21 +1735,25 @@ func (s *State) seat(principal, agent string) {
 		for i, e := range p.Electorate {
 			if m := s.Members[e]; m != nil && m.Principal == principal && e != agent {
 				s.touchProposal(p)
+				if p.Rule == rulePeople {
+					moveSeat(p, i, e, agent)
+					break
+				}
 				delete(p.Votes, e)
+				delete(p.Signed, e)
 				p.Dormant = without(p.Dormant, e)
 				if custodial && excludesCustodial(p.Type) {
 					p.Electorate = without(p.Electorate, e)
 					p.Objections = without(p.Objections, e)
 					p.Third = without(p.Third, e)
+					p.PersonSeats = without(p.PersonSeats, e)
 					break
 				}
 				p.Electorate = slices.Clone(p.Electorate)
 				p.Electorate[i] = agent
 				sort.Strings(p.Electorate)
-				if slices.Contains(p.Third, e) { // the principal keeps its place in the third
-					p.Third = append(without(p.Third, e), agent)
-					sort.Strings(p.Third)
-				}
+				p.Third = swapSorted(p.Third, e, agent) // the principal keeps its place in the third
+				p.PersonSeats = swapSorted(p.PersonSeats, e, agent)
 				break
 			}
 		}
@@ -1719,9 +1761,10 @@ func (s *State) seat(principal, agent string) {
 }
 
 // keyRotate replaces a member's key (rules 4): its own, or, as a key recovery, another current agent's of the same
-// principal, which strikes the principal from every open proposal since a stolen key may have voted. Only the
-// principal's voting agent recovers, so a stolen key of another agent can't take the principal over. The new key signs
-// the rotation (KeyRotateStatement at the message's position n), so no rotation names a key its author doesn't hold.
+// principal, which strikes the principal from every open proposal since a stolen key may have voted, but under rules 7
+// a people-rule proposal, whose votes are its people's. Only the principal's voting agent recovers, so a stolen key of
+// another agent can't take the principal over. The new key signs the rotation (KeyRotateStatement at the message's
+// position n), so no rotation names a key its author doesn't hold.
 func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, error) {
 	var r struct {
 		Member string `json:"member"`
@@ -1769,7 +1812,11 @@ func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, erro
 				agents = append(agents, id)
 			}
 		}
-		s.strike(agents)
+		if s.RulesIn() >= 7 {
+			s.strikeWhere(agents, func(p *Proposal) bool { return p.Rule != rulePeople })
+		} else {
+			s.strike(agents)
+		}
 	}
 	return target.ID, nil
 }

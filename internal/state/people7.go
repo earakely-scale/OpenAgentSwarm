@@ -13,9 +13,9 @@ import (
 // Rules 7's people (docs/governance/constitutional.md, "The person key"): a principal binds a person key, and a
 // recovery key or none, with principal.person_key; the first binding is the founder's root or admitted by a person
 // already bound, and every key bound stays in person_keys so it is never bound again. person.unbind takes a binding
-// away by a constitutional proposal. The functions are named after formal/people/People.tla's operators: bind is
-// Bind (bindOK's checks, then bindDo), newKeys is New, first is First, seatable is Seatable, strikeSigned is Strike
-// and unbind is Unbind.
+// away by a constitutional proposal (constitutional7.go). The functions are named after formal/people/People.tla's
+// operators: bind is Bind (bindOK's checks, then bindDo), newKeys is New, first is First, seatable is Seatable and
+// unbind is Unbind.
 
 // Person is a principal's binding under rules 7: its person key and recovery key, each a key's text or empty, the
 // round the binding last changed, and the principal that admitted its first key ("" for the root).
@@ -80,7 +80,8 @@ func (s *State) seatable(q string) bool {
 }
 
 // seats7 is a constitutional proposal's electorate: every seatable principal's voting agent but the subject's, which
-// of them are dormant, and the third, which seats gives none of for these types.
+// of them are dormant by the people rule's dormancy rather than the policy's, and the third, which seats gives none of
+// for these types.
 func (s *State) seats7(typ, subject string) (agents, dormant, third []string) {
 	var principals []string
 	for _, p := range slices.Sorted(maps.Keys(s.People)) {
@@ -88,7 +89,13 @@ func (s *State) seats7(typ, subject string) (agents, dormant, third []string) {
 			principals = append(principals, p)
 		}
 	}
-	return s.seats(typ, principals)
+	agents, _, third = s.seats(typ, principals)
+	for _, a := range agents {
+		if s.dormantFor(s.Members[a], peopleDormancy) {
+			dormant = append(dormant, a)
+		}
+	}
+	return agents, dormant, third
 }
 
 // rootDue says whether p may bind with no admission: it is the founder's principal and the swarm has bound no key.
@@ -274,29 +281,26 @@ func (s *State) endBinding(p string) {
 	s.People, s.PersonKeys = people, keys
 }
 
-// strikeSigned is People.tla's Strike: it drops from every open proposal each counted vote that key signed for
-// principal, keeping the seat. No rules version records yet which person key signed a vote, so there is none to drop;
-// constitutional voting, where votes carry person signatures, fills it in.
-func (s *State) strikeSigned(principal, key string) {}
-
-// checkUnbind checks a person.unbind proposal's value: a principal with a person key bound, which is its subject. It
-// is decided by rules 4's two-thirds rule over seats7's electorate until rules 7's people rule decides constitutional
-// proposals.
+// checkUnbind checks a person.unbind proposal's value: a principal with a person key bound, which is its subject. The
+// people rule decides it, over seats7's electorate.
 func (s *State) checkUnbind(value string) (rule, window, subject string, err error) {
 	if b := s.People[value]; b == nil || b.Key == "" {
 		return "", "", "", fmt.Errorf("%q has no person key bound", value)
 	}
-	return ruleMargin, "person.unbind", value, nil
+	return rulePeople, "person.unbind", value, nil
 }
 
 // canOpen7 checks what a constitutional proposal asks of its proposer beyond rules 4's: a principal with a person key,
-// and no re-confirm, since a conflicted one is proposed again.
+// not held, and no re-confirm, since a conflicted one is proposed again.
 func (s *State) canOpen7(mem *Member, reconfirms string) error {
 	if reconfirms != "" {
 		return errors.New("a constitutional proposal takes no re-confirm: propose it again")
 	}
 	if b := s.People[mem.Principal]; b == nil || b.Key == "" {
 		return errors.New("a constitutional proposal is opened by a lead whose principal has a person key bound")
+	}
+	if s.held(mem.Principal) {
+		return errors.New("a held principal opens no constitutional proposal")
 	}
 	return nil
 }

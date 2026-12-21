@@ -19,11 +19,12 @@ import (
 )
 
 // The rules-4, rules-5 and rules-6 state vectors in conformance/state4/, state5/ and state6/, and rules 7's people in
-// state7/people/ (docs/conformance.md): random logs of each version, and the logs the hand-written vectors in this
-// package drive, recorded entry by entry as they run. A file's "applies" is the newest rules the replica that wrote it applies, and "default_beacon" the drand key
-// it verifies ticks under when a swarm's policy names no beacon: the test chain's, as every test here does
-// (beacon4_test.go). TestStateVectors45Current writes them and fails if the files differ; TestStateVectors45 replays
-// them from their bytes.
+// state7/people/ and constitutional voting in state7/constitutional/ (docs/conformance.md): random logs of each
+// version, and the logs the hand-written vectors in this package drive, recorded entry by entry as they run. A file's
+// "applies" is the newest rules the replica that wrote it applies, and "default_beacon" the drand key it verifies
+// ticks under when a swarm's policy names no beacon: the test chain's, as every test here does (beacon4_test.go).
+// TestStateVectors45Current writes them and fails if the files differ; TestStateVectors45 replays them from their
+// bytes.
 
 // vectorSeeds4 and vectorSeeds5 are the random logs written as state vectors (randomLog4(seed, logLength45) and
 // randomLogRules(seed, logLength45, 5)), picked so that together they reach every situation reached4 (reached5, and a
@@ -56,7 +57,7 @@ type vectorGroup struct {
 }
 
 // groupDirs are the groups written in a folder of their own under state<rules>/, by name: rules 7's pieces.
-var groupDirs = map[string]string{"people": "people"}
+var groupDirs = map[string]string{"people": "people", "constitutional": "constitutional"}
 
 // file is where the group is written, under the conformance root.
 func (g vectorGroup) file() string {
@@ -145,6 +146,10 @@ func vectorGroups() []vectorGroup {
 		{"people", 7, peopleVectors, "rules 7's people: the root, admissions, rotations with and without a recovery " +
 			"key, strike, keys bound once and never a member's, removal, person.unbind, and bindings logged again " +
 			"after an upgrade"},
+		{"constitutional", 7, constitutionalVectors, "rules 7's constitutional voting: person_sig on proposals and " +
+			"votes, its window and replacements, the people rule with its dormant seats, late quorum and N = 0, " +
+			"withheld votes, and the removals, delegations, leaves, recoveries, strikes and unbinds that reach a " +
+			"counted vote or don't"},
 	}
 }
 
@@ -441,7 +446,8 @@ func TestStateVectors45Current(t *testing.T) {
 	for _, s := range skipped {
 		t.Logf("not written: %s: %s", s.name, s.why)
 	}
-	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6", "state7/people"); err != nil {
+	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6", "state7/people",
+		"state7/constitutional"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -480,7 +486,7 @@ func replayVectors45(t *testing.T, name string, entries []stateEntry) *State {
 
 func TestStateVectors45(t *testing.T) {
 	var paths []string
-	for _, dir := range []string{"state4", "state5", "state6", "state7/people"} {
+	for _, dir := range []string{"state4", "state5", "state6", "state7/people", "state7/constitutional"} {
 		p, err := filepath.Glob(filepath.Join(vectorRoot, dir, "*.json"))
 		if err != nil || len(p) == 0 {
 			t.Fatalf("no state vectors under %s/%s (%v)", vectorRoot, dir, err)
