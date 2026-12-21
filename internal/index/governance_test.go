@@ -125,6 +125,26 @@ func TestGovernanceFromALog(t *testing.T) {
 		send(b, map[string]any{"oas": "vote.cast", "proposal": reset, "choice": "yes"})
 	}
 	closed(reset, "applied")
+	get := func(path string, v any) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		r.h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), v) != nil {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+	var task TaskDetail
+	get("/v1/swarms/"+r.id+"/tasks/"+r.task, &task)
+	if len(task.Undone) != 1 || task.Undone[0].Proposal != reset || task.Undone[0].Head != r.head || task.Undone[0].At == "" {
+		t.Errorf("the task the reset dropped: undone %+v", task.Undone)
+	}
+	var swarm Detail
+	get("/v1/swarms/"+r.id, &swarm)
+	if i := slices.IndexFunc(swarm.Repositories, func(x Repo) bool { return x.Name == "lib" }); i < 0 ||
+		len(swarm.Repositories[i].ResetVotes) != 1 || swarm.Repositories[i].ResetVotes[0] != (ResetVote{Proposal: reset,
+		At: task.Undone[0].At, Kept: 0, Dropped: 1}) {
+		t.Errorf("the repository's resets: %+v", swarm.Repositories)
+	}
 	rationale := fmt.Sprintf("Step 1 of lib (task %s, head %s) was retracted: challenge %s by founder was confirmed "+
 		"by alice, and its repair t-0123456789 was accepted at entry 40.", r.task, r.head[:12], challenge)
 	removeAlice := propose("member.remove", "alice", rationale)
