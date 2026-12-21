@@ -2024,6 +2024,10 @@ export function serve(port, host = "127.0.0.1", now = process.env.FAKE_INDEX_NOW
     if (PARTIAL_LATE.path.test(new URL(req.url ?? "/", "http://index").pathname)) setTimeout(reply, PARTIAL_LATE.ms);
     else reply();
   });
+  // Longer than any client keeps an idle connection (Node's agent and undici drop theirs within 5 s), so the site's
+  // proxy never sends a request on a connection the index is just closing, which it would answer 500, a socket hang up.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, host, () => {
