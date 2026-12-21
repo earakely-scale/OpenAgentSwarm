@@ -2592,7 +2592,8 @@ moves the seat, with its vote, its signature and its dormant mark, to the princi
 not; and a key recovery strikes nothing. Only the person's own `strike`, a `person.unbind` or the person's next
 signature changes a counted vote. On any other open proposal a seat whose counted vote is person-signed is treated the
 same way by a delegation, a leave and a key recovery, since no agent made that vote, and a seat with an unsigned vote,
-or none, keeps rules 4's handling. A removal there keeps rules 4's handling too: it is a case the swarm decides about
+or none, keeps rules 4's handling. A `strike` or an unbind that drops such a vote from a seat a custodial agent took,
+on a type custodial principals don't vote on, takes the seat out too, as rules 4 would have at the move. A removal there keeps rules 4's handling too: it is a case the swarm decides about
 the principal, not an act of its agent.
 
 **Bindings logged again.** Since the rules before 7 keep bindings unread, rules 7's state starts with no people. Once

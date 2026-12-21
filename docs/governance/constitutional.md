@@ -434,7 +434,10 @@ records `person_seats`, its seats whose principal had a person key when it opene
 vote's person signature names and the key that signed it; and `proposer_signed`. Once a seat's counted vote carries its
 person's signature, only a later one of the person's replaces it: their agent can't overturn the person's vote with its
 own. A delegation, a voting agent's leave or a key recovery keeps a person-signed vote and its seat, as on a
-constitutional proposal, since no agent made that vote; an unsigned vote is dropped or struck as rules 4 says. A removal
+constitutional proposal, since no agent made that vote; an unsigned vote is dropped or struck as rules 4 says. When the
+person's `strike` or an unbind later drops a vote whose seat moved so to a custodial agent, on a type custodial
+principals don't vote on, the seat goes too, as rules 4 would have struck it at the move; any other seat stays without
+the vote. A removal
 still strikes the removed principal's seat and vote as rules 4 says: it is a case the swarm decides about the principal,
 not an act of its agent, and only a constitutional proposal is kept out of the cases' reach. The proposal is decided as
 before, by its own rule over all its seats.
