@@ -62,6 +62,8 @@ export type FakeSwarm = {
   governance?: Governance;
   /** On PEOPLE.swarm, a closed proposal its people decided, and one its agents did with two votes their people signed. */
   decided?: { people: string; agents: string };
+  /** On PEOPLE.swarm, the agents one person answers for, the first a voter's. */
+  answeredFor?: string[];
 };
 /** A log its fake host serves: each entry's message in its exact bytes, and its checkpoint at a size, signed by its host
  * and cosigned by its witness, of this log or of the one `origin` names. */
