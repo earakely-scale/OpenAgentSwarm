@@ -1293,8 +1293,8 @@ var fieldDocs = map[string]string{
 	"BlockLine.dormant":         "Seats dormant when it opened. Under rules 4 a dormant seat that doesn't vote leaves the count at the close, so fewer block.",
 	"BlockLine.awake_blocks":    "With the dormant seats silent, the fewest of the rest whose no votes stop a removal the others back.",
 	"BlockLine.largest_awake":   "The most seats not dormant one bloc holds.",
-	"BlockLine.vouched":         "Under rules 5's vouching, its vouched seats: every seat but its third. Their yes must reach a quorum of their own.",
-	"BlockLine.vouched_blocks":  "The fewest vouched seats whose no votes keep the vouched yes under that quorum, which stops a removal too.",
+	"BlockLine.vouched":         "When the vote seated a third under rules 5's vouching, its vouched seats: every seat but the third. A removal seats no unvouched principal, so these are a removal's seats.",
+	"BlockLine.vouched_blocks":  "The fewest of the vouched seats whose no votes stop a removal the other vouched seats back.",
 	"BlockLine.largest_vouched": "The most vouched seats one bloc holds.",
 
 	"People.checked_by": "Who checked the bindings and signatures: index, this index from the log, until rules 7, whose state holds them, when it is rules.",

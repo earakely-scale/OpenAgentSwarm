@@ -533,7 +533,7 @@ func TestVoteBlocsAgainstTheRemovalLine(t *testing.T) {
 	st.Proposals["p-new"].Dormant = []string{"c", "v11"}
 	st.Proposals["p-new"].Third = []string{"a", "b", "v10", "v11"}
 	if l := voteAgreement(st).Removal; l == nil || *l != (BlockLine{Proposal: "p-new", Electorate: 12, Blocks: 5, Largest: 3,
-		Dormant: 2, AwakeBlocks: 4, LargestAwake: 2, Vouched: 8, VouchedBlocks: 4, LargestVouched: 1}) {
+		Dormant: 2, AwakeBlocks: 4, LargestAwake: 2, Vouched: 8, VouchedBlocks: 3, LargestVouched: 1}) {
 		t.Errorf("line with dormant seats and a third: %+v", l)
 	}
 
@@ -549,8 +549,8 @@ func TestVoteBlocsAgainstTheRemovalLine(t *testing.T) {
 }
 
 // TestRemovalBlockersAreTheRulesFewest checks the lines against two thirds as the rules decide it at the close: yes at
-// the quorum and at least twice the no over the seats counted, and under vouching the vouched seats' yes at their own
-// quorum. Every seat but the bloc's votes yes, and dormant seats are silent, leaving the count.
+// the quorum and at least twice the no over the seats counted, a removal under vouching seating the vouched seats
+// alone. Every seat but the bloc's votes yes, and dormant seats are silent, leaving the count.
 func TestRemovalBlockersAreTheRulesFewest(t *testing.T) {
 	passes := func(yes, no, n int) bool { return n > 0 && yes >= state.Quorum(n) && 3*yes >= n && yes >= 2*no }
 	for n := 1; n <= 120; n++ {
@@ -578,7 +578,7 @@ func TestRemovalBlockersAreTheRulesFewest(t *testing.T) {
 					t.Errorf("%d seats, %d dormant: %d block, want %d", n, d, l.AwakeBlocks, awake)
 				}
 				v := n - third
-				vouched := fewest(func(b int) bool { return v-b < state.Quorum(v) }, v)
+				vouched := fewest(func(b int) bool { return !passes(v-b, b, v) }, v)
 				if third > 0 && l.VouchedBlocks != vouched {
 					t.Errorf("%d seats, a third of %d: %d vouched block, want %d", n, third, l.VouchedBlocks, vouched)
 				}

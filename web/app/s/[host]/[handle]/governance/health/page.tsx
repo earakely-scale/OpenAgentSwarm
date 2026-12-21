@@ -345,7 +345,7 @@ function Disagreement({ g }: { g: Governance }) {
 }
 
 /** The largest bloc against the seats that stop a removal, in the electorate of the latest vote decided by two thirds:
- * every seat voting, the dormant seats silent, and under vouching the vouched seats' own quorum. */
+ * every seat voting, the dormant seats silent, and under vouching the vouched seats alone, which are a removal's. */
 function BlockedRemoval({ d, l, blocs }: { d: Detail; l: BlockLine; blocs: number }) {
   const listed = d.proposals.some((p) => p.id === l.proposal);
   const vote = listed ? <IntentLink href={`${swarmPath(d)}/governance/${encodeURIComponent(l.proposal)}`}>{l.proposal}</IntentLink> : <span className="mono">{clip(l.proposal, 24)}</span>;
@@ -359,7 +359,7 @@ function BlockedRemoval({ d, l, blocs }: { d: Detail; l: BlockLine; blocs: numbe
         : awake && (l.largest_awake ?? 0) >= awake.blocks
           ? "while the dormant seats stay silent"
           : vouched && (l.largest_vouched ?? 0) >= vouched.blocks
-            ? "through the vouched seats' quorum"
+            ? "among the vouched seats a removal has"
             : undefined;
   const stop = (n: number) => `${plural(n, "seat")} voting no ${n === 1 ? "stops" : "stop"}`;
   return (
@@ -372,7 +372,7 @@ function BlockedRemoval({ d, l, blocs }: { d: Detail; l: BlockLine; blocs: numbe
       )}; a removal&apos;s are these less the
       accused&apos;s. {stop(l.blocks)} a removal every other seat backs
       {awake && `, or ${awake.blocks} of the rest with its ${plural(awake.seats, "dormant seat")} silent`}
-      {vouched && `; under vouching, ${vouched.blocks} of its ${vouched.seats} vouched seats voting no stop one too`}
+      {vouched && `; a removal seats only the vouched, and ${vouched.blocks} of its ${vouched.seats} vouched seats voting no stop one`}
       {route ? `, so this bloc can stop any removal ${route}.` : "."}
     </p>
   );

@@ -151,7 +151,7 @@ export type BlockLine = {
   dormant?: number;
   awake_blocks?: number;
   largest_awake?: number;
-  /** Under rules 5's vouching: the vouched seats, whose yes must reach a quorum of their own, and the fewest that block it. */
+  /** When the vote seated a third under vouching: its vouched seats, which are a removal's, and the fewest of them that block one. */
   vouched?: number;
   vouched_blocks?: number;
   largest_vouched?: number;

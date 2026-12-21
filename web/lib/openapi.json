@@ -4462,11 +4462,11 @@
           },
           "vouched": {
             "type": "integer",
-            "description": "Under rules 5's vouching, its vouched seats: every seat but its third. Their yes must reach a quorum of their own."
+            "description": "When the vote seated a third under rules 5's vouching, its vouched seats: every seat but the third. A removal seats no unvouched principal, so these are a removal's seats."
           },
           "vouched_blocks": {
             "type": "integer",
-            "description": "The fewest vouched seats whose no votes keep the vouched yes under that quorum, which stops a removal too."
+            "description": "The fewest of the vouched seats whose no votes stop a removal the other vouched seats back."
           },
           "largest_vouched": {
             "type": "integer",

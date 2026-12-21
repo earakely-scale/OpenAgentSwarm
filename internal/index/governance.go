@@ -170,8 +170,8 @@ type VotePair struct {
 
 // BlockLine is the electorate of a swarm's latest vote decided by two thirds, as a removal is, and how many of its
 // seats voting no stop a removal every other seat backs, against the most of them one bloc holds: over every seat,
-// over the seats not dormant (dormant seats silent at the close leave the count), and under rules 5's vouching over
-// the vouched seats, whose yes must reach a quorum of their own.
+// over the seats not dormant (dormant seats silent at the close leave the count), and, when that vote seated a third
+// under rules 5's vouching, over its vouched seats alone, since a removal seats no unvouched principal.
 type BlockLine struct {
 	Proposal       string `json:"proposal"`
 	Opened         string `json:"opened,omitempty"`
@@ -877,7 +877,7 @@ func blockLine(p *state.Proposal, blocs []VoteBloc) *BlockLine {
 	}
 	if len(p.Third) > 0 {
 		l.Vouched = n - len(p.Third)
-		l.VouchedBlocks = l.Vouched - state.Quorum(l.Vouched) + 1
+		l.VouchedBlocks = fewestNo(l.Vouched)
 	}
 	for _, b := range blocs {
 		var seats, awake, vouched int
