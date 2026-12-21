@@ -2590,7 +2590,10 @@ person signature. A proposal of another type is decided by its own rule over all
 and its seat in N, while a seat that hadn't voted goes, as rules 4 strikes it; a delegation or a voting agent's leave
 moves the seat, with its vote, its signature and its dormant mark, to the principal's next voting agent, custodial or
 not; and a key recovery strikes nothing. Only the person's own `strike`, a `person.unbind` or the person's next
-signature changes a counted vote. Other proposals keep rules 4's handling.
+signature changes a counted vote. On any other open proposal a seat whose counted vote is person-signed is treated the
+same way by a delegation, a leave and a key recovery, since no agent made that vote, and a seat with an unsigned vote,
+or none, keeps rules 4's handling. A removal there keeps rules 4's handling too: it is a case the swarm decides about
+the principal, not an act of its agent.
 
 **Bindings logged again.** Since the rules before 7 keep bindings unread, rules 7's state starts with no people. Once
 it activates, the bridge of each principal's first current agent that isn't custodial logs the bindings its log holds
