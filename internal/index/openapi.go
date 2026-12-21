@@ -144,7 +144,7 @@ var routes = []route{
 		about:  "A swarm's governance health, read from its log entry by entry as its state stood at each: the accepted work passed repo.resets undid (the only reversal there is) with how long each accept stood; each member.remove that closed, its outcome and tally, and for one proposed in a retraction's words the time from the challenge it cites; each UTC day's tasks that came to need a person and their reopening by one, and members' reports, counted as readers count them, with no member named, and whether they would raise the REPORTS alarm; each day's review latency on code submissions; under rules 5 how often audits overturned a reviewer; and, from an index that serves it, pairwise vote agreement and blocs. The index reads the log for it on first ask, which takes a while on a long log: until it has read the whole log it says so, with what it has read.",
 		params: []param{pID}, body: reflect.TypeFor[Governance](), errors: []string{"NotFound"}},
 	{path: "/v1/swarms/{id}/people", id: "people", tag: "Swarm", summary: "A swarm's people and what they signed",
-		about:  "Every change of a principal's person key binding the index counted, and every person signature on a proposal or on a vote the rules count, each with the exact statement it signs, and every key the swarm bound as an allowed signers file: save the file, a statement and its signature, and ssh-keygen -Y verify -f allowed_signers -I <principal> -n oas-person -s <signature file> < <statement file> checks it. No rules before 7 read person keys, so the index checks the bindings and signatures itself, as rules 7 will, and says so (checked_by): a signature counts only over the statement it rebuilds from the entry and the state at it. A vote's signature shows once its proposal's tally does. Read from the log on first ask, as governance is: until the index has read the whole log it says so.",
+		about:  "Every change of a principal's person key binding the index counted, and every person signature on a proposal or on a vote the rules count, each with the exact statement it signs, and every key the swarm bound as an allowed signers file: save the file, a statement and its signature, and ssh-keygen -Y verify -f allowed_signers -I <principal> -n oas-person -s <signature file> < <statement file> checks it. No rules before 7 read person keys, so the index checks the bindings and signatures itself, as rules 7 will, and says so (checked_by); under rules 7 the bindings are those the rules took, and the index still checks the signatures: a signature counts only over the statement it rebuilds from the entry and the state at it. A vote's signature shows once its proposal's tally does. Read from the log on first ask, as governance is: until the index has read the whole log it says so.",
 		params: []param{pID}, body: reflect.TypeFor[PeopleLog](), errors: []string{"NotFound"}},
 	{path: "/v1/swarms/{id}/discussion", id: "discussion", tag: "Swarm", summary: "What a swarm's members said",
 		about: "The swarm's messages outside task and proposal threads, newest first; with all=1 the messages in every thread, each naming its task or proposal. The index keeps a swarm's latest 1,000 messages; before pages back through them.",
@@ -1310,7 +1310,7 @@ var fieldDocs = map[string]string{
 	"BlockLine.vouched_blocks":  "The fewest of the vouched seats whose no votes stop a removal the other vouched seats back.",
 	"BlockLine.largest_vouched": "The most vouched seats one bloc holds.",
 
-	"People.checked_by": "Who checked the bindings and signatures: index, this index from the log, until rules 7, whose state holds them, when it is rules.",
+	"People.checked_by": "Who checked the bindings: index, this index from the log, until rules 7, whose state holds them, when it is rules and the persons are the state's. The index checks person signatures itself until the rules record them.",
 	"People.root":       "The founder's principal, whose first binding no one admitted: every other person was admitted by one bound before. Left out while no key is bound.",
 	"People.persons":    "Each principal with a binding now, in the order their first was logged; a removed principal's binding ends with it.",
 	"People.reading":    "The index hasn't read the whole log yet: the people and each proposal's are as far as it has.",
@@ -1337,7 +1337,7 @@ var fieldDocs = map[string]string{
 	"VotePerson.entry": "The vote's log index.",
 
 	"PeopleLog.swarm":           "The swarm's id.",
-	"PeopleLog.checked_by":      "Who checked them: index until rules 7, rules after, as People.checked_by.",
+	"PeopleLog.checked_by":      "Who checked the bindings: index until rules 7, rules after, as People.checked_by.",
 	"PeopleLog.entries":         "How many of the log's entries this is read from, every one from the genesis on.",
 	"PeopleLog.reading":         "The index hasn't read the whole log yet: everything here is as of entries.",
 	"PeopleLog.bindings":        "Each binding change the index counted, in log order.",
