@@ -884,6 +884,10 @@ export function build(now = new Date(), { scale = false } = {}) {
         reopened: undoneTasks.slice(0, 2).map((t) => ({ task: t.id, worker: t.worker, accepted_at: t.accepted_at, undo_seconds: (resetAt.getTime() - Date.parse(t.accepted_at)) / 1000 })),
       },
     ];
+    // The same reset as the repository and each task it dropped tell it: a correction.
+    s.repo.reset_votes = [{ proposal: resetBy.id, at: iso(resetAt), kept: s.repo.steps - 3, dropped: undoneTasks.length }];
+    s.undone = new Map(s.governance.reversals[0].dropped.map((x) => [x.task, [{ proposal: resetBy.id, at: iso(resetAt), head: x.head }]]));
+    s.undoneTask = undoneTasks[0].id;
 
     // Every removal vote that closed, the oldest first; the first proposed in a retraction's words, citing a challenge
     // logged three hours before it opened.
@@ -1014,6 +1018,7 @@ export function build(now = new Date(), { scale = false } = {}) {
       d.submission = { by: t.worker, time: t.submitted_at, summary: t.summary + "\n\n" + XSS[1], base: change.base, head: change.head, artifacts: [{ name: "work.bundle", digest: "sha256:" + h(change.head, 64), size: 12345 }] };
       if ((t.status === "submitted" && parseInt(h(t.id, 2), 16) % 5 === 0) || s.rebased?.has(t.id)) d.rebase = true;
     }
+    if (s.undone?.has(t.id)) d.undone = s.undone.get(t.id);
     if (t.status === "submitted")
       d.reviewers = (t.reviewers_total <= (t.waiting_for?.length ?? 0) ? t.waiting_for : s.detail.member_list.filter((m) => m.voter).slice(0, 5).map((m) => m.id)).map((id) => ({ id, credits: true }));
     return d;
@@ -1149,7 +1154,7 @@ export function build(now = new Date(), { scale = false } = {}) {
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
-const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers"]);
+const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone"]);
 export const older = (v) =>
   Array.isArray(v) ? v.map(older) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEWER.has(k)).map(([k, x]) => [k, older(x)])) : v;
 

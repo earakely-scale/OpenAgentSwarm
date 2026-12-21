@@ -32,6 +32,7 @@ import { codePath, commitPath, loadSwarm, taskPath, textContext, type SwarmParam
 import { followFrom } from "@/lib/followFrom";
 import { storyOf } from "@/lib/taskstory";
 import type { Detail, Related, TaskDetail } from "@/lib/types";
+import { proposalHref } from "@/lib/logPaths";
 import attempts from "@/components/Attempts.module.css";
 
 export const revalidate = 30;
@@ -172,6 +173,7 @@ export default async function TaskPage({ params }: Props) {
             )}
           </p>
         )}
+        {task.undone?.length ? <Undone d={d} task={task} /> : null}
         {(reviewable || work) && (
           <p className="task-actions" style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 8 }}>
             {reviewable && (
@@ -479,4 +481,28 @@ function readable(path: string) {
     out = decodeURI(path);
   } catch {}
   return out.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ""); // no direction controls in what is shown
+}
+
+/** A correction, as plain as the accept it undid: each voted reset that took this task's accepted change back out. */
+function Undone({ d, task }: { d: Detail; task: TaskDetail }) {
+  const listed = new Set(d.proposals.map((p) => p.id));
+  return (
+    <p className="notice task-undone" role="note">
+      <strong>A vote undid this task&apos;s accepted work.</strong>{" "}
+      {task.undone!.map((u) => (
+        <span key={`${u.proposal} ${u.head}`}>
+          {listed.has(u.proposal) ? <IntentLink href={proposalHref(d, u.proposal)}>{u.proposal}</IntentLink> : <span className="mono">{clip(u.proposal, 24)}</span>} reset{" "}
+          {task.repo ? <span className="mono">{task.repo}</span> : "its repository"}
+          {u.at && (
+            <>
+              {" "}
+              <Ago iso={u.at} />
+            </>
+          )}
+          , taking its change <span className="mono">{u.head.slice(0, 12)}</span> back out.{" "}
+        </span>
+      ))}
+      {task.status === "accepted" ? "Its work has been accepted again since." : "The task was opened again."}
+    </p>
+  );
 }

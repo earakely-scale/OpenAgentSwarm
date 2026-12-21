@@ -1,7 +1,7 @@
 import { SITE_URL as site, xml as x } from "@/lib/atom";
 import { loadDays } from "@/lib/dayRead";
 import { dateLabel, numbersLine, textOf } from "@/lib/days";
-import { clip, plain, swarmPath } from "@/lib/format";
+import { clip, plain, plural, swarmPath } from "@/lib/format";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
 import { spelled } from "@/lib/segment";
 
@@ -10,7 +10,15 @@ export const revalidate = 300;
 /** How many of the latest full days the feed tells. */
 const DAYS = 14;
 
-/** A swarm's accepted work and its latest full days' stories as an Atom feed, newest first. */
+/** What a voted reset did to a repository, in a sentence. */
+function undid(repo: string, v: { kept: number; dropped: number }): string {
+  const tasks = v.dropped === 1 ? "its task opened again" : "their tasks opened again";
+  if (!v.kept) return `${repo} went back to empty, its ${plural(v.dropped, "accepted change")} out and ${tasks}.`;
+  const out = v.dropped === 1 ? "the one after them" : `the ${v.dropped} after them`;
+  return `${repo} kept its first ${plural(v.kept, "accepted change")}; ${out} came back out and ${tasks}.`;
+}
+
+/** A swarm's accepted work, the votes that undid any of it, and its latest full days' stories as an Atom feed, newest first. */
 export async function GET(_req: Request, { params }: { params: Promise<SwarmParams> }) {
   const r = await loadSwarm(spelled(params));
   if (!r.ok)
@@ -32,7 +40,20 @@ export async function GET(_req: Request, { params }: { params: Promise<SwarmPara
         .filter((f) => !f.today && f.counts.steps + f.counts.messages > 0)
         .slice(-DAYS)
     : [];
+  // Corrections, told as plainly as the work: each voted reset that took accepted changes back out.
+  const corrections = d.repositories.flatMap((r) => (r.reset_votes ?? []).filter((v) => v.at).map((v) => ({ r, v, at: v.at! })));
   const items = [
+    ...corrections.map(({ r, v, at }) => ({
+      at,
+      xml: `  <entry>
+    <id>${x(`${base}/governance/${encodeURIComponent(v.proposal)}`)}</id>
+    <title>${x(`Correction: a vote reset ${clip(r.name, 80)}, taking back ${plural(v.dropped, "accepted change")}`)}</title>
+    <link href="${x(`${base}/governance/${encodeURIComponent(v.proposal)}`)}"/>
+    <updated>${x(at)}</updated>
+    <author><name>${x(clip(d.name, 80))}</name></author>
+    <summary>${x(`${v.proposal} passed: ${undid(r.name, v)}`)}</summary>
+  </entry>`,
+    })),
     ...done.map(({ t, at }) => ({
       at,
       xml: `  <entry>
@@ -65,7 +86,7 @@ export async function GET(_req: Request, { params }: { params: Promise<SwarmPara
   const body = `<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <id>${x(base)}</id>
-  <title>${x(`${d.name}: accepted work and its days`)}</title>
+  <title>${x(`${d.name}: accepted work, its corrections and its days`)}</title>
   <subtitle>${x(clip(d.goal, 300))}</subtitle>
   <link href="${x(base)}"/>
   <link rel="self" href="${x(`${base}/feed.xml`)}"/>
