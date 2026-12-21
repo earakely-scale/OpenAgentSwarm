@@ -35,13 +35,15 @@ import (
 // adoption refused, a parent.set applied and refused, and the federation policy set by vote. vectorSeeds7
 // (randomLogRules(seed, logLength45, 7), written to state7/people/) reach every people situation reached7 reports of
 // the first 400 seeds: the root, admissions, each kind of change of binding and strike, keys reused, a recovery key
-// alone, keys retired, members joining and rotating to person keys, and person.unbind open, passed, applied,
-// rejected and conflicted.
+// alone, keys retired, members joining and rotating to person keys, person.unbind open, passed, applied, rejected and
+// conflicted, with a dormant seat and with a quorum, and person-signed votes and proposals of other types taken and
+// refused: fresh, a day old, stale, early, over another choice, at the round of the signed vote they replace, and
+// unsigned over a signed vote.
 var (
 	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
 	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
 	vectorSeeds6 = []uint64{4, 8, 13, 20, 26, 71, 134, 299}
-	vectorSeeds7 = []uint64{54, 164, 200, 225, 378}
+	vectorSeeds7 = []uint64{23, 49, 129, 154, 216, 239, 329, 395}
 )
 
 const logLength45 = 240

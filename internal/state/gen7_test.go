@@ -19,7 +19,9 @@ type genPeople struct {
 // randomLog7 is randomLog6 for a swarm born on rules 7, whose principals also bind person keys: the root, admissions
 // by bound principals and by others, rotations by the key and by the recovery key, recovery keys added and changed,
 // keys removed, bindings emptied and strikes, with keys bound before, members' keys and signatures missing or by keys
-// no one asked; person.unbind proposed and voted on; and members joining or rotating to person keys.
+// no one asked; person.unbind proposed and voted on with person signatures; person-signed votes and proposals of every
+// type, fresh, stale, early, over another choice, by another key or replacing a signed vote at its round; long idle
+// spells, so seats are dormant at opening; and members joining or rotating to person keys.
 func randomLog7(seed uint64, n int) *gen { return randomLogRules(seed, n, 7) }
 
 // mint is a new person key, an ssh-ed25519 key or one time in five a security key's.
@@ -45,46 +47,105 @@ func (g *gen) mint() persontest.Signer {
 
 // randomPeople sends one of rules 7's people actions, valid or not.
 func (g *gen) randomPeople(a *gActor) {
-	switch k := g.r.IntN(12); {
+	switch k := g.r.IntN(17); {
 	case k < 6:
-		if vs := g.voters(); len(vs) > 0 && g.chance(0.5) {
+		if vs := g.voters(); len(vs) > 0 && g.chance(0.6) {
 			a = pick(g, vs) // so that more of the bound can admit, open an unbind and sit in it
+			var unbound []*gActor
+			for _, v := range vs {
+				if m := g.st.Members[v.id]; m != nil && g.st.People[m.Principal] == nil {
+					unbound = append(unbound, v)
+				}
+			}
+			if len(unbound) > 0 && g.chance(0.7) {
+				a = pick(g, unbound) // a voter not bound yet, so that constitutional proposals have seats
+			}
 		}
 		g.randomBind(a)
 	case k < 8:
 		g.randomUnbind(a)
 	case k == 8:
 		g.agreeingVote()
-	case k == 9:
+	case k < 11:
 		g.closeUnbind()
+	case k < 13:
+		g.randomSignedVote()
+	case k == 13:
+		g.randomSignedProposal(a)
+	case k == 14:
+		if g.chance(0.15) { // long enough that the seats of an unbind opened next sit dormant
+			_ = g.tick(peopleDormancy + 1)
+			g.reached["person: idle past the people rule's dormancy"] = true
+			g.randomUnbind(a)
+		}
 	default:
 		g.randomPersonMemberKey()
 	}
 }
 
-// closeUnbind has most of an open person.unbind's seats vote, mostly yes, and moves the clock to its min_round, whose
-// day a log's ticks don't reach on their own.
+// personSig is the person_sig of principal's statement st, mostly by the key bound to principal now; else by a key
+// the generator minted, missing, or naming another round than the one signed. It returns nil for none.
+func (g *gen) personSig(principal string, st person.Statement) any {
+	k := persontest.Signer{}
+	if b := g.st.People[principal]; b != nil && b.Key != "" {
+		k = g.signerOf(b.Key)
+	}
+	switch {
+	case g.chance(0.04) && g.people != nil && len(g.people.minted) > 0:
+		k = pick(g, g.people.minted)
+	case g.chance(0.04):
+		return nil
+	}
+	if k.Priv == nil {
+		return nil
+	}
+	ps := asAction(person.PersonSig{Round: st.Round, Sig: k.SignStatement(st)})
+	if g.chance(0.03) {
+		ps["round"] = st.Round + 1
+	}
+	return ps
+}
+
+// closeUnbind has most of an open person.unbind's seats vote with their person's signature, mostly yes, and moves
+// the clock to its min_round, whose day a log's ticks don't reach on their own, or now and then to its max_round.
 func (g *gen) closeUnbind() {
-	var open []*Proposal
+	var open, seated []*Proposal
 	for _, id := range sortedKeys(g.st.Proposals) {
 		if p := g.st.Proposals[id]; p.Status == "open" && p.Type == "person.unbind" {
 			open = append(open, p)
+			if len(p.Electorate) > 0 {
+				seated = append(seated, p)
+			}
 		}
 	}
 	if len(open) == 0 {
 		return
 	}
+	if len(seated) > 0 && g.chance(0.9) {
+		open = seated
+	}
 	p := pick(g, open)
 	for _, e := range p.Electorate {
-		if v := g.byID[e]; v != nil && g.chance(0.85) {
-			_ = g.send(v, map[string]any{"oas": "vote.cast", "proposal": p.ID, "choice": pick(g,
-				[]string{"yes", "yes", "yes", "no"})}, "")
+		if v, m := g.byID[e], g.st.Members[e]; v != nil && m != nil && g.chance(0.9) {
+			choice := "yes"
+			if g.chance(0.12) {
+				choice = pick(g, []string{"no", "abstain"})
+			}
+			act := map[string]any{"oas": "vote.cast", "proposal": p.ID, "choice": choice}
+			if ps := g.personSig(m.Principal, g.st.VoteSigStatement(m.Principal, p, choice, g.st.Round)); ps != nil {
+				act["person_sig"] = ps
+			}
+			_ = g.send(v, act, "")
 		}
 	}
-	if p.MinRound > g.st.Round {
-		_ = g.tick(p.MinRound - g.st.Round)
+	end := p.MinRound
+	if g.chance(0.25) {
+		end = p.MaxRound
 	}
-	for i := 0; i < 3 && g.st.Proposals[p.ID].Status == "passed"; i++ { // the final checkpoint it waits for
+	if end > g.st.Round {
+		_ = g.tick(end - g.st.Round)
+	}
+	for i := 0; i < 6 && g.st.Proposals[p.ID].Status == "passed"; i++ { // the final checkpoint it waits for
 		g.randomFinal()
 	}
 }
@@ -205,10 +266,115 @@ func (g *gen) randomUnbind(a *gActor) {
 		if m := g.st.Members[a.id]; m != nil && q == m.Principal && len(bound) > 1 && g.chance(0.8) {
 			q = pick(g, bound) // mostly another's: an unbind of one's own principal seats one fewer
 		}
+		if m := g.st.Members[a.id]; m != nil && q == m.Principal && len(bound) == 1 && g.chance(0.75) {
+			return // its seats would be none: one in four is enough to see N = 0 rejected
+		}
 	}
-	if g.send(a, map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "person.unbind",
-		"value": q}, "rationale": "their keys are lost"}, "") == nil {
+	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "person.unbind",
+		"value": q}, "rationale": "their keys are lost"}
+	if m := g.st.Members[a.id]; m != nil {
+		st := g.st.ProposalSigStatement(m.Principal, "person.unbind", q, "their keys are lost", g.st.Round)
+		if ps := g.personSig(m.Principal, st); ps != nil {
+			act["person_sig"] = ps
+		}
+	}
+	if g.send(a, act, "") == nil {
 		g.reached["person.unbind opened"] = true
+	}
+}
+
+// randomSignedVote has a seat of an open proposal, of any rule that takes votes, vote with its person's signature:
+// mostly as the rules take it, at the swarm's round or up to a day before it; else at a round past the swarm's, more
+// than a day before it or the round of the signed vote it replaces, over another choice, by another key, or with no
+// signature over a signed vote.
+func (g *gen) randomSignedVote() {
+	var open []*Proposal
+	for _, id := range sortedKeys(g.st.Proposals) {
+		if p := g.st.Proposals[id]; p.Status == "open" && p.Rule != "" && p.Rule != ruleLazy && len(p.Electorate) > 0 {
+			open = append(open, p)
+		}
+	}
+	if len(open) == 0 {
+		return
+	}
+	p := pick(g, open)
+	seat := pick(g, p.Electorate)
+	v, m := g.byID[seat], g.st.Members[seat]
+	if v == nil || m == nil {
+		return
+	}
+	choice := pick(g, []string{"yes", "yes", "no", "abstain"})
+	round, signed, what := g.st.Round, choice, "fresh"
+	sv, had := p.Signed[seat]
+	switch g.r.IntN(12) {
+	case 0:
+		round, what = round+1, "ahead"
+	case 1:
+		if round > PersonSigRounds {
+			round, what = round-PersonSigRounds-1, "stale"
+		}
+	case 2:
+		if round >= PersonSigRounds {
+			round, what = round-PersonSigRounds, "a day old"
+		}
+	case 3:
+		if had {
+			round, what = sv.Round, "equal round"
+		}
+	case 4:
+		others := []string{"maybe"}
+		for _, c := range []string{"yes", "no", "abstain"} {
+			if c != choice {
+				others = append(others, c)
+			}
+		}
+		signed, what = pick(g, others), "another choice"
+	case 5:
+		if had {
+			what = "unsigned over signed"
+		}
+	}
+	act := map[string]any{"oas": "vote.cast", "proposal": p.ID, "choice": choice}
+	if what != "unsigned over signed" {
+		ps := g.personSig(m.Principal, g.st.VoteSigStatement(m.Principal, p, signed, round))
+		if ps == nil {
+			return
+		}
+		act["person_sig"] = ps
+	}
+	if had && what == "fresh" {
+		what = "replaces a signed vote"
+	}
+	verdict := "taken"
+	if g.send(v, act, "") != nil {
+		verdict = "refused"
+	}
+	g.reached[fmt.Sprintf("person_sig: vote %s, %s", what, verdict)] = true
+}
+
+// randomSignedProposal has a's principal's person sign a proposal.create of a change rules 4 decides, mostly as the
+// rules take it.
+func (g *gen) randomSignedProposal(a *gActor) {
+	m := g.st.Members[a.id]
+	if m == nil {
+		return
+	}
+	typ, value := "goal.set", fmt.Sprintf("Signed goal %d", g.r.IntN(4))
+	if g.chance(0.3) && len(g.members) > 0 {
+		typ, value = "member.remove", pick(g, g.members).id
+	}
+	round := g.st.Round
+	if g.chance(0.1) && round > PersonSigRounds {
+		round -= PersonSigRounds + 1
+	}
+	st := g.st.ProposalSigStatement(m.Principal, typ, value, "signed", round)
+	ps := g.personSig(m.Principal, st)
+	if ps == nil {
+		return
+	}
+	if g.send(a, map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": value},
+		"rationale": "signed", "person_sig": ps}, "") == nil {
+		g.reached["person_sig: a signed proposal of another type"] = true
 	}
 }
 
@@ -267,6 +433,15 @@ func reached7(g *gen) map[string]bool {
 		if p.Type == "person.unbind" {
 			found["person.unbind "+p.Status] = true
 		}
+		if p.Rule == rulePeople && len(p.Dormant) > 0 {
+			found["person.unbind with a dormant seat"] = true
+		}
+		if p.Rule == rulePeople && p.QuorumRound != 0 {
+			found["person.unbind with a quorum"] = true
+		}
+		if p.Rule != rulePeople && len(p.Signed) > 0 {
+			found["person_sig: a signed vote counted on another type"] = true
+		}
 	}
 	return found
 }
@@ -277,16 +452,19 @@ func reached7(g *gen) map[string]bool {
 func TestPropertyRules7(t *testing.T) { propertyLogs(t, 7, "7", randomLog7, reached7) }
 
 // TestProperty7InPlaceMatchesCopies replays rules-7 logs in place, through ApplyTx, Tentative and Undo, clones and
-// Apply, and through a copy of the state per entry, more of them than TestPropertyRules7 does, so a binding written
-// in place, which the undo log can't put back, shows.
+// Apply, and through a copy of the state per entry, more of them than TestPropertyRules7 does, so a binding or a
+// signed vote written in place, which the undo log can't put back, shows.
 func TestProperty7InPlaceMatchesCopies(t *testing.T) {
-	logs, bindings := envInt("OAS_PROPERTY_COPIES7", 16), 0
+	logs, bindings, signed := envInt("OAS_PROPERTY_COPIES7", 16), 0, 0
 	for seed := uint64(1); seed <= uint64(logs); seed++ {
 		g := randomLog7(seed, 160)
 		copies := replayCopies(g.log, true)
 		for i, s := range copies {
 			if s.err == "" && kindOf(g.log[i]) == person.KindBinding {
 				bindings++
+			}
+			if a, _ := g.log[i].m.Action(); s.err == "" && strings.Contains(string(a.Raw), `"person_sig"`) {
+				signed++
 			}
 		}
 		for _, mode := range []replayMode{viaTx, viaUndo, viaClones} {
@@ -300,8 +478,8 @@ func TestProperty7InPlaceMatchesCopies(t *testing.T) {
 			}
 		}
 	}
-	if bindings == 0 {
-		t.Fatal("no log applied a binding")
+	if bindings == 0 || signed == 0 {
+		t.Fatalf("%d bindings and %d person-signed entries applied", bindings, signed)
 	}
-	t.Logf("%d logs, %d bindings applied", logs, bindings)
+	t.Logf("%d logs, %d bindings and %d person-signed entries applied", logs, bindings, signed)
 }
