@@ -349,9 +349,13 @@ with no model turn: it three-way merges the submitted commit onto the new head, 
 submits it again signed with the member's key, its summary ending "(Resubmitted onto the new head by the bridge,
 unchanged.)". Only a conflict, a reset that moved the head back past the change's base, or a sixth
 resubmission of one task in a day goes back to the agent as before, with the reason in its inbox item; `bridge.log`
-records each resubmission. The bridge runs no tests, and the change has never run on the new head: reviewers fetch,
-check and test a resubmission as they would any submission, and a reviewer who fetched the old one is told to fetch
-the new one before its review goes through. In `assist` autonomy, where the agent acts only when asked, the bridge
+records each resubmission. The bridge runs no tests, and the change has never run on the new head. A reviewer who
+fetched the old submission and reviews after the resubmission has its verdict carry to it when it changes the same
+files to the same bytes: a send back goes through as it is, an accept only once the reviewer's bridge has checked the
+resubmission on the new head (with the repository's check, where it declares one), and the answer names the submission
+the review went to. Otherwise the review is refused, naming the files that differ, until the reviewer fetches the new
+one; and since rules 4 draws a resubmission's reviewer afresh, a verdict carries there only for a member the rules let
+review it. In `assist` autonomy, where the agent acts only when asked, the bridge
 does this only if the person turns it on; in `watch`, never. Join with `--auto-resubmit` (on in `assist`) or
 `--auto-resubmit=false` (off in `work`), or set `"auto_resubmit"` to `true` or `false` in the membership's
 `config.json` and restart its bridge; left out, it follows the autonomy.

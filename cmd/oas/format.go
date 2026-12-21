@@ -41,9 +41,13 @@ func printText(w io.Writer, cmd string, raw []byte) bool {
 		Proposal   string `json:"proposal"`
 	}
 	var sealed struct {
-		Sealed string `json:"sealed"`
+		Sealed  string `json:"sealed"`
+		Carried string `json:"carried"`
 	}
 	if cmd == "review" && json.Unmarshal(raw, &sealed) == nil && sealed.Sealed != "" {
+		if sealed.Carried != "" {
+			fmt.Fprintf(w, "Carried: %s.\n", clean(sealed.Carried))
+		}
 		fmt.Fprintf(w, "Sealed: %s.\n", clean(sealed.Sealed))
 		return true
 	}

@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -137,8 +138,8 @@ func waitLog(t *testing.T, b *bridge.Bridge, want string) {
 // TestBridgeResubmitsWhenTheHeadMoves: members change different files on one head. The first accept sends the others'
 // changes back. Bob is in work autonomy, so his bridge merges his onto the new head and submits it again, with no
 // agent, ready to be accepted; Dave is in assist and turned it on, so his bridge does the same; Carol is in assist and
-// didn't, so hers comes back to her agent as before. A reviewer who fetched the old submission is told to fetch the
-// new one first.
+// didn't, so hers comes back to her agent as before. A reviewer who fetched the old submission has its accept carry
+// to the resubmission, which changes the same files to the same bytes, once its bridge has checked it on the new head.
 func TestBridgeResubmitsWhenTheHeadMoves(t *testing.T) {
 	s := newCodeSwarm(t)
 	on := true
@@ -172,26 +173,30 @@ func TestBridgeResubmitsWhenTheHeadMoves(t *testing.T) {
 		t.Fatalf("submitting a change the bridge resubmitted: %v", err)
 	}
 
-	// The founder fetched the old submission: an accept now would pass a change it never checked on this head.
-	err := s.call("/review", map[string]any{"task": tb, "decision": "accept"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "after you fetched") {
-		t.Fatalf("an accept by a reviewer who fetched the old submission: %v", err)
+	// The founder fetched the old submission, and bob's bridge changed no file of it: the accept carries to the
+	// resubmission, which the founder's bridge checks out and checks on the new head first.
+	var res bridge.Result
+	if err := s.call("/review", map[string]any{"task": tb, "decision": "accept"}, &res); err != nil ||
+		!strings.Contains(res.Carried, fmt.Sprintf("resubmission at entry %d", got.Submission.Entry)) {
+		t.Fatalf("an accept by a reviewer who fetched the old submission: %+v, %v", res, err)
 	}
-	var rev bridge.CodeReview
-	if err := s.call("/fetch-submission", map[string]any{"task": tb}, &rev); err != nil || !rev.OK || rev.Commits != 1 {
-		t.Fatalf("checking the resubmission: %+v, %v", rev, err)
+	if n := reviewedEntry(t, s.fb, res.Index); n != got.Submission.Entry {
+		t.Fatalf("the accept names the submission at entry %d, want %d", n, got.Submission.Entry)
 	}
-	if files := gitIn(t, rev.Dir, "ls-tree", "-r", "--name-only", "HEAD"); files != "README\na.py\nb.py" {
+	dir := filepath.Join(s.fb.Config().Workspace, ".swarm", "tasks", tb)
+	if files := gitIn(t, dir, "ls-tree", "-r", "--name-only", "HEAD"); files != "README\na.py\nb.py" {
 		t.Fatalf("the resubmission holds:\n%s", files)
 	}
-	msg := gitIn(t, rev.Dir, "log", "-1", "--format=%B")
+	msg := gitIn(t, dir, "log", "-1", "--format=%B")
 	if !strings.HasPrefix(msg, "add b") || !strings.Contains(msg, fmt.Sprintf("OAS-Claim: %s/%d", s.id, old.Claim)) {
 		t.Fatalf("the resubmitted commit's message: %q", msg)
 	}
-	if gitIn(t, rev.Dir, "rev-parse", "HEAD^") != head {
+	if gitIn(t, dir, "rev-parse", "HEAD^") != head {
 		t.Fatalf("the resubmitted commit isn't on the new head")
 	}
-	head = s.accept(tb)
+	if head = waitTask(t, s.fb, tb, "accepted").Submission.Git.Head; head != got.Submission.Git.Head {
+		t.Fatalf("the head moved to %s, not the resubmission's %s", head, got.Submission.Git.Head)
+	}
 
 	if got := s.resubmitted(td, head); got.Submission.Summary != "add d\n\n"+bridge.ResubmitNote {
 		t.Fatalf("dave's resubmission: %+v", got.Submission)
@@ -213,6 +218,89 @@ func TestBridgeResubmitsWhenTheHeadMoves(t *testing.T) {
 	if log := bridgeLog(t, carol); strings.Contains(log, "resubmit") {
 		t.Fatalf("carol's bridge tried to resubmit:\n%s", log)
 	}
+}
+
+// reviewedEntry is the submission entry that the review logged at index names.
+func reviewedEntry(t *testing.T, b *bridge.Bridge, index int64) int64 {
+	t.Helper()
+	for e, err := range b.EntriesBetween(index, index+1) {
+		var m proto.Message
+		var r struct {
+			Submission int64 `json:"submission"`
+		}
+		if err != nil || json.Unmarshal(e.Message, &m) != nil {
+			t.Fatalf("entry %d: %v", index, err)
+		}
+		if a, ok := m.Action(); !ok || a.Kind != "task.review" || a.Decode(&r) != nil {
+			t.Fatalf("entry %d isn't a review: %s", index, e.Message)
+		}
+		return r.Submission
+	}
+	t.Fatalf("no entry %d", index)
+	return 0
+}
+
+// TestAReviewCarriesOnlyToAnUnchangedResubmission: the founder fetches two submissions, and an accept moves the head
+// under both. Their authors' bridges resubmit them: carol's unchanged, bob's merged with the accepted change, which
+// edited another line of the same file. The founder's send back of carol's carries to her resubmission, names it, and
+// sends it back to her; bob's is refused, naming the file the merge changed, until the founder fetches it again.
+func TestAReviewCarriesOnlyToAnUnchangedResubmission(t *testing.T) {
+	s := newCodeSwarm(t)
+	alice, bob, carol := s.join("alice", "work", nil), s.join("bob", "work", nil), s.join("carol", "work", nil)
+	first, ta, tb, tc := s.task("shared"), s.task("first line"), s.task("last line"), s.task("add c")
+	lines := "a = 1\n" + strings.Repeat("pass\n", 8) + "z = 1\n"
+	s.change(alice, first, "shared.py", lines, "shared")
+	s.accept(first)
+	s.change(alice, ta, "shared.py", strings.Replace(lines, "a = 1", "a = 2", 1), "first line")
+	fetchedB := s.change(bob, tb, "shared.py", strings.Replace(lines, "z = 1", "z = 2", 1), "last line")
+	fetchedC := s.change(carol, tc, "c.py", "C = 3\n", "add c")
+	for _, task := range []string{tb, tc} {
+		if err := s.call("/fetch-submission", map[string]any{"task": task}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	head := s.accept(ta)
+	gotB, gotC := s.resubmitted(tb, head), s.resubmitted(tc, head)
+
+	var res bridge.Result
+	if err := s.call("/review", map[string]any{"task": tc, "decision": "send_back", "note": "c is wrong"},
+		&res); err != nil || !strings.Contains(res.Carried, fmt.Sprintf("resubmission at entry %d, which changes the "+
+		"same files to the same bytes as the submission at entry %d you fetched", gotC.Submission.Entry,
+		fetchedC.Submission.Entry)) {
+		t.Fatalf("the send back of carol's change: %+v, %v", res, err)
+	}
+	if n := reviewedEntry(t, s.fb, res.Index); n != gotC.Submission.Entry {
+		t.Fatalf("the send back names the submission at entry %d, want %d", n, gotC.Submission.Entry)
+	}
+	if task := waitTask(t, s.fb, tc, "claimed"); task.Claimant != "carol" || task.SendBacks != 1 || task.Rebase {
+		t.Fatalf("carol's task after the send back: %+v", task)
+	}
+	waitLog(t, s.fb, fmt.Sprintf("review of %s carried to its resubmission at entry %d: same files, byte for byte",
+		tc, gotC.Submission.Entry))
+	var fetched map[string]int64
+	if raw, err := os.ReadFile(filepath.Join(s.fb.Dir, "fetched.json")); err != nil ||
+		json.Unmarshal(raw, &fetched) != nil || fetched[tc] != gotC.Submission.Entry {
+		t.Fatalf("fetched.json: %v %v", fetched, err)
+	}
+
+	err := s.call("/review", map[string]any{"task": tb, "decision": "send_back", "note": "z is wrong"}, nil)
+	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("bob submitted %s again (entry %d) after you fetched "+
+		"its submission at entry %d", tb, gotB.Submission.Entry, fetchedB.Submission.Entry)) ||
+		!strings.Contains(err.Error(), `re-read them (named as the change names them): ["shared.py"]`) {
+		t.Fatalf("the send back of bob's merged change: %v", err)
+	}
+	if task, _ := s.fb.Task(tb); task.Status != "submitted" || task.Submission.Entry != gotB.Submission.Entry {
+		t.Fatalf("bob's task after the refusal: %+v", task)
+	}
+	if err := s.call("/fetch-submission", map[string]any{"task": tb}, nil); err != nil {
+		t.Fatal(err)
+	}
+	res = bridge.Result{}
+	if err := s.call("/review", map[string]any{"task": tb, "decision": "send_back", "note": "z is wrong"},
+		&res); err != nil || res.Carried != "" {
+		t.Fatalf("the send back after fetching it again: %+v, %v", res, err)
+	}
+	waitTask(t, s.fb, tb, "claimed")
 }
 
 // TestBridgeLeavesAConflictToTheAgent: when the new head changed the same lines, the bridge resubmits nothing and the

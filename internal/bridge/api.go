@@ -576,56 +576,22 @@ func (b *Bridge) api() http.Handler {
 			fail(w, fmt.Errorf("nothing to review: task %s is %s", t.ID, t.Status))
 			return
 		}
-		// The rules' refusal, said before the bridge checks any code: under rules 4 who was drawn, and when the
-		// review opens to everyone.
-		b.mu.Lock()
-		err := fmt.Errorf("no task %s", in.Task)
-		if now := b.st.Tasks[in.Task]; now != nil {
-			err = b.st.CanReview(now, b.cfg.Agent)
-		}
-		if err == nil {
-			err = b.repairReviewRefusalLocked(in.Task, b.cfg.Agent)
-		}
-		b.mu.Unlock()
+		t, carried, err := b.reviewTarget(r.Context(), t, in.Decision, in.AcceptProtected)
 		if err != nil {
 			fail(w, err)
 			return
-		}
-		if e, ok := b.fetchedEntry(t.ID); ok && t.Submission != nil && e != t.Submission.Entry {
-			fail(w, fmt.Errorf("%s submitted %s again (entry %d) after you fetched its submission at entry %d: fetch "+
-				"it again (swarm_fetch_submission), check and test the new one, and review that", t.Submission.By,
-				t.ID, t.Submission.Entry, e))
-			return
-		}
-		if in.Decision == "accept" && t.Repo != "" && t.Submission != nil && t.Submission.Git != nil {
-			rev, err := b.VerifyCode(r.Context(), t)
-			if err != nil {
-				fail(w, err)
-				return
-			}
-			if !rev.OK {
-				fail(w, fmt.Errorf("your bridge won't accept this code: %s. Send it back with these reasons.",
-					strings.Join(rev.Problems, "; ")))
-				return
-			}
-			if err := b.trustRefusal(r.Context(), t, rev, in.AcceptProtected); err != nil {
-				fail(w, err)
-				return
-			}
-			// The check took a while: an accept must still be about the submission it checked.
-			if now, ok := b.Task(in.Task); !ok || now.Status != "submitted" || now.Submission == nil ||
-				now.Submission.Entry != t.Submission.Entry {
-				fail(w, fmt.Errorf("the submission of %s changed while your bridge checked it: fetch it again "+
-					"(swarm_fetch_submission) and review the new one", in.Task))
-				return
-			}
 		}
 		review := map[string]any{"oas": "task.review", "task": in.Task, "decision": in.Decision, "note": in.Note}
 		if t.Submission != nil {
 			review["submission"] = t.Submission.Entry // the rules refuse it if the worker has resubmitted since
 		}
-		send(w, r, review,
-			in.Note, nil, t.Thread)
+		res, err := b.Send(r.Context(), review, in.Note, nil, t.Thread)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		res.Carried = carried
+		j(w, res)
 	})
 	mux.HandleFunc("POST /propose", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
