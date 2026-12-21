@@ -929,9 +929,10 @@ harness ──MCP stdio──▶ oas mcp ──Unix socket──▶ bridge ─�
   policy doesn't name, with no `*`, takes its level's default. Operational changes (`member.remove`, `repo.reset`,
   `role.grant`, `role.revoke`, `member.describe`) are `auto`. Collective-choice changes, to the goal, charter, policy,
   rules, host and roles (`goal.set`, `charter.set`, `policy.set`, `rules.set`, `host.move`, `role.create`,
-  `role.update`, `role.delete`), are `ask`, as is a type this `oas` doesn't know. Constitutional changes, which later
-  rules bring, are always yours: no policy, `*` included, gives them to your agent, only `abstain` sits them out, and
-  the bridge sends no vote on one that you didn't cast. `oas vote-policy` alone shows each type's mode, its level and
+  `role.update`, `role.delete`), are `ask`, as is a type this `oas` doesn't know. Constitutional changes
+  (`person.unbind`, under rules 7, which no release applies yet) are always yours: no policy, `*` included, gives them
+  to your agent, only `abstain` sits them out, and the bridge sends no vote on one that you didn't cast.
+  `oas vote-policy` alone shows each type's mode, its level and
   whether your policy set it; `oas doctor` says once when your policy gives your agent a collective-choice type. Your
   first vote is always yours: until you have voted once yourself or set a policy, every type is `ask` (a membership
   whose agent voted yes or no before this rule existed counts as having voted). Under `ask` and `abstain`
