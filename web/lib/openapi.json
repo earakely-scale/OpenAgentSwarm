@@ -4399,7 +4399,7 @@
             "description": "Voters joined by pairs that shared at least 3 closed votes, agreed on nine in ten of them, and agreed beyond chance by more than half of what chance left to agree on (Cohen's kappa over a half), the largest first; read from every pair, those past the 500 listed included. Two voters who voted yes on everything agree by chance alone, so they make no bloc."
           },
           "removal": {
-            "description": "The blocs against the seats that block a removal, in the electorate of the swarm's latest vote decided by two thirds, open or closed. Left out while no proposal is decided by two thirds.",
+            "description": "The blocs against the seats that block a removal: under rules 4 and later those a member.remove opened now would seat, as the rules seat it, before them the electorate of the swarm's latest vote decided by two thirds, open or closed. Left out when there is neither.",
             "$ref": "#/components/schemas/BlockLine"
           }
         },
@@ -4460,15 +4460,19 @@
       },
       "BlockLine": {
         "type": "object",
-        "description": "The electorate of the swarm's latest vote decided by two thirds, as removals are, against the most of its seats one bloc holds.",
+        "description": "The electorate a removal gets, against the most of its seats one bloc holds: under rules 4 and later the seats a removal opened now would get, before them the electorate of the swarm's latest vote decided by two thirds.",
         "properties": {
+          "subject": {
+            "type": "string",
+            "description": "Under rules 4 and later, the member whose removal opened now the line seats: the earliest joined current member in no bloc, else outside the largest, since a removal leaves out its subject's seats."
+          },
           "proposal": {
             "type": "string",
-            "description": "The proposal whose electorate this is: the latest opened of those decided by two thirds, as member.remove, policy.set, host.move and rules.set are."
+            "description": "Before rules 4, the proposal whose electorate this is: the latest opened of those decided by two thirds, as member.remove, policy.set, host.move and rules.set are."
           },
           "opened": {
             "type": "string",
-            "description": "When the proposal opened: its electorate is the swarm's as of then. A removal's leaves out the accused's own seats."
+            "description": "Before rules 4, when the proposal opened: its electorate is the swarm's as of then. A removal's leaves out the accused's own seats."
           },
           "electorate": {
             "type": "integer",
@@ -4484,7 +4488,7 @@
           },
           "dormant": {
             "type": "integer",
-            "description": "Seats dormant when it opened. Under rules 4 a dormant seat that doesn't vote leaves the count at the close, so fewer block."
+            "description": "Seats dormant: now under rules 4 and later, else when the proposal opened. A dormant seat that doesn't vote leaves the count at the close, so fewer block."
           },
           "awake_blocks": {
             "type": "integer",
@@ -4493,22 +4497,9 @@
           "largest_awake": {
             "type": "integer",
             "description": "The most seats not dormant one bloc holds."
-          },
-          "vouched": {
-            "type": "integer",
-            "description": "When the vote seated a third under rules 5's vouching, its vouched seats: every seat but the third. A removal seats no unvouched principal, so these are a removal's seats."
-          },
-          "vouched_blocks": {
-            "type": "integer",
-            "description": "The fewest of the vouched seats whose no votes stop a removal the other vouched seats back."
-          },
-          "largest_vouched": {
-            "type": "integer",
-            "description": "The most vouched seats one bloc holds."
           }
         },
         "required": [
-          "proposal",
           "electorate",
           "blocks",
           "largest"
