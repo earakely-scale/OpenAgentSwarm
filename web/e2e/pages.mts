@@ -3366,8 +3366,8 @@ export const PAGES: Row[] = [
     landmark: h1("Governance health"),
     says: old
       ? /needs a newer index/
-      : /Reversals[\s\S]*its accept stood[\s\S]*reopened[\s\S]*Removals[\s\S]*not cited[\s\S]*after the offense it cites, challenge c-[0-9a-f]{10}[\s\S]*Escalations[\s\S]*came to need a person[\s\S]*Member reports[\s\S]*It decides nothing[\s\S]*surge[\s\S]*Review latency[\s\S]*p90[\s\S]*Reviewer disagreement[\s\S]*Vote agreement/,
-    lacks: /\bNaN\b|undefined|Infinity/,
+      : /Reversals[\s\S]*its accept stood[\s\S]*reopened[\s\S]*Removals[\s\S]*not cited[\s\S]*after the offense it cites, challenge c-[0-9a-f]{10}[\s\S]*Escalations[\s\S]*came to need a person[\s\S]*Member reports[\s\S]*It decides nothing[\s\S]*surge[\s\S]*Review latency[\s\S]*p90[\s\S]*Reviewer disagreement[\s\S]*Vote agreement[\s\S]*By chance[\s\S]*52%[\s\S]*The largest bloc holds 3 of the \d+ seats of p-[0-9a-f]+, the latest vote decided by two thirds, opened .+ ago; a removal's are these less the accused's\. \d+ seats voting no stop a removal every other seat backs\.[\s\S]*beyond chance/,
+    lacks: /\bNaN\b|undefined|Infinity|bloc alone can stop/,
     act: old ? undefined : governanceByKeyboard,
   },
   {

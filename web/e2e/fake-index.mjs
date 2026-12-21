@@ -922,8 +922,15 @@ export function build(now = new Date(), { scale = false } = {}) {
     const lat = [[18, 1500, 7200], [26, 2400, 10800], [31, 1800, 9000], [22, 3300, 14400], [40, 1200, 5400], [35, 2100, 8100], [29, 2700, 12600], [24, 1680, 6600], [33, 2520, 11700], [12, 960, 4200]];
     s.governance.review_latency = lat.map(([reviews, median_seconds, p90_seconds], k) => ({ day: day(9 - k), reviews, median_seconds, p90_seconds }));
     s.governance.reviewer_disagreement = { scored: 412, overturned: 23, rate_permille: 55 };
-    const pair = (a, b, shared, agreed) => ({ member: voters[a].id, with: voters[b].id, shared, agreed });
-    s.governance.votes = { proposals: ps.filter((p) => p.status !== "open").length, pairs: [pair(0, 3, 21, 20), pair(0, 1, 21, 19), pair(1, 3, 20, 18), pair(2, 4, 19, 11), pair(0, 2, 18, 9)], blocs: [{ voters: [voters[0].id, voters[1].id, voters[3].id].sort() }] };
+    const pair = (a, b, shared, agreed, chance_permille) => ({ member: voters[a].id, with: voters[b].id, shared, agreed, chance_permille });
+    // The removal line is the latest two-thirds vote's electorate, every voter seated, more than a third to block.
+    const line = ps.filter((p) => ["member.remove", "policy.set", "host.move", "rules.set"].includes(p.type)).sort((a, b) => b.opened.localeCompare(a.opened))[0];
+    s.governance.votes = {
+      proposals: ps.filter((p) => p.status !== "open").length,
+      pairs: [pair(0, 3, 21, 20, 520), pair(0, 1, 21, 19, 610), pair(1, 3, 20, 18, 580), pair(2, 4, 19, 11, 500), pair(0, 2, 18, 9, 470)],
+      blocs: [{ voters: [voters[0].id, voters[1].id, voters[3].id].sort() }],
+      removal: { proposal: line.id, opened: line.opened, electorate: voters.length, blocks: Math.floor(voters.length / 3) + 1, largest: 3 },
+    };
   }
 
   /** A task's thread as the index gives it: each step of its timeline as the action it was, each submission naming

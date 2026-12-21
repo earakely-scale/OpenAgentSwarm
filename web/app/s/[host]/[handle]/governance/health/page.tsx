@@ -15,7 +15,7 @@ import { unloaded } from "@/lib/missing";
 import { spelled } from "@/lib/segment";
 import { pageMeta, pageTitle, swarmCard, swarmName } from "@/lib/seo";
 import { loadSwarm, type SwarmParams } from "@/lib/swarm";
-import type { Detail, EscalationDay, Governance } from "@/lib/types";
+import type { BlockLine, Detail, EscalationDay, Governance } from "@/lib/types";
 
 export const revalidate = 30;
 
@@ -344,9 +344,44 @@ function Disagreement({ g }: { g: Governance }) {
   );
 }
 
+/** The largest bloc against the seats that stop a removal, in the electorate of the latest vote decided by two thirds:
+ * every seat voting, the dormant seats silent, and under vouching the vouched seats alone, which are a removal's. */
+function BlockedRemoval({ d, l, blocs }: { d: Detail; l: BlockLine; blocs: number }) {
+  const listed = d.proposals.some((p) => p.id === l.proposal);
+  const vote = listed ? <IntentLink href={`${swarmPath(d)}/governance/${encodeURIComponent(l.proposal)}`}>{l.proposal}</IntentLink> : <span className="mono">{clip(l.proposal, 24)}</span>;
+  const awake = l.dormant && l.awake_blocks !== undefined ? { seats: l.dormant, blocks: l.awake_blocks } : undefined;
+  const vouched = l.vouched && l.vouched_blocks !== undefined ? { seats: l.vouched, blocks: l.vouched_blocks } : undefined;
+  const route =
+    blocs === 0
+      ? undefined
+      : l.largest >= l.blocks
+        ? "on its own"
+        : awake && (l.largest_awake ?? 0) >= awake.blocks
+          ? "while the dormant seats stay silent"
+          : vouched && (l.largest_vouched ?? 0) >= vouched.blocks
+            ? "among the vouched seats a removal has"
+            : undefined;
+  const stop = (n: number) => `${plural(n, "seat")} voting no ${n === 1 ? "stops" : "stop"}`;
+  return (
+    <p>
+      <strong className={route ? s.warn : undefined}>{blocs === 0 ? "No bloc" : `The largest bloc holds ${l.largest}`}</strong> {blocs === 0 ? "among" : "of"} the{" "}
+      {plural(l.electorate, "seat")} of {vote}, the latest vote decided by two thirds{l.opened && (
+        <>
+          , <Ago iso={l.opened} prefix="opened" />
+        </>
+      )}; a removal&apos;s are these less the
+      accused&apos;s. {stop(l.blocks)} a removal every other seat backs
+      {awake && `, or ${awake.blocks} of the rest with its ${plural(awake.seats, "dormant seat")} silent`}
+      {vouched && `; a removal seats only the vouched, and ${vouched.blocks} of its ${vouched.seats} vouched seats voting no stop one`}
+      {route ? `, so this bloc can stop any removal ${route}.` : "."}
+    </p>
+  );
+}
+
 function Agreement({ d, g }: { d: Detail; g: Governance }) {
   const v = g.votes;
   if (!v) return null;
+  const chance = v.pairs.some((x) => x.chance_permille !== undefined);
   return (
     <Group id="voting" title="How voters voted" note={`over ${plural(v.proposals, "closed proposal")}`}>
       <Area id="agreement" title="Vote agreement" wide sub={v.capped ? "the pairs that shared the most votes" : undefined}>
@@ -363,6 +398,11 @@ function Agreement({ d, g }: { d: Detail; g: Governance }) {
                 <th scope="col" style={{ padding: "4px 8px", fontWeight: 550, width: "5.5em", textAlign: "right" }}>
                   Agreed
                 </th>
+                {chance && (
+                  <th scope="col" style={{ padding: "4px 0 4px 8px", fontWeight: 550, width: "5em", textAlign: "right" }}>
+                    By chance
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -377,6 +417,11 @@ function Agreement({ d, g }: { d: Detail; g: Governance }) {
                   <td style={{ padding: "6px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                     {x.agreed} of {x.shared}
                   </td>
+                  {chance && (
+                    <td style={{ padding: "6px 0 6px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                      {x.chance_permille === undefined ? "" : `${Math.round(x.chance_permille / 10)}%`}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -396,9 +441,12 @@ function Agreement({ d, g }: { d: Detail; g: Governance }) {
             </ul>
           </>
         )}
+        {v.removal && <BlockedRemoval d={d} l={v.removal} blocs={v.blocs.length} />}
         <p className={s.aside}>
-          Each pair&apos;s yes and no votes on the closed proposals they both voted on, abstentions left out. A bloc is voters joined by pairs that agreed on nine in
-          ten of at least three shared votes.
+          Each pair&apos;s yes and no votes on the closed proposals they both voted on, abstentions left out.
+          {chance && " By chance is how often two voters would agree who voted yes as often as these two each did on those votes, but independently."} A bloc
+          is voters joined by pairs that agreed on nine in ten of at least three shared votes
+          {chance ? ", and beyond chance by more than half of what chance left them to agree on: voters who vote yes on everything agree by chance alone." : "."}
         </p>
       </Area>
     </Group>

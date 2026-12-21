@@ -576,7 +576,7 @@ func runIndex(args []string) error {
 	refresh := fs.Duration("refresh", time.Minute, "how often to read the hosts' catalogs again")
 	ownersRest := fs.Duration("owners-rest", 2*time.Second, "the longest the count of who holds a repository's lines rests after a file, resting as long as the file took (0: none)")
 	requestLog := fs.String("request-log", index.LogAll, "which requests get a line in the log: all, slow (slower than 1s, larger than 1 MiB or allocating 64 MiB, each with the Go heap before and after) or off")
-	voteAgreement := fs.Bool("vote-agreement", false, "add pairwise vote agreement and voting blocs to each swarm's governance view (/v1/swarms/{id}/governance), which say who votes with whom; left out when off")
+	voteAgreement := fs.Bool("vote-agreement", false, "add pairwise vote agreement against chance, voting blocs and the largest against the seats that block a removal to each swarm's governance view (/v1/swarms/{id}/governance), which say who votes with whom; left out when off")
 	debugAddr := fs.String("debug-addr", "", "serve Go's profiles (heap, allocations, goroutines, CPU) on this loopback address, such as 127.0.0.1:6060; off when empty")
 	memoryLimit := fs.String("memory-limit", "auto", "the Go heap's soft limit, near which it collects more often rather than grow: auto (80% of the memory limit of the process's cgroup, such as systemd's MemoryMax, when one is set), a size such as 512MiB, or off; GOMEMLIMIT wins")
 	fs.Parse(args[1:])
