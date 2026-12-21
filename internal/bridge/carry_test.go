@@ -133,7 +133,8 @@ func (s *carrySwarm) fetched() int64 {
 // inMirror reports whether commit is in the bridge's mirror of the repository.
 func (s *carrySwarm) inMirror(commit string) bool {
 	cmd := exec.Command("git", "cat-file", "-e", commit+"^{commit}")
-	cmd.Dir, cmd.Env = s.b.mirrorDir("lib"), append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Dir = s.b.mirrorDir("lib")
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	return cmd.Run() == nil
 }
 
@@ -197,8 +198,9 @@ func TestAnAcceptCarriesOnlyOnceCheckedOnTheNewHead(t *testing.T) {
 	s.accept(map[string]string{"src/answer.sh": "answer() { echo 41; }\n"})
 	third := s.submit(edits)
 	_, _, err = s.b.reviewTarget(ctx, third, "accept", false)
-	if err == nil || !strings.Contains(err.Error(), "failed on it") || !strings.Contains(err.Error(),
-		fmt.Sprintf("Your bridge counts t-1's resubmission at entry %d as the submission you fetched", third.Submission.Entry)) {
+	counted := fmt.Sprintf("Your bridge counts t-1's resubmission at entry %d as the submission you fetched",
+		third.Submission.Entry)
+	if err == nil || !strings.Contains(err.Error(), "failed on it") || !strings.Contains(err.Error(), counted) {
 		t.Fatalf("an accept of a resubmission the new head breaks: %v", err)
 	}
 	if tr := s.b.TrustOf(third); tr == nil || tr.Check.Status != CheckFailed {

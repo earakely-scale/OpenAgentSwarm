@@ -28,12 +28,12 @@ const maxCarries = 3
 func (b *Bridge) reviewTarget(ctx context.Context, t *state.Task, decision string, acceptProtected bool) (*state.Task,
 	string, error) {
 	from, to := int64(-1), int64(-1) // the submission this member fetched, and the one its verdict last carried to
-	// A refusal after a carry says so: the bridge recorded the resubmission as fetched, so a review sent again is of it.
+	// A refusal after a carry says so: the bridge recorded the resubmission as fetched, so a second review is of it.
 	refuse := func(err error) (*state.Task, string, error) {
 		if from >= 0 {
 			err = fmt.Errorf("%s. Your bridge counts %s's resubmission at entry %d as the submission you fetched: it "+
-				"changes the same files to the same bytes as the one at entry %d you did", strings.TrimSuffix(err.Error(),
-				"."), t.ID, to, from)
+				"changes the same files to the same bytes as the one at entry %d you did",
+				strings.TrimSuffix(err.Error(), "."), t.ID, to, from)
 		}
 		return nil, "", err
 	}
@@ -88,9 +88,9 @@ func (b *Bridge) reviewTarget(ctx context.Context, t *state.Task, decision strin
 			if from < 0 {
 				return t, "", nil
 			}
-			return t, fmt.Sprintf("your review of %s is of its resubmission at entry %d, which changes the same files to "+
-				"the same bytes as the submission at entry %d you fetched, so your verdict carried to it", t.ID, to,
-				from), nil
+			return t, fmt.Sprintf("your review of %s is of its resubmission at entry %d, which changes the same "+
+				"files to the same bytes as the submission at entry %d you fetched, so your verdict carried to it",
+				t.ID, to, from), nil
 		}
 		// A member that fetched no submission has nothing its verdict could carry from.
 		if !ok || now.Status != "submitted" || now.Submission == nil || !have || pass >= maxCarries {
