@@ -834,6 +834,7 @@ export function build(now = new Date(), { scale = false } = {}) {
       entry: 40 + k * 7,
     }));
     persons.forEach((p, k) => k && (p.admitted_by = persons[k - 1].principal));
+    s.answeredFor = persons[3].agents;
     d.people = { checked_by: "index", root: persons[0].principal, persons };
     const personOf = new Map(persons.map((p) => [p.agents[0], p]));
 

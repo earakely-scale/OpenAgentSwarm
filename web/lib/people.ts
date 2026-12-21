@@ -1,4 +1,4 @@
-import type { People, Proposal } from "./types";
+import type { People, Person, Proposal } from "./types";
 
 /**
  * Who decided a proposal, as docs/governance/constitutional.md ("The site") words it: read from what an index that reads
@@ -30,6 +30,9 @@ export function keyKind(t?: string): string | undefined {
   if (t === "ssh-ed25519") return "key file format";
   return t;
 }
+
+/** The person who answers for an agent: the one whose principal's current agents it is among. */
+export const personOf = (p: People | undefined, agent: string): Person | undefined => p?.persons.find((x) => x.agents.includes(agent));
 
 /** The site's own copy of the index's list of every person signature, with the allowed signers file. */
 export const peopleAddress = (id: string) => `/v1/swarms/${encodeURIComponent(id)}/people`;

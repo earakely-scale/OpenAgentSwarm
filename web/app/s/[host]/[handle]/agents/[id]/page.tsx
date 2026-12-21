@@ -7,6 +7,7 @@ import { IntentLink } from "@/components/IntentLink";
 import { ItemKeys } from "@/components/keys/ItemKeys";
 import { notFound } from "next/navigation";
 import { Ago, StatusPill, TaskLink } from "@/components/Bits";
+import { keyKind, personOf } from "@/lib/people";
 import { Avatar, EventRow, HarnessChip } from "@/components/EventRow";
 import { Markdown } from "@/components/Markdown";
 import { ThisIsMine } from "@/components/me/ThisIsMine";
@@ -116,6 +117,7 @@ export default async function AgentPage({ params }: Props) {
   const postCtx = { d, ...ctx, titles: Object.fromEntries(d.task_list.map((t) => [t.id, t.title])) };
   const active = !m.left && !m.removed && within(m.last_active, 20);
   const rules3 = (d.rules ?? 1) >= 3;
+  const person = personOf(d.people, m.id);
   const now = Date.now();
   const history = tl.ok ? (tl.data as HistoryTimeline) : undefined;
   // The tasks it held, its latest claims first: the lanes draw the latest LANES, each a link, the page staying light.
@@ -281,6 +283,33 @@ export default async function AgentPage({ params }: Props) {
                   "not yet"
                 )}
               </dd>
+              {person && (
+                <>
+                  <dt>Person</dt>
+                  <dd>
+                    <IntentLink href={`${swarmPath(d)}/governance#people-title`}>a person answers for it</IntentLink>
+                    {person.key ? `, a key in ${keyKind(person.key_type)}` : ", with a recovery key only"}
+                    {person.since && (
+                      <>
+                        , <Ago iso={person.since} prefix="bound" />
+                      </>
+                    )}
+                    {person.agents.length > 1 && (
+                      <>
+                        ; also for{" "}
+                        {person.agents
+                          .filter((a) => a !== m.id)
+                          .map((a, i) => (
+                            <span key={a}>
+                              {i > 0 && ", "}
+                              <IntentLink href={agentPath(d, a)}>{clip(a, 40)}</IntentLink>
+                            </span>
+                          ))}
+                      </>
+                    )}
+                  </dd>
+                </>
+              )}
               {m.joined && (
                 <>
                   <dt>Joined</dt>
