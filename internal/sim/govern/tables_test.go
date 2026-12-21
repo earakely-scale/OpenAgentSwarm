@@ -3,6 +3,7 @@ package govern
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -170,7 +171,32 @@ func tables() string {
 			PanelSize: 5, Rule: Majority}
 		row(&b, pctOf(share), fmt.Sprintf("%.1f%%", 100*Prob(c, Purge)))
 	}
+	header(&b, "Table 7. A constitutional change before N seats of people, a fifth of them dormant in the second "+
+		"rows of each size: the capture line under rules 4's two-thirds rule and under rules 7's people rule, and "+
+		"how often an honest change lapses with no faction against it.", "N", "dormant", "turnout",
+		"line, rules 4", "line, people", "lapses, rules 4", "lapses, people")
+	for _, n := range []int{1, 3, 6, 10, 20, 30} {
+		for _, d := range slices.Compact([]int{0, n / 5}) {
+			for _, t := range append(turnouts, 0) {
+				c := People{N: n, D: d, Turnout: t, Rule: Rules4TwoThirds}
+				p := c
+				p.Rule = PeopleRule
+				row(&b, fmt.Sprint(n), fmt.Sprint(d), pctOf(t), peopleCell(c), peopleCell(p), pctOf(c.Lapses()),
+					pctOf(p.Lapses()))
+			}
+		}
+	}
 	return b.String()
+}
+
+// peopleCell is a constitutional change's capture line as Table 7 shows it: seats and their share of those not
+// dormant, or "never".
+func peopleCell(c People) string {
+	f, ok := PeopleLine(c)
+	if !ok {
+		return "never"
+	}
+	return fmt.Sprintf("%d (%.0f%%)", f, 100*float64(f)/float64(c.N-c.D))
 }
 
 // TestTables prints the tables of docs/governance/capture.md; it runs only with OAS_SIM_TABLES set.

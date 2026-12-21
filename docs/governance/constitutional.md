@@ -616,7 +616,7 @@ withholding honest no votes passes the faction's change, so `WithholdingOnlyBloc
 back a vote its person replaced), and no admission (an agent's key votes). Liveness under weak fairness for ticks: every
 constitutional proposal closes by its `max_round`.
 
-**Simulation.** `internal/sim/govern` gains a row for people: seats 1 to 30, a faction's share of them and the others'
+**Simulation.** `internal/sim/govern` gains a row for people ([capture.md](capture.md), Table 7): seats 1 to 30, a faction's share of them and the others'
 turnout over the window, under rules 4's two-thirds rule and under the people rule. It gives the capture line (the
 smallest faction that passes its change with a chance of at least a half) and how often an honest change lapses. It
 should show what [the fourth need](#4-a-rule-and-a-window-people-can-meet) argues: under rules 4's rule a faction of
