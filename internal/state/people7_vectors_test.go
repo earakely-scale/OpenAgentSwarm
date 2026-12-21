@@ -570,11 +570,16 @@ func TestPeople7Vectors(t *testing.T) {
 func TestPeople7InPlaceMatchesCopies(t *testing.T) { inPlaceMatchesCopies(t, peopleVectors) }
 
 // inPlaceMatchesCopies replays the log of every vector vectors gives under every profile in place and through copies.
+// Under the race detector it replays one vector in four, under the default profile, as copying the state per entry is
+// slow there: the vector tests still run every one under it, and the job without it replays them all.
 func inPlaceMatchesCopies(t *testing.T, vectors func() []vector) {
 	entries := 0
 	defer func() { t.Logf("%d entries replayed", entries) }()
 	for _, p := range profiles() {
-		for _, v := range vectors() {
+		for i, v := range vectors() {
+			if raceEnabled && (p.name != "default" || i%4 != 0) {
+				continue
+			}
 			exporting = &exportRun{seed: p.name + "/" + v.name}
 			v.run(&vctx{t: t, p: p})
 			worlds := exporting.worlds
