@@ -2,6 +2,7 @@ package state
 
 import (
 	"crypto/ed25519"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"strings"
@@ -351,6 +352,76 @@ func (g *gen) randomSignedVote() {
 		verdict = "refused"
 	}
 	g.reached[fmt.Sprintf("person_sig: vote %s, %s", what, verdict)] = true
+	if verdict == "taken" && act["person_sig"] != nil && p.Rule != rulePeople && g.chance(0.3) {
+		g.seatChange7(v)
+	}
+}
+
+// seatChange7 has a, whose person just signed its vote on a proposal the people rule doesn't decide, give up its seat:
+// a delegation to another agent of its principal, custodial or not, its leave, or a key recovery of that agent's key,
+// joining the agent under the principal first when it has none, so logs reach a signed vote standing through each.
+func (g *gen) seatChange7(a *gActor) {
+	m := g.st.Members[a.id]
+	if m == nil || g.st.VotingAgent(m.Principal) != a.id {
+		return
+	}
+	var twin *gActor
+	for _, id := range g.sharedPrincipals()[m.Principal] {
+		if id != a.id && twin == nil {
+			twin = g.byID[id]
+		}
+	}
+	if twin == nil {
+		twin = &gActor{id: g.newName(), key: g.key()}
+		sig := ed25519.Sign(a.key, PrincipalStatement(g.st.SwarmID, m.Principal, did(twin.key)))
+		act := map[string]any{"oas": "member.join", "harness": "gen",
+			"principal": map[string]string{"id": m.Principal, "by": a.id, "sig": hex.EncodeToString(sig)}}
+		if g.joinKey != nil {
+			act["proof"] = fmt.Sprintf("%x", ed25519.Sign(g.joinKey, JoinStatement(g.st.SwarmID, did(twin.key))))
+		}
+		if g.chance(0.3) {
+			act["custodial"] = true
+		}
+		if g.send(twin, act, "") != nil {
+			return
+		}
+		g.members = append(g.members, twin)
+		g.byID[twin.id] = twin
+	}
+	before := map[string]SignedVote{}
+	for id, p := range g.st.Proposals {
+		if sv, ok := p.Signed[a.id]; ok && p.Status == "open" && p.Rule != rulePeople {
+			before[id] = sv
+		}
+	}
+	stood := func(what string, moved bool) {
+		for id, sv := range before {
+			for e, now := range g.st.Proposals[id].Signed {
+				if now == sv && (e != a.id) == moved && g.st.Members[e].Principal == m.Principal {
+					g.reached["person_sig: a signed vote on another type "+what] = true
+				}
+			}
+		}
+	}
+	switch g.r.IntN(3) {
+	case 0:
+		if g.send(a, map[string]any{"oas": "principal.delegate", "agent": twin.id}, "") == nil {
+			stood("moved by a delegation", true)
+		}
+	case 1:
+		if g.send(a, map[string]any{"oas": "member.leave"}, "") == nil {
+			stood("moved by a leave", true)
+		}
+	default:
+		key := g.key()
+		k := did(key)
+		proof := ed25519.Sign(key, KeyRotateStatement(g.st.SwarmID, a.id, a.n+1, twin.id, k))
+		act := map[string]any{"oas": "member.key_rotate", "member": twin.id, "key": k, "proof": hex.EncodeToString(proof)}
+		if g.send(a, act, "") == nil {
+			twin.key = key
+			stood("kept by a key recovery", false)
+		}
+	}
 }
 
 // randomSignedProposal has a's principal's person sign a proposal.create of a change rules 4 decides, mostly as the
