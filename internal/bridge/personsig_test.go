@@ -124,6 +124,45 @@ func TestPersonSigRedTeam(t *testing.T) {
 	}
 }
 
+// TestPersonSigRules7 checks that under rules 7 a line checks against the key the state binds, not the bridge's own
+// reading of the log, and that a vote the person signed already is replaced only at a greater round, as the state
+// takes it.
+func TestPersonSigRules7(t *testing.T) {
+	const swarm, alice = "oas1rules7", "anon:aaaa"
+	key := persontest.Ed25519(persontest.Seed("bridge rules 7"))
+	logged := persontest.Ed25519(persontest.Seed("bridge rules 7, the log's reading"))
+	open := &state.Proposal{ID: "p-0123456789", Type: "person.unbind", Value: "anon:bbbb", Status: "open",
+		Thread: "sha256:" + strings.Repeat("ab", 32), Electorate: []string{"a1"}, Votes: map[string]string{"a1": "no"},
+		Signed: map[string]state.SignedVote{"a1": {Round: 99_000, Key: key.Key.Fingerprint()}}}
+	st := &state.State{SwarmID: swarm, Rules: 7, Round: 100_000,
+		Members:   map[string]*state.Member{"a1": {ID: "a1", Principal: alice}},
+		People:    map[string]*state.Person{alice: {Key: key.Key.String()}},
+		Proposals: map[string]*state.Proposal{open.ID: open}}
+	bound := map[string]LoggedBinding{alice: {Key: logged.Key.String()}}
+	vote := func(by persontest.Signer, round uint64) person.SigLine {
+		st := person.VoteStatement(swarm, alice, open.ID, open.Thread, open.Type, open.Value, "yes", round)
+		return person.SigLine{Kind: person.KindVote, Swarm: swarm, Principal: alice, Proposal: open.ID, Choice: "yes",
+			Round: round, Sig: by.SignStatement(st)}
+	}
+	if _, _, err := personSigAction(st, "a1", bound, nil, vote(key, 99_001)); err != nil {
+		t.Fatalf("a later signature by the state's key: %v", err)
+	}
+	for _, c := range []struct {
+		name string
+		line person.SigLine
+		want string
+	}{
+		{"the log's key, which the state doesn't bind", vote(logged, 99_001), "doesn't check against"},
+		{"the round of the counted vote", vote(key, 99_000), "replaces it only with a greater round"},
+		{"an earlier round", vote(key, 98_000), "replaces it only with a greater round"},
+	} {
+		if _, _, err := personSigAction(st, "a1", bound, nil, c.line); err == nil || !strings.Contains(err.Error(),
+			c.want) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
 func TestShellJoin(t *testing.T) {
 	got := shellJoin("oas", "person", "sign", "https://h.example/s/x#oas1abc", "vote", "p-1", "yes", "it's", "")
 	want := `oas person sign 'https://h.example/s/x#oas1abc' vote p-1 yes 'it'\''s' ''`

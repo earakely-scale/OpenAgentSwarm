@@ -18,10 +18,11 @@ import (
 // vote or the proposal with person_sig only when the signature checks over that statement against the person key the
 // log binds to this member's principal, at a round within the day before the swarm's (rules 7's window), and for a
 // vote while the proposal is open, and checks all of that again once it has caught up with the log, as it signs the
-// entry. Rules before 7 log person_sig without reading it; the site counts it.
+// entry. Rules before 7 log person_sig without reading it; the site counts it. Under rules 7 the key is the one the
+// state binds, and the check is the state's own (state.CheckPersonSig), so the bridge sends what the state takes.
 
 // PersonSigRounds is how long a person's signature counts after the round it names: a day of rounds, rules 7's window.
-const PersonSigRounds = 28_800
+const PersonSigRounds = state.PersonSigRounds
 
 // personSigAction is the action a person's signature line l sends from agent's membership, with its thread, or why it
 // sends nothing: checked against st and the bindings the log holds, bound, and every key each principal's bindings
@@ -41,12 +42,18 @@ func personSigAction(st *state.State, agent string, bound map[string]LoggedBindi
 		return nil, "", fmt.Errorf("this signature is for principal %s, and this agent's is %s: attach it from an "+
 			"agent of %s", l.Principal, me.Principal, l.Principal)
 	}
-	b := bound[l.Principal]
-	if b.Key == "" {
+	keyText := bound[l.Principal].Key
+	if st.RulesIn() >= 7 {
+		keyText = ""
+		if p := st.People[l.Principal]; p != nil {
+			keyText = p.Key
+		}
+	}
+	if keyText == "" {
 		return nil, "", fmt.Errorf("the log binds no person key to %s: the person binds one first (oas person bind, "+
 			"then oas person attach of its line)", l.Principal)
 	}
-	key, err := person.ParseKey(b.Key)
+	key, err := person.ParseKey(keyText)
 	if err != nil {
 		return nil, "", fmt.Errorf("%s's person key in the log: %w", l.Principal, err)
 	}
@@ -66,7 +73,12 @@ func personSigAction(st *state.State, agent string, bound map[string]LoggedBindi
 			return nil, "", fmt.Errorf("%s holds no seat in %s's electorate: attach the signature from the agent "+
 				"of %s that votes in it", agent, p.ID, l.Principal)
 		}
-		stmt = person.VoteStatement(st.SwarmID, l.Principal, p.ID, p.Thread, p.Type, p.Value, l.Choice, l.Round)
+		if sv, ok := p.Signed[agent]; ok && l.Round <= sv.Round {
+			return nil, "", fmt.Errorf("the person's vote %s counts on %s already, signed at round %d: a signature "+
+				"replaces it only with a greater round, so the person signs again (oas person sign)", p.Votes[agent],
+				p.ID, sv.Round)
+		}
+		stmt = st.VoteSigStatement(l.Principal, p, l.Choice, l.Round)
 		action = map[string]any{"oas": "vote.cast", "proposal": p.ID, "choice": l.Choice,
 			"person_sig": l.PersonSig()}
 		thread = p.Thread
@@ -77,25 +89,25 @@ func personSigAction(st *state.State, agent string, bound map[string]LoggedBindi
 		if err := CheckProposal(st.RulesIn(), l.Type, ""); err != nil {
 			return nil, "", err
 		}
-		stmt = person.ProposalStatement(st.SwarmID, l.Principal, l.Type, l.Value, l.Rationale, l.Round)
+		stmt = st.ProposalSigStatement(l.Principal, l.Type, l.Value, l.Rationale, l.Round)
 		action = map[string]any{"oas": "proposal.create", "change": map[string]string{"type": l.Type,
 			"value": l.Value}, "rationale": l.Rationale, "person_sig": l.PersonSig()}
 	default:
 		return nil, "", fmt.Errorf("a person's signature line is a vote's or a proposal's, not %q", l.Kind)
 	}
-	switch {
-	case l.Round > st.Round:
+	switch err := state.CheckPersonSig(keyText, stmt, l.Sig, st.Round); {
+	case err == nil:
+	case errors.Is(err, state.ErrPersonSigAhead):
 		return nil, "", fmt.Errorf("the signature names round %d, and this replica is at round %d: it is behind the "+
 			"swarm's host, or the signature isn't for this swarm's clock; try again in a minute", l.Round, st.Round)
-	case st.Round-l.Round > PersonSigRounds:
+	case errors.Is(err, state.ErrPersonSigStale):
 		return nil, "", fmt.Errorf("the signature names round %d, more than a day (%d rounds) before the swarm's "+
 			"round %d, so it no longer counts: the person signs again (oas person sign)", l.Round, PersonSigRounds,
 			st.Round)
-	}
-	if err := person.VerifyBase64(key, stmt.Bytes(), l.Sig); err != nil {
+	default:
 		for k := range ever[l.Principal] {
 			old, perr := person.ParseKey(k)
-			if k != b.Key && perr == nil && person.VerifyBase64(old, stmt.Bytes(), l.Sig) == nil {
+			if k != keyText && perr == nil && person.VerifyBase64(old, stmt.Bytes(), l.Sig) == nil {
 				return nil, "", fmt.Errorf("the signature is by %s, which the log no longer binds to %s: the key "+
 					"has changed, so the person signs again with the bound key, %s", old.Fingerprint(), l.Principal,
 					key.Fingerprint())
