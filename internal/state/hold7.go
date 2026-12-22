@@ -258,3 +258,13 @@ func (s *State) releaseClaims(m *Member) {
 		}
 	}
 }
+
+// Aside is p's seats a hold sets aside, sorted: none on a constitutional proposal (aside).
+func (s *State) Aside(p *Proposal) []string { return s.aside(p) }
+
+// Counted is p's tally over the seats no hold sets aside (counted).
+func (s *State) Counted(p *Proposal) (yes, no, abstain, outstanding int) { return s.counted(p) }
+
+// JurorYes counts case p's counted yes votes from jurors sitting on it as jurors, not on its panel: what its hold
+// reaches (jurorYes).
+func (s *State) JurorYes(p *Proposal) int { return s.jurorYes(p) }
