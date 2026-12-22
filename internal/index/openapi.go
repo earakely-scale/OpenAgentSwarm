@@ -321,6 +321,10 @@ var enums = map[string][]string{
 	"ProposalPeople.decided_by": {"people", "agents"},
 	"ProposalPeople.checked_by": {"index", "rules"},
 	"PersonSignature.kind":      {"vote.cast", "proposal.create"},
+
+	"GovernancePolicy.preset":      {"small-trusted", "open-public", "research", "base"},
+	"GovernancePolicy.adjudicator": {"electorate", "panel", "jurors", "panel+jurors"},
+	"GovernancePolicy.rule":        {"majority", "two-thirds"},
 }
 
 func buildSpec() *object {
@@ -658,6 +662,12 @@ var typeDocs = map[string]string{
 	"BindingChange":    "One principal.person_key the index counted: the binding it leaves, the one it replaced, and its signatures over its statement.",
 	"BindingSignature": "One person signature on a binding.",
 	"PersonSignature":  "The person signature on a proposal.create, or on a vote the rules count, with the statement the index rebuilt it over.",
+
+	"GovernancePolicy": "Who decides a swarm's cases (removals, retractions of accepted tasks and repository resets) and how, as rules 7's policy.governance holds it: the preset a constitutional vote picked, the knobs it set otherwise, and every knob's value. Durations are in seconds.",
+	"PolicyWindow":     "How long a case stays open at least and at most.",
+	"PolicyRetract":    "When a challenge to an accepted task becomes a retraction case.",
+	"PolicyRefile":     "A cap on filing a case again.",
+	"PolicyAuditors":   "Auditors drawn for accepted tasks.",
 }
 
 // A field's description, keyed by its type and its JSON name.
@@ -1461,4 +1471,27 @@ var fieldDocs = map[string]string{
 	"Declaration.name": "Its name as written; left out for an instance or example with none. Member-written.",
 	"Declaration.full": "Its name with the namespaces it is declared in, or its enclosing classes'. Member-written.",
 	"Declaration.line": "The line its header is on.",
+
+	"Charter.governance":            "Who decides the swarm's cases and how, under rules 7. Left out for a swarm on the base with nothing set otherwise, and before rules 7.",
+	"GovernancePolicy.preset":       "The preset the vote picked: small-trusted (a few people's own agents), open-public (a swarm strangers join), research (a bed run to measure) or base (rules 5 as it stands, before a swarm picks one).",
+	"GovernancePolicy.overrides":    "The knobs the vote set otherwise than its preset, by field name, in the rules' order; their values are in the fields beside.",
+	"GovernancePolicy.adjudicator":  "Who decides a case: electorate (the voters, as before rules 7), panel (principals drawn for the case), jurors (members seated by a constitutional vote) or panel+jurors (a panel and the jurors as one body).",
+	"GovernancePolicy.jurors":       "How many jurors sit on a case; 0 when none do.",
+	"GovernancePolicy.panel":        "How many principals are drawn for a case's panel; 0 when no panel sits.",
+	"GovernancePolicy.rule":         "How many of a case's seats must vote yes: majority or two-thirds.",
+	"GovernancePolicy.window":       "How long a case stays open.",
+	"GovernancePolicy.hold":         "How many jurors' yes votes on a removal hold its subject, whose agents then can't work, propose or vote until the case is decided; 0 is off.",
+	"GovernancePolicy.recusal":      "Whether principals linked to a case's subject by a vouch sit it out.",
+	"GovernancePolicy.retract":      "When a challenge to an accepted task becomes a retraction case.",
+	"GovernancePolicy.refile":       "A cap on filing a case again; left out when there is none.",
+	"GovernancePolicy.auditors":     "Auditors drawn for accepted tasks.",
+	"GovernancePolicy.protected":    "Protected checker paths by repository, as .oas/check.toml writes them: a submission changes one only with a people-signed permit.",
+	"PolicyWindow.min_seconds":      "How long a case stays open at least.",
+	"PolicyWindow.max_seconds":      "How long a case stays open at most.",
+	"PolicyRetract.k":               "How many principals must stand behind a challenge, its challenger counted, for it to become a retraction case; 0 is off.",
+	"PolicyRetract.confirm_seconds": "How long the others have to confirm it; 0 when retraction is off.",
+	"PolicyRefile.max":              "The most times a case may be filed again within seconds.",
+	"PolicyRefile.seconds":          "The span max counts within.",
+	"PolicyAuditors.permille":       "Of every thousand accepted tasks, how many get an auditor; 0 is off.",
+	"PolicyAuditors.window_seconds": "How long an auditor has to answer; 0 when auditors are off.",
 }

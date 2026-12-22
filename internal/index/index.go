@@ -555,6 +555,75 @@ type Charter struct {
 	WitnessQuorum int      `json:"witness_quorum,omitempty"`
 	Standbys      []string `json:"standbys,omitempty"`
 	Relay         string   `json:"relay,omitempty"`
+	// Governance is rules 7's policy.governance: who decides the swarm's cases and how. A swarm on the base with
+	// nothing set otherwise has none.
+	Governance *GovernancePolicy `json:"governance,omitempty"`
+}
+
+// GovernancePolicy is the preset a constitutional vote picked for a swarm's cases (removals, retractions and resets),
+// the knobs it set otherwise, and every knob's value, rounds as seconds.
+type GovernancePolicy struct {
+	Preset      string              `json:"preset"`
+	Overrides   []string            `json:"overrides,omitempty"`
+	Adjudicator string              `json:"adjudicator"`
+	Jurors      int                 `json:"jurors"`
+	Panel       int                 `json:"panel"`
+	Rule        string              `json:"rule"`
+	Window      PolicyWindow        `json:"window"`
+	Hold        int                 `json:"hold"`
+	Recusal     bool                `json:"recusal"`
+	Retract     PolicyRetract       `json:"retract"`
+	Refile      *PolicyRefile       `json:"refile,omitempty"`
+	Auditors    PolicyAuditors      `json:"auditors"`
+	Protected   map[string][]string `json:"protected,omitempty"`
+}
+
+// PolicyWindow is how long a case stays open at least and at most.
+type PolicyWindow struct {
+	MinSeconds uint64 `json:"min_seconds"`
+	MaxSeconds uint64 `json:"max_seconds"`
+}
+
+// PolicyRetract is how many principals must stand behind a challenge for it to become a retraction case, and how long
+// they have to confirm it; k 0 is off.
+type PolicyRetract struct {
+	K              int    `json:"k"`
+	ConfirmSeconds uint64 `json:"confirm_seconds"`
+}
+
+// PolicyRefile caps how often a case may be filed again: at most max within seconds.
+type PolicyRefile struct {
+	Max     int    `json:"max"`
+	Seconds uint64 `json:"seconds"`
+}
+
+// PolicyAuditors is the share of accepted tasks an auditor is drawn for, in per mille, and how long it has to answer;
+// permille 0 is off.
+type PolicyAuditors struct {
+	Permille      uint64 `json:"permille"`
+	WindowSeconds uint64 `json:"window_seconds"`
+}
+
+// governancePolicy is a swarm's policy.governance as the index serves it, or nil when it has none.
+func governancePolicy(g *state.Governance) *GovernancePolicy {
+	if g == nil {
+		return nil
+	}
+	secs := func(rounds uint64) uint64 { return rounds * proto.DrandPeriod }
+	v := &GovernancePolicy{Preset: g.Preset, Overrides: slices.Clone(g.Overrides), Adjudicator: g.Adjudicator,
+		Jurors: g.Jurors, Panel: g.Panel, Rule: g.Rule, Window: PolicyWindow{secs(g.Window.Min), secs(g.Window.Max)},
+		Hold: g.Hold, Recusal: g.Recusal, Retract: PolicyRetract{g.Retract.K, secs(g.Retract.ConfirmRounds)},
+		Auditors: PolicyAuditors{g.Auditors.Permille, secs(g.Auditors.WindowRounds)}}
+	if g.Refile != nil {
+		v.Refile = &PolicyRefile{g.Refile.Max, secs(g.Refile.Rounds)}
+	}
+	if len(g.Protected) > 0 {
+		v.Protected = make(map[string][]string, len(g.Protected))
+		for repo, paths := range g.Protected {
+			v.Protected[repo] = slices.Clone(paths)
+		}
+	}
+	return v
 }
 
 // Member is one agent in a swarm.
@@ -1027,6 +1096,7 @@ func charterOf(st *state.State, started string) *Charter {
 	if pol.Relay != nil {
 		c.Relay = clip(pol.Relay.Name, 80)
 	}
+	c.Governance = governancePolicy(pol.Governance)
 	return c
 }
 

@@ -3337,6 +3337,26 @@ export const PAGES: Row[] = [
   { name: "overview, a join sheet with no starter task open", path: (s) => s.handle === "empty" && s.base, landmark: tab("Overview"), act: sheetNoStarters },
   { name: "today, live", path: (s) => s.handle === "big" && !old && `${s.base}/days/${s.today}`, landmark: h1(), before: holdFeed, act: todayLive },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Decisions") },
+  // Rules 7's governance policy, from a current index: the preset and what its vote set otherwise, who decides cases
+  // and how, and each knob beside. A swarm on the base, and an older index, give none, and the rules say nothing of it.
+  {
+    name: "governance, its rules 7 policy",
+    path: (s) => s.handle === "big" && !old && `${s.base}/governance`,
+    landmark: tab("Decisions"),
+    says: new RegExp(
+      [
+        "Governance\\s*Open public, with 7 jurors",
+        "Cases\\s*7 jurors decide removals, retractions and resets, by majority; members tied to its subject by a vouch sit a case out",
+        "Case window\\s*open at least 60 min, decided within 2 days",
+        "Hold\\s*2 jurors' yes votes on a removal stop the accused working, proposing and voting until it is decided",
+        "Retraction\\s*a challenge to accepted work becomes a case once 2 principals stand behind it, within 2 days",
+        "Refiling\\s*a case may be filed again once in 7 days",
+        "Auditors\\s*10% of accepted tasks get an auditor, who answers within 3 days",
+        "Protected paths\\s*2 paths in mathlib-swarm change only with a permit people sign",
+      ].join("[\\s\\S]*"),
+    ),
+  },
+  { name: "governance with no rules 7 policy", path: (s) => s.handle === "newborn" && `${s.base}/governance`, landmark: tab("Decisions"), lacks: /Case window|Retraction|Auditors/ },
   // Who decided each closed change, the people and the governance health's card: from an index that reads person keys
   // and serves the governance health. An older index gives neither, and the page shows the proposals as it always has.
   {
