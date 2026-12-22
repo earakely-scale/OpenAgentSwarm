@@ -90,6 +90,25 @@ alike. `TestPanels7InPlaceMatchesCopies` and `TestRefile7InPlaceMatchesCopies` r
 copies, and `TestPanels7Snapshots` and `TestRefile7Snapshots` start a replica from a snapshot at each tick their logs
 keep, so a panel and `filings` come back from their leaves; CI's property step runs them.
 
+**The hold** (rules 7; `internal/state/hold7_vectors_test.go`, the `state7/hold/` vectors, which the Python checker
+replays): a removal's jurors' yes votes hold its subject's principal at `hold`, not one short, and only jurors sitting
+as jurors count, not a panel's members; a juror subject, the base, `hold` 0 and a short bench hold no one; a yes changed
+before `hold` never holds, and one changed after doesn't lift; a held principal's agents, one joined while it is held
+too, send none of the refused kinds, a challenge, confirmation, contest and vouch among them, each taken once the hold
+lifts, and still post, rotate a key, leave and sign a constitutional vote; its claims are released as a leave releases
+them; its submissions wait, then are drawn afresh or sent back to rebase at the lift; its sealed verdicts count as
+withheld without the cost; every draw passes it over; its seats are set aside, out of N, a late quorum and the vouched
+count, and come back; holds lift as cases are applied, dismissed, unheard and conflicted, and a lift holds anew by the
+earliest opened other removal whose jurors' yes reach its hold, unless its subject was removed; a fair reset reopens a
+held worker's later step. Three random logs run a bench of five through 120 steps each of removals, votes and work,
+checking after each step that every hold is an open removal's, within its window (`HoldBounded`), that every open
+removal whose jurors' counted yes reach its hold holds its subject (`HoldByJurorsOnly`), and that a held agent's refused
+entry changes nothing (`HeldInert`); under the default profile seeds 1 to 3 hold someone through 14 to 31 of their
+entries and lift 1 to 4 holds each. `TestHold7InPlaceMatchesCopies` replays every vector in place and on copies, and
+`TestHold7Snapshots` starts a replica from a snapshot at each tick, so `holds` and a case's `hold` and `held_round` come
+back from their leaves; CI's property step runs them, and the race job one hand-written vector in four under the default
+profile, `TestStateVectors45` replaying the logs of another one in four there.
+
 A ring of three colluding members among nine who all vote, reviewing only each other's work and at once whenever the
 rules let them, while the founder creates the tasks and the honest members review whatever they may:
 

@@ -175,7 +175,7 @@ func (d *Draw) from() uint64 {
 }
 
 // out is who a stage's next draw passes over: those drawn in it so far, and every candidate of a principal that
-// gave a verdict on the submission or withheld one, or that holds a juror seat now (rules 7).
+// gave a verdict on the submission or withheld one, or that holds a juror seat or is held now (rules 7).
 func (s *State) out(d *Draw) []string {
 	out := slices.Clone(d.Drawn)
 	var gave []string
@@ -190,8 +190,8 @@ func (s *State) out(d *Draw) []string {
 		}
 	}
 	for _, c := range d.Candidates {
-		if m := s.Members[c]; m != nil && (slices.Contains(gave, m.Principal) || s.juror(m.Principal)) &&
-			!slices.Contains(out, c) {
+		if m := s.Members[c]; m != nil && (slices.Contains(gave, m.Principal) || s.juror(m.Principal) ||
+			s.held(m.Principal)) && !slices.Contains(out, c) {
 			out = append(out, c)
 		}
 	}
@@ -282,7 +282,8 @@ func (s *State) panelLeft(d *Draw) bool {
 func (s *State) lapseStages() {
 	var due []*Task
 	for _, t := range s.Tasks {
-		if d := t.Draw; t.Status == "submitted" && d != nil && d.Stage > 0 && !d.Unscheduled() && s.Round >= d.OpenRound {
+		if d := t.Draw; t.Status == "submitted" && d != nil && d.Stage > 0 && !d.Unscheduled() && s.Round >= d.OpenRound &&
+			!s.waits(t) {
 			due = append(due, t)
 		}
 	}
@@ -303,11 +304,12 @@ func (s *State) lapseStages() {
 }
 
 // resolve settles t's rules-5 submission once its verdicts are revealed, or their reveal round has come: each verdict
-// still sealed, or struck for being revealed early, costs its author as an overturned accept and counts for nothing;
-// the majority of those revealed is the outcome, scored against each of them when two or more were revealed; a single
-// one stands unscored; a tie sends the work back unscored, since an accept doesn't stand against an objection no one
-// resolved. With none revealed nothing was decided: the submission is drawn afresh, without the withholders. Call
-// after touching t.
+// still sealed, or struck for being revealed early, costs its author as an overturned accept and counts for nothing,
+// but under rules 7 one sealed by a principal held now counts for nothing without the cost, since the hold kept it
+// from revealing; the majority of those revealed is the outcome, scored against each of them when two or more were
+// revealed; a single one stands unscored; a tie sends the work back unscored, since an accept doesn't stand against an
+// objection no one resolved. With none revealed nothing was decided: the submission is drawn afresh, without the
+// withholders. Call after touching t.
 func (s *State) resolve(t *Task) {
 	d := t.Draw
 	p := s.auditPolicy()
@@ -317,16 +319,14 @@ func (s *State) resolve(t *Task) {
 		switch {
 		case v.Decision == "":
 			withheld = append(withheld, v.By)
+			if m := s.Members[v.By]; m != nil && !(v.sealed() && s.held(m.Principal)) {
+				s.setRecord(m.Principal, p.Unrevealed(s.Record(m.Principal)))
+			}
 		case v.Decision == "accept":
 			revealed++
 			accepts++
 		default:
 			revealed++
-		}
-	}
-	for _, id := range withheld {
-		if m := s.Members[id]; m != nil {
-			s.setRecord(m.Principal, p.Unrevealed(s.Record(m.Principal)))
 		}
 	}
 	if revealed == 0 {
@@ -401,6 +401,9 @@ func (s *State) reveal(mem *Member, act proto.Action) (string, error) {
 	}
 	if t.Status != "submitted" || t.Submission == nil || t.Draw == nil {
 		return t.ID, fmt.Errorf("no sealed verdict on %s waits to be revealed", t.ID)
+	}
+	if err := s.waitRefusal(t); err != nil {
+		return t.ID, err
 	}
 	if r.Submission != nil && *r.Submission != t.Submission.Entry {
 		return t.ID, fmt.Errorf("this reveal is of the submission at entry %d, and the task's submission is now the one "+

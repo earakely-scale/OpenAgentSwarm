@@ -336,6 +336,40 @@ before `hold` is reached never held anyone; once held, a juror changing its vote
 stands for the case, not for one vote. The longest a hold lasts is the case's window plus the extension: 30 hours under
 small trusted and research, 54 under open public.
 
+**As built** (the hold; [protocol.md](../protocol.md#the-hold-rules-7) has the details). A case fixes its hold as it
+opens, as `hold` on the case: the governance's for a `member.remove` seated on the bench, under `jurors` or
+`panel+jurors` with three jurors or more, whose subject's principal holds no juror seat then, and none otherwise; a
+member seated as a juror after its case opened can be held by it. The yes votes counted are those of the case's seats
+that hold a juror seat, aren't on its panel and whose principal isn't held, since a held juror's seat is set aside like
+any other. A case that holds records `held_round`. Setting aside is the seat's state while the hold lasts, not a strike:
+the seat and its vote stay in the proposal, out of its tally, its N (before `max_round` and at it), its late quorum, a
+vouched third's count and an unheard result's seat count, and count again from the entry that lifts the hold; `strike`,
+as a removal or an unseating does it, still takes a seat out for good. A proposal opened while its principal is held
+gives it a seat set aside at once; a case opened then gives none. The entry that lifts a hold holds anew by every open
+removal whose jurors' counted yes votes reach its hold then, in the order cases close in: another removal of the same
+principal, or one whose juror's yes the lifted hold had set aside, so `HoldByJurorsOnly` holds after every entry, not
+only after a vote. A hold lifts as its case passes, before finality too, so it never outlasts the case's window while a
+passed removal waits for the witnesses; a hold on a principal another case removed stands until its own case closes,
+conflicted.
+
+The design's open points are settled so. A held member's review draws: a draw started while it is held doesn't list it,
+and a draw that listed it before passes it over in every later stage and audit panel, as a juror's; a verdict it sealed
+counts as withheld without the cost if the submission resolves while it is held, and it reveals as usual if the hold
+lifts first. A held worker's submission waits in whatever rules-5 stage it is in: no draw scheduled or made, no stage
+moving on, no review or reveal taken, no rebase. When the hold lifts it is drawn afresh from the start, its verdicts
+dropped without cost and its withholders still passed over, or sent back to rebase if its repository's head moved. A
+held member drawn on a panel before it was held keeps its seat, set aside, if it voted, the vote counting again at the
+lift; one that hadn't voted is drawn again at the seat's next window and passed over for good, as any member that
+doesn't vote in time; a panel drawn while it is held doesn't draw it. A fair reset reopens a held worker's later
+dropped step rather than return it, as for a juror's; the model returns it. A held juror that didn't vote on a case
+counts a miss when the case closes, as in the model. `principal.person_key` isn't refused: binding a person key, like
+rotating an agent key, is how the person comes to sign a constitutional vote. `task.audit` is refused while held,
+though the auditors aren't built: until they are it is an unknown kind, kept and not read, for anyone else.
+`internal/state/hold7.go` says which invariant each rule keeps: the trigger and its check at each lift
+`HoldByJurorsOnly`, with a juror subject's exemption the `PreFixJurorHold` fix; the lift `HoldBounded`; the refusals,
+the seats set aside, the released claims and the waiting work `HeldInert`. The client, its wakes and the site come
+later.
+
 ### The state machine of a case
 
 ```text
@@ -374,8 +408,7 @@ and one open challenge per task. A `member.remove` under rules 7 names `evidence
 as a report does: the case is about acts in the log, and jurors read those entries.
 
 **As built** (the adjudicators: jurors, seats, deciding, panels and the refiling cap;
-[protocol.md](../protocol.md#jurors-and-cases-rules-7) has the details). The hold is a piece of its own, so no one is
-held. The bench is `jurors/<agent>` = `{"principal", "round", "proposal", "answered", "missed", "streak"}`, omitted
+[protocol.md](../protocol.md#jurors-and-cases-rules-7) has the details; the hold's are [above](#the-hold)). The bench is `jurors/<agent>` = `{"principal", "round", "proposal", "answered", "missed", "streak"}`, omitted
 while it is empty; `jurors` in the governance is the bench the people aim for, not a cap. A seating is refused, and a
 passed one conflicts, while an agent of the member's principal holds a claim, a claim window's bid, a runner-up's place
 or a submission waiting for review. Beyond the actions above, a juror's principal doesn't vouch (open question 2's
@@ -577,7 +610,7 @@ A constitutional `governance.set` names the floor. For erdos this design propose
 Constitutional changes are `proposal.create`s whose proposal and votes carry people's signatures; the next section says
 what this design needs of them, and [constitutional.md](constitutional.md) designs them. A **lead** is rules 4's: the
 founder, a voter, an agent of a voting principal, or a holder of a role with `lead`. "Not held" applies to every author
-below.
+below but `principal.person_key`'s, and to a `vote.cast` but one on a constitutional proposal.
 
 | Kind or change type | Fields | Who may sign it | What reading it changes |
 |---|---|---|---|

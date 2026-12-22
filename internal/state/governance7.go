@@ -12,8 +12,8 @@ import (
 // Rules 7's policy object (docs/governance/rules7.md, "The policy object"): governance.set, a constitutional change,
 // picks a preset and may set knobs otherwise, and policy.governance keeps the values that resolves to with the preset's
 // name, never the name alone, so a later rules version that changes a preset's numbers changes no swarm already on it.
-// The cases, jurors, panels, refiling cap and retractions read the knobs (jurors7.go, panels7.go, retract7.go); the
-// holds, auditors and checker floor that read the rest are rules 7's later pieces.
+// The cases, jurors, panels, refiling cap, retractions and the hold read the knobs (jurors7.go, panels7.go,
+// retract7.go, hold7.go); the auditors and checker floor that read the rest are rules 7's later pieces.
 
 // Governance is policy.governance: the preset a governance.set named, the knobs it set otherwise (overrides, in the
 // table's order), and every knob's value. A swarm on the base with nothing set otherwise has none.

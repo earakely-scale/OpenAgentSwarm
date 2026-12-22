@@ -14,8 +14,8 @@ import (
 // others confirm, and once retract.k principals stand behind the challenge the rules open a task.retract case, which
 // only its seats decide; a challenge or a confirmation changes no task. Every case is seated from the electorate less
 // the parties, ties and jurors' principals, from a panel drawn from it or from the bench (seatCase, jurors7.go), as
-// every rules-7 case is, and a case refiled after a dismissal is capped (panels7.go). held is the seam the hold will
-// fill.
+// every rules-7 case is, and a case refiled after a dismissal is capped (panels7.go). A held principal neither
+// challenges nor confirms (hold7.go).
 //
 // Evidence names entries by log index, which a replica checks against the citing entry's own: the state is all a
 // replica holds and keeps no entry's id.
@@ -201,12 +201,11 @@ func (s *State) challengeable(t *Task) error {
 }
 
 // standsBehind says why mem may not stand behind a challenge of t (c, or a new one when c is nil), or is nil: it is
-// not held, not a juror's, vouched while vouching is on, and of no party's principal: not the worker's or an
-// accepting reviewer's, nor, for a confirmation, the challenger's or a confirmer's already.
+// not a juror's, vouched while vouching is on, and of no party's principal: not the worker's or an accepting
+// reviewer's, nor, for a confirmation, the challenger's or a confirmer's already. A held principal's agents send
+// neither, which Apply refuses (hold7.go).
 func (s *State) standsBehind(mem *Member, t *Task, c *Challenge) error {
 	switch {
-	case s.held(mem.Principal):
-		return errors.New("a held principal neither challenges nor confirms")
 	case s.juror(mem.Principal):
 		return errors.New("a juror's principal neither challenges nor confirms")
 	case s.unvouched(mem):
