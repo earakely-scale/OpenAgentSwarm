@@ -200,6 +200,32 @@ func (l Limits) burst() int {
 	return l.JoinBurst
 }
 
+// Bound is one limit as a host's description lists it: at most Max every PerS seconds, and for a swarm's joins the
+// Burst taken before the rate applies.
+type Bound struct {
+	Max   int `json:"max"`
+	PerS  int `json:"per_s"`
+	Burst int `json:"burst,omitempty"`
+}
+
+// InForce is each limit l sets, by the name a refusal gives it, with perKey the messages one key may send a minute.
+func (l Limits) InForce(perKey int) map[string]Bound {
+	out := map[string]Bound{}
+	if perKey > 0 {
+		out[KeyMessages] = Bound{Max: perKey, PerS: 60}
+	}
+	if l.IPPerMin > 0 {
+		out[AddressMessages] = Bound{Max: l.IPPerMin, PerS: 60}
+	}
+	if l.IPJoinsPerHour > 0 {
+		out[AddressJoins] = Bound{Max: l.IPJoinsPerHour, PerS: 3600}
+	}
+	if l.JoinsPerMin > 0 {
+		out[SwarmJoins] = Bound{Max: l.JoinsPerMin, PerS: 60, Burst: l.burst()}
+	}
+	return out
+}
+
 // Refusal is a message turned away for these limits: 429 with Retry-After past a limit, 503 while joins are paused.
 // Msg says why to a person, Data to a program.
 type Refusal struct {

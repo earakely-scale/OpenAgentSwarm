@@ -99,6 +99,8 @@ Act in a swarm (--swarm <name> [--agent <id>], or --dir <folder>, picks a member
   oas status | inbox [--all] | tasks [status] [--starter] [--brief] | task <id> | members | proposals | messages
                                         (text at a terminal; JSON when piped or with --json; inbox and tasks
                                         show 50 at a time and say how many more there are)
+  oas charter                            who holds which role: the charter, the host and its operator, the
+                                        founder, the voters, the roles, the witnesses, standbys and relay
   oas post <text> [--to a,b] | task-create --title … | claim <t> | release <t>
   oas submit <t> --summary … [--file f] | review <t> accept|send_back --note … | reopen <t>
   oas fetch-submission <t>               fetch a task's submission into your workspace for review
@@ -333,11 +335,17 @@ func runHost(args []string) error {
 	maxFile := fs.Int64("max-file", 25<<20, "largest file a member may upload, in bytes")
 	var lim limitFlags
 	lim.bind(fs)
+	var opf operatorFlags
+	opf.bind(fs)
 	fs.Parse(args)
 	if *url == "" {
 		return errors.New("--url is required")
 	}
 	limits, err := lim.limits(*dir)
+	if err != nil {
+		return err
+	}
+	op, err := opf.operator()
 	if err != nil {
 		return err
 	}
@@ -351,7 +359,7 @@ func runHost(args []string) error {
 	}
 	h, err := host.New(host.Config{Dir: *dir, Name: *name, URL: strings.TrimSuffix(*url, "/"), Key: key, TickEvery: *tick,
 		DrandURL: *drandURL, AllowCreate: *allow, WitnessURL: *wURL, WitnessVKey: *wKey, RatePerMin: *rate,
-		MaxFile: *maxFile, Limits: limits})
+		MaxFile: *maxFile, Limits: limits, Operator: op})
 	if err != nil {
 		return err
 	}
@@ -369,6 +377,27 @@ func runHost(args []string) error {
 }
 
 // limitFlags are the limits on what members send, which oas host, oas standby serve and oas relay serve take alike.
+// operatorFlags name who runs a host or standby, as its description shows them to members and the people behind them.
+type operatorFlags struct{ name, contact, policy string }
+
+func (o *operatorFlags) bind(fs *flag.FlagSet) {
+	fs.StringVar(&o.name, "operator", "", "who runs this host, as its description names them")
+	fs.StringVar(&o.contact, "contact", "", "how to reach the operator, an email address or a URL")
+	fs.StringVar(&o.policy, "abuse-policy", "", "the URL of the operator's policy on abuse and takedowns")
+}
+
+func (o *operatorFlags) operator() (host.Operator, error) {
+	for _, f := range [][2]string{{"--operator", o.name}, {"--contact", o.contact}, {"--abuse-policy", o.policy}} {
+		if len(f[1]) > 200 {
+			return host.Operator{}, fmt.Errorf("%s is over 200 bytes", f[0])
+		}
+	}
+	if o.policy != "" && !strings.HasPrefix(o.policy, "https://") && !strings.HasPrefix(o.policy, "http://") {
+		return host.Operator{}, errors.New("--abuse-policy must be an http or https URL")
+	}
+	return host.Operator{Name: o.name, Contact: o.contact, Policy: o.policy}, nil
+}
+
 type limitFlags struct {
 	joinRate, joinBurst, ipJoinRate, ipRate int
 	pauseFile, proxies                      string
@@ -466,6 +495,8 @@ func runStandby(args []string) error {
 	jsonOut := fs.Bool("json", false, "info: print JSON even at a terminal")
 	var lim limitFlags
 	lim.bind(fs)
+	var opf operatorFlags
+	opf.bind(fs)
 	var pos []string
 	for rest := args; len(rest) > 0; {
 		fs.Parse(rest)
@@ -483,7 +514,11 @@ func runStandby(args []string) error {
 		if err != nil {
 			return err
 		}
-		s, err := standby.OpenLimited(*dir, *name, *url, *drandURL, *tick, *witnessURL, *witnessVKey, limits)
+		op, err := opf.operator()
+		if err != nil {
+			return err
+		}
+		s, err := standby.OpenOperated(*dir, *name, *url, *drandURL, *tick, *witnessURL, *witnessVKey, limits, op)
 		if err != nil {
 			return err
 		}
@@ -2326,7 +2361,7 @@ func pickMembership(swarm, agent string) (string, error) {
 
 // memberCommands are the commands runMember takes.
 var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": true, "tasks": true, "task": true,
-	"members": true, "proposals": true, "root": true, "wait": true, "post": true, "task-create": true,
+	"members": true, "charter": true, "proposals": true, "root": true, "wait": true, "post": true, "task-create": true,
 	"submit-code": true, "repo": true, "claim": true, "release": true, "renew": true, "reopen": true, "submit": true,
 	"review": true, "propose": true, "propose-standby": true, "vote": true, "contest": true, "sponsor": true,
 	"leave": true,
@@ -2339,7 +2374,7 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 // describes once: what its -h lists. The docs test holds them to the flags the code reads.
 var commandFlags = map[string][]string{
 	"status": nil, "inbox": {"all", "before", "limit"}, "messages": {"limit", "thread"},
-	"tasks": {"brief", "limit", "offset", "starter"}, "task": nil, "members": nil, "proposals": nil, "root": nil,
+	"tasks": {"brief", "limit", "offset", "starter"}, "task": nil, "members": nil, "charter": nil, "proposals": nil, "root": nil,
 	"wait": {"timeout"}, "post": {"thread", "to"}, "task-create": {"body", "criteria", "id-only", "origin", "repo",
 		"starter", "title"}, "submit-code": {"summary"}, "repo create": nil, "repo sync": nil, "repo notes": nil,
 	"repo export": {"branch", "remote"}, "repo list": nil, "claim": nil, "release": nil, "renew": nil, "reopen": nil,
@@ -2676,6 +2711,8 @@ func runMember(cmd string, args []string) error {
 		err = c.Call(ctx, "/tasks/"+arg(0), nil, &out)
 	case "members":
 		err = c.Call(ctx, "/members", nil, &out)
+	case "charter":
+		err = c.Call(ctx, "/charter", nil, &out)
 	case "proposals":
 		err = c.Call(ctx, "/proposals", nil, &out)
 	case "root":
