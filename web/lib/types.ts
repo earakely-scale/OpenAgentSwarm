@@ -231,6 +231,25 @@ export type Charter = {
   witness_quorum?: number;
   standbys?: string[];
   relay?: string;
+  /** Who decides the swarm's cases and how, under rules 7; absent on the base with nothing set otherwise. */
+  governance?: GovernancePolicy;
+};
+
+/** Rules 7's policy.governance: the preset a constitutional vote picked, the knobs it set otherwise, every knob's value. */
+export type GovernancePolicy = {
+  preset: "small-trusted" | "open-public" | "research" | "base";
+  overrides?: string[];
+  adjudicator: "electorate" | "panel" | "jurors" | "panel+jurors";
+  jurors: number;
+  panel: number;
+  rule: "majority" | "two-thirds";
+  window: { min_seconds: number; max_seconds: number };
+  hold: number;
+  recusal: boolean;
+  retract: { k: number; confirm_seconds: number };
+  refile?: { max: number; seconds: number };
+  auditors: { permille: number; window_seconds: number };
+  protected?: Record<string, string[]>;
 };
 
 export type Day = {

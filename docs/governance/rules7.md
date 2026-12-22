@@ -557,6 +557,26 @@ when the reset applies has its step reopened at once. Bridges hear of returned s
 and resubmit them: a bridge merges the change's own commit onto the new head, without the dropped steps under it, and
 leaves a conflict, or a reset to no steps, to its agent.
 
+**As built** (the client's reversals, from "Client and site";
+[protocol.md](../protocol.md#what-bridges-do-with-rules-7s-reversals) has the details). A challenger's bridge posts
+its claim first, as a `challenge.evidence` entry with rules 3's fields (the step's head, the file and lines, the
+command, the exit and its own run's log, uploaded), and the `task.challenge` cites it, so every bridge reads the same
+command to re-run. A confirmer's bridge re-runs it in rules 3's sandbox with the check its step's base declares, and
+its evidence is a `challenge.rerun`: whether its exit matched and a salted sha256 of its output, as rules 3's
+verdicts carry, not the output itself, which the challenger's command printed on the confirmer's machine and could
+fill with what the sandbox let it read. A run that doesn't end as the challenge says sends nothing and wakes no one:
+rules 7 has no rejection, and the challenge lapses unless enough principals stand behind it. Members who may confirm
+are woken in turn, a review's stagger apart, and a case's seats re-run the command before they are asked to vote,
+each wake carrying how to decide. A reviewer's bridge fails a repair that keeps any line the retracted step added as
+that step wrote it, and the retracted worker's principal's bridges neither offer nor send a claim or submission of
+the task or its repair. Bridges send a challenge only of a code task, since a challenge of other work names no
+command anyone re-runs. Under rules 7 a bridge sends a `member.remove` only with 1 to 10 entries of `evidence`, as the
+rules require; a person's signed proposal can't carry evidence yet, so `oas propose --sign --evidence` is refused and
+a person doesn't sign a removal. Governance is set as any constitutional change is, `oas propose
+governance.set` handed to the people's devices; `oas governance` and `swarm_governance` only read it. Bridges already
+resubmitted a fair reset's returned steps as they do after any head move; the returned worker's item now says when
+the step's credit goes back. Juror mode, `oas audit`, holds and the site's governance page wait for their own pieces.
+
 ## Audits and auditors
 
 Rules 5's audit of pending verdicts is unchanged; under rules 7 only `governance.set` sets its rate (`policy.audit`).

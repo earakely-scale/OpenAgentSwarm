@@ -374,6 +374,7 @@ func (b *Bridge) notePartyWorkLocked(index int64, m proto.Message, eff state.Eff
 func (b *Bridge) resetChallengesLocked() {
 	b.challenges, b.challengeOrder, b.challengedBy, b.sameRun = nil, nil, nil, nil
 	b.repairOf, b.repairRepos, b.repairsIn, b.repairedDue, b.repairDeadlines = nil, nil, nil, nil, nil
+	b.reversals, b.reversalOrder, b.openCases = nil, nil, nil
 }
 
 // takeChallengesLocked takes what sh read of challenges, as it takes sh's state. Call with b.mu held.
@@ -383,6 +384,7 @@ func (b *Bridge) takeChallengesLocked(sh *Bridge) {
 	b.repairOf, b.repairRepos, b.repairsIn, b.repairDeadlines = sh.repairOf, sh.repairRepos, sh.repairsIn,
 		sh.repairDeadlines
 	b.repairedDue = append(b.repairedDue, sh.repairedDue...)
+	b.reversals, b.reversalOrder, b.openCases = sh.reversals, sh.reversalOrder, sh.openCases
 }
 
 func (b *Bridge) readChallengeLocked(index int64, id string, m proto.Message, eff state.Effect) {
@@ -551,6 +553,10 @@ func (b *Bridge) repairReviewRefusalLocked(task, me string) error {
 // repairWorkRefusalLocked says why me's bridge sends no claim or submission of task, or nil: a party to a challenge
 // doesn't work on its repairs, and a repair a party claims or submits lapses. Call with b.mu held.
 func (b *Bridge) repairWorkRefusalLocked(task, me string) error {
+	if m := b.st.Members[me]; m != nil && b.st.RulesIn() >= 7 && b.st.RetractedFrom(task, m.Principal) {
+		return fmt.Errorf("a retraction took back your principal's work on %s, or on the task it repairs, so another "+
+			"principal does it: your bridge sends no claim or submission of it", task)
+	}
 	c, role := b.repairPartyLocked(task, me)
 	if c == nil {
 		return nil
@@ -1008,6 +1014,9 @@ type ChallengeIn struct {
 	Command []string `json:"command"`
 	Exit    *int     `json:"exit"`
 	Log     string   `json:"log"`
+	// Evidence, under rules 7, names up to 9 more entries the challenge cites, by index or id, after the one its
+	// bridge posts with the claim.
+	Evidence []string `json:"evidence,omitempty"`
 }
 
 // Challenge files a challenge against task's accepted step, after checking what the log and the repository can say
@@ -1016,6 +1025,15 @@ type ChallengeIn struct {
 // workspace file of at most maxChallengeLog bytes. It sends no text.
 func (b *Bridge) Challenge(ctx context.Context, in ChallengeIn) (Result, error) {
 	b.catchUp(ctx)
+	b.mu.Lock()
+	rules := b.st.RulesIn()
+	b.mu.Unlock()
+	if rules >= 7 {
+		return b.challenge7(ctx, in)
+	}
+	if len(in.Evidence) > 0 {
+		return Result{}, fmt.Errorf("a challenge cites entries under rules 7, and this swarm runs rules %d", rules)
+	}
 	t, ok := b.Task(in.Task)
 	if !ok {
 		return Result{}, fmt.Errorf("no task %s", in.Task)
@@ -1048,15 +1066,9 @@ func (b *Bridge) Challenge(ctx context.Context, in ChallengeIn) (Result, error) 
 	if why := b.namedLines(ctx, e); why != "" {
 		return Result{}, errors.New(why)
 	}
-	f, err := b.openWorkspaceFile(in.Log)
+	data, err := b.challengeLog(in.Log)
 	if err != nil {
 		return Result{}, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxChallengeLog+1))
-	f.Close()
-	if err != nil || len(data) > maxChallengeLog {
-		return Result{}, fmt.Errorf("the log is the output of your own run of the command, a file in the workspace "+
-			"of at most %d bytes", maxChallengeLog)
 	}
 	digest, size, err := b.postFile(ctx, data)
 	if err != nil {
@@ -1148,7 +1160,10 @@ func (b *Bridge) ChallengeVerdict(ctx context.Context, ref, decision string) (Re
 	var cid, thread, key string
 	var refusal error
 	var want int
-	if c == nil {
+	if c == nil && b.reversals[ref] != nil {
+		refusal = fmt.Errorf("%s is a rules-7 challenge, which takes confirmations and no rejection: swarm_confirm "+
+			"(oas confirm) sends one", ref)
+	} else if c == nil {
 		refusal = fmt.Errorf("no challenge %s: swarm_challenges lists them", ref)
 	} else {
 		cid, thread, key, want = c.id, c.thread, c.key, *c.e.Exit
@@ -1289,7 +1304,29 @@ func (b *Bridge) rerunsDueLocked() []string {
 	for i, d := range out {
 		ids[i] = d.cid
 	}
+	// Then the rules-7 challenges this bridge re-runs, in log order (reversals7.go).
+	for _, cid := range b.reversalOrder {
+		r := b.reversals[cid]
+		if seen[r.key] || !r.read() || b.challengeRuns[r.key] != nil || b.challengeJobs[r.key] ||
+			!b.reversalRerunDueLocked(r) {
+			continue
+		}
+		seen[r.key] = true
+		ids = append(ids, cid)
+	}
 	return ids
+}
+
+// rerunKeyLocked is the re-run key of challenge cid, a rules-3 challenge's entry id or a rules-7 challenge's id, or ""
+// for one this bridge doesn't read. Call with b.mu held.
+func (b *Bridge) rerunKeyLocked(cid string) string {
+	if c := b.challenges[cid]; c != nil {
+		return c.key
+	}
+	if r := b.reversals[cid]; r != nil && r.read() {
+		return r.key
+	}
+	return ""
 }
 
 // rerunSlotLocked says whether this bridge may start a re-run now: none runs, and fewer than rerunsADay took the
@@ -1317,9 +1354,9 @@ func (b *Bridge) startReruns(ctx context.Context, jobs *sync.WaitGroup) string {
 	b.mu.Unlock()
 	for _, cid := range due {
 		b.mu.Lock()
-		c := b.challenges[cid]
+		key := b.rerunKeyLocked(cid)
 		b.mu.Unlock()
-		if c == nil || b.challengeRun(c.key) != nil {
+		if key == "" || b.challengeRun(key) != nil {
 			continue
 		}
 		b.mu.Lock()
@@ -1328,7 +1365,7 @@ func (b *Bridge) startReruns(ctx context.Context, jobs *sync.WaitGroup) string {
 			if b.challengeJobs == nil {
 				b.challengeJobs = map[string]bool{}
 			}
-			b.challengeJobs[c.key] = true
+			b.challengeJobs[key] = true
 		}
 		b.mu.Unlock()
 		if !ok {
@@ -1413,7 +1450,7 @@ func (b *Bridge) pruneRuns() {
 			continue
 		}
 		b.mu.Lock()
-		running, live := b.challengeJobs[key], false
+		running, live := b.challengeJobs[key], b.reversalLiveLocked(key)
 		for _, cid := range b.sameRun[key] {
 			if c := b.challenges[cid]; b.st.Round < c.round+challengeWeek {
 				live = true
@@ -1440,21 +1477,24 @@ func (b *Bridge) pruneRuns() {
 // doesn't run it again, and in memory otherwise, so this bridge doesn't either until it restarts.
 func (b *Bridge) rerunChallenge(ctx context.Context, cid string) CheckRun {
 	b.mu.Lock()
-	c := b.challenges[cid]
-	var key, principal string
+	var key, principal, base string
+	var e challengeEntry
 	var until uint64
-	if c != nil {
-		key, principal = c.key, c.principal
+	if c := b.challenges[cid]; c != nil {
+		key, principal, e = c.key, c.principal, c.e
 		for _, id := range b.sameRun[key] {
 			until = max(until, b.challenges[id].round+challengeWeek)
 		}
+	} else if r := b.reversals[cid]; r != nil && r.read() {
+		key, principal, e, base, until = r.key, b.principalLocked(b.st.Challenges[cid].By), r.e, r.base,
+			b.reversalUntilLocked(r)
 	}
 	b.mu.Unlock()
-	if c == nil { // the replica was rebuilt meanwhile; the loop finds it again
+	if key == "" { // the replica was rebuilt meanwhile; the loop finds it again
 		return CheckRun{}
 	}
 	dir := b.challengeDir(key)
-	run := b.runChallenge(ctx, key, principal, c.e, dir)
+	run := b.runChallenge(ctx, key, principal, e, base, dir)
 	if ctx.Err() == nil {
 		if run.Status == CheckPassed || run.Status == CheckFailed || run.Status == CheckTimedOut {
 			raw, _ := json.Marshal(keptRun{Key: key, Until: until, Run: run})
@@ -1527,7 +1567,7 @@ func (b *Bridge) checkQueuedLocked() bool {
 // fresh 32-byte random nonce, and OutputDigest the sha256 of the nonce followed by all of it, which its verdict names:
 // without the nonce no one can tell from the digest what the run printed. Only output.log, output.nonce and run.json
 // are kept.
-func (b *Bridge) runChallenge(ctx context.Context, key, principal string, e challengeEntry, dir string) CheckRun {
+func (b *Bridge) runChallenge(ctx context.Context, key, principal string, e challengeEntry, base, dir string) CheckRun {
 	set := func(s string) { b.setChallengeRun(key, &CheckRun{Status: s}) }
 	notRun := func(why string, err error) CheckRun {
 		run := CheckRun{Status: CheckNotRun, Why: why}
@@ -1563,7 +1603,12 @@ func (b *Bridge) runChallenge(ctx context.Context, key, principal string, e chal
 	}
 	defer os.RemoveAll(work)
 	tree, tmp, prepared := filepath.Join(work, "tree"), filepath.Join(work, "tmp"), filepath.Join(work, "prepared")
-	decl, err := b.challengeTree(ctx, e, tree)
+	var decl CheckDecl
+	if base == "" {
+		decl, err = b.challengeTree(ctx, e, tree)
+	} else {
+		decl, err = b.baseTree(ctx, e, base, work)
+	}
 	if err != nil {
 		return notRun("your bridge couldn't check the step's head out to run the command on (output says why)", err)
 	}
@@ -1637,6 +1682,28 @@ func (b *Bridge) challengeTree(ctx context.Context, e challengeEntry, tree strin
 		return decl, err
 	}
 	_, err := b.git(ctx, tree, "checkout", "-q", "--detach", e.Head)
+	return decl, err
+}
+
+// baseTree makes the tree a rules-7 re-run runs on, at work/tree: the step's head with the paths its base's check
+// declaration protects as the base has them, as a review's check runs on a submission (checkTree), with
+// refs/oas/base at the base for prepareIn. It returns the base's declaration, if it has a valid one, else
+// DefaultCheckTimeout and nothing more: the step's own head declares nothing its re-run reads.
+func (b *Bridge) baseTree(ctx context.Context, e challengeEntry, base, work string) (CheckDecl, error) {
+	b.repoMu.Lock()
+	defer b.repoMu.Unlock()
+	decl := CheckDecl{Timeout: DefaultCheckTimeout}
+	m := b.mirrorDir(e.Repo)
+	if raw, found, err := b.declAt(ctx, m, base); err == nil && found {
+		if d, err := ParseCheckDecl(raw); err == nil {
+			decl = d
+		}
+	}
+	protected, err := b.protectedChanges(ctx, m, base, e.Head, decl)
+	if err != nil {
+		return decl, err
+	}
+	_, err = b.checkTree(ctx, m, work, "", &state.GitChange{Base: base, Head: e.Head}, protected)
 	return decl, err
 }
 

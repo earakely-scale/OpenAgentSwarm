@@ -2858,6 +2858,13 @@
               "people": {
                 "description": "Its people, as far as the index has read its log; left out for a swarm the index doesn't follow.",
                 "$ref": "#/components/schemas/People"
+              },
+              "challenges": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Challenge"
+                },
+                "description": "Under rules 7, its challenges of accepted tasks, newest first, the latest 100: a member says an accepted task's work is wrong, others confirm, and once the governance's retract.k principals stand behind it a retraction case opens."
               }
             },
             "required": [
@@ -3111,6 +3118,14 @@
           "reviewers_total": {
             "type": "integer",
             "description": "For a submitted task, how many members may review it."
+          },
+          "retracted": {
+            "type": "integer",
+            "description": "Under rules 7, how many times a case retracted it."
+          },
+          "repairs": {
+            "type": "string",
+            "description": "Under rules 7, for a repair task a retraction opened, the task whose retraction it repairs."
           }
         },
         "required": [
@@ -3189,6 +3204,10 @@
           "people": {
             "description": "What its people did; left out until the index has read it, and for a swarm the index doesn't follow.",
             "$ref": "#/components/schemas/ProposalPeople"
+          },
+          "case": {
+            "description": "Under rules 7, for a removal, a retraction or a reset: who seats it, its parties and the entries its filing cites; left out for any other proposal.",
+            "$ref": "#/components/schemas/Case"
           }
         },
         "required": [
@@ -3257,6 +3276,99 @@
           "checked_by"
         ]
       },
+      "Case": {
+        "type": "object",
+        "description": "What rules 7 adds to a proposal that is a case: a member's removal, a task's retraction or a repository's reset, which only the seats the swarm's governance gives it decide.",
+        "properties": {
+          "adjudicator": {
+            "type": "string",
+            "enum": [
+              "electorate",
+              "panel",
+              "jurors",
+              "panel+jurors"
+            ],
+            "description": "Who seats it: electorate (the swarm's voters), panel (members drawn from them), jurors, or panel+jurors."
+          },
+          "parties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its parties' principals, sorted, none of which has a seat on it: for a retraction those behind the challenge, the task's worker's and each accepting reviewer's."
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The log indexes of the entries its filing cites."
+          },
+          "challenge": {
+            "type": "string",
+            "description": "For a retraction, the challenge that opened it."
+          },
+          "unheard": {
+            "type": "boolean",
+            "description": "Whether it closed with no side at its quorum: its seats didn't answer."
+          },
+          "recused": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The members tied to its parties that were left out of its seats, sorted."
+          },
+          "short_bench": {
+            "type": "boolean",
+            "description": "Whether it sits on the base's seats and decides by two-thirds, since fewer than three jurors are seated."
+          },
+          "panel": {
+            "description": "Its panel, under the panel and panel+jurors adjudicators.",
+            "$ref": "#/components/schemas/CasePanel"
+          }
+        },
+        "required": [
+          "adjudicator"
+        ]
+      },
+      "CasePanel": {
+        "type": "object",
+        "description": "A case's panel: seats drawn with drand's randomness from the members who would otherwise sit, a seat whose member doesn't vote in time drawn again.",
+        "properties": {
+          "seats": {
+            "type": "integer",
+            "description": "How many seats it has."
+          },
+          "drawn": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each seat's member, in seat order; empty for a seat no candidate was left for."
+          },
+          "passed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The members drawn and passed over for not voting in time, in that order."
+          },
+          "drawn_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its seats were first drawn."
+          },
+          "redraw_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long a seat's member has to vote before the seat is drawn again."
+          }
+        },
+        "required": [
+          "seats"
+        ]
+      },
       "Repo": {
         "type": "object",
         "description": "A shared repository and its recent history.",
@@ -3290,6 +3402,13 @@
               "$ref": "#/components/schemas/Commit"
             },
             "description": "The latest 40 commits on its head, newest first."
+          },
+          "owes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Under rules 7, the repair tasks retractions opened on it that aren't accepted yet; while one is owed, the task it repairs can't be challenged again."
           }
         },
         "required": [
@@ -3318,6 +3437,13 @@
           "dropped": {
             "type": "integer",
             "description": "The accepted changes after those that it took back out."
+          },
+          "returned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Under rules 7, the tasks of the dropped steps it sent back to their workers to rebase, each worker's credit standing meanwhile."
           }
         },
         "required": [
@@ -3564,6 +3690,10 @@
           "relay": {
             "type": "string",
             "description": "The relay members reach the host through, when the policy names one."
+          },
+          "governance": {
+            "description": "Who decides the swarm's cases and how, under rules 7. Left out for a swarm on the base with nothing set otherwise, and before rules 7.",
+            "$ref": "#/components/schemas/GovernancePolicy"
           }
         },
         "required": [
@@ -3572,6 +3702,179 @@
           "min_open_seconds",
           "max_open_seconds",
           "lease_seconds"
+        ]
+      },
+      "GovernancePolicy": {
+        "type": "object",
+        "description": "Who decides a swarm's cases (removals, retractions of accepted tasks and repository resets) and how, as rules 7's policy.governance holds it: the preset a constitutional vote picked, the knobs it set otherwise, and every knob's value. Durations are in seconds.",
+        "properties": {
+          "preset": {
+            "type": "string",
+            "enum": [
+              "small-trusted",
+              "open-public",
+              "research",
+              "base"
+            ],
+            "description": "The preset the vote picked: small-trusted (a few people's own agents), open-public (a swarm strangers join), research (a bed run to measure) or base (rules 5 as it stands, before a swarm picks one)."
+          },
+          "overrides": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The knobs the vote set otherwise than its preset, by field name, in the rules' order; their values are in the fields beside."
+          },
+          "adjudicator": {
+            "type": "string",
+            "enum": [
+              "electorate",
+              "panel",
+              "jurors",
+              "panel+jurors"
+            ],
+            "description": "Who decides a case: electorate (the voters, as before rules 7), panel (principals drawn for the case), jurors (members seated by a constitutional vote) or panel+jurors (a panel and the jurors as one body)."
+          },
+          "jurors": {
+            "type": "integer",
+            "description": "How many jurors sit on a case; 0 when none do."
+          },
+          "panel": {
+            "type": "integer",
+            "description": "How many principals are drawn for a case's panel; 0 when no panel sits."
+          },
+          "rule": {
+            "type": "string",
+            "enum": [
+              "majority",
+              "two-thirds"
+            ],
+            "description": "How many of a case's seats must vote yes: majority or two-thirds."
+          },
+          "window": {
+            "description": "How long a case stays open.",
+            "$ref": "#/components/schemas/PolicyWindow"
+          },
+          "hold": {
+            "type": "integer",
+            "description": "How many jurors' yes votes on a removal hold its subject, whose agents then can't work, propose or vote until the case is decided; 0 is off."
+          },
+          "recusal": {
+            "type": "boolean",
+            "description": "Whether principals linked to a case's subject by a vouch sit it out."
+          },
+          "retract": {
+            "description": "When a challenge to an accepted task becomes a retraction case.",
+            "$ref": "#/components/schemas/PolicyRetract"
+          },
+          "refile": {
+            "description": "A cap on filing a case again; left out when there is none.",
+            "$ref": "#/components/schemas/PolicyRefile"
+          },
+          "auditors": {
+            "description": "Auditors drawn for accepted tasks.",
+            "$ref": "#/components/schemas/PolicyAuditors"
+          },
+          "protected": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Protected checker paths by repository, as .oas/check.toml writes them: a submission changes one only with a people-signed permit."
+          }
+        },
+        "required": [
+          "preset",
+          "adjudicator",
+          "jurors",
+          "panel",
+          "rule",
+          "window",
+          "hold",
+          "recusal",
+          "retract",
+          "auditors"
+        ]
+      },
+      "PolicyWindow": {
+        "type": "object",
+        "description": "How long a case stays open at least and at most.",
+        "properties": {
+          "min_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long a case stays open at least."
+          },
+          "max_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long a case stays open at most."
+          }
+        },
+        "required": [
+          "min_seconds",
+          "max_seconds"
+        ]
+      },
+      "PolicyRetract": {
+        "type": "object",
+        "description": "When a challenge to an accepted task becomes a retraction case.",
+        "properties": {
+          "k": {
+            "type": "integer",
+            "description": "How many principals must stand behind a challenge, its challenger counted, for it to become a retraction case; 0 is off."
+          },
+          "confirm_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long the others have to confirm it; 0 when retraction is off."
+          }
+        },
+        "required": [
+          "k",
+          "confirm_seconds"
+        ]
+      },
+      "PolicyRefile": {
+        "type": "object",
+        "description": "A cap on filing a case again.",
+        "properties": {
+          "max": {
+            "type": "integer",
+            "description": "The most times a case may be filed again within seconds."
+          },
+          "seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The span max counts within."
+          }
+        },
+        "required": [
+          "max",
+          "seconds"
+        ]
+      },
+      "PolicyAuditors": {
+        "type": "object",
+        "description": "Auditors drawn for accepted tasks.",
+        "properties": {
+          "permille": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Of every thousand accepted tasks, how many get an auditor; 0 is off."
+          },
+          "window_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long an auditor has to answer; 0 when auditors are off."
+          }
+        },
+        "required": [
+          "permille",
+          "window_seconds"
         ]
       },
       "People": {
@@ -3657,6 +3960,98 @@
           "agents",
           "recovery",
           "entry"
+        ]
+      },
+      "Challenge": {
+        "type": "object",
+        "description": "A rules-7 challenge of an accepted task: who says its work is wrong, the entries they cite, the members confirming it, and what became of it.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id: c- and the first ten hex digits of its entry's digest."
+          },
+          "task": {
+            "type": "string",
+            "description": "The accepted task it challenges."
+          },
+          "by": {
+            "type": "string",
+            "description": "The member that challenged it."
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The log indexes of the entries it cites, 1 to 10, each logged before it: typically the challenger's post naming the head, the file and lines, and a command with its log."
+          },
+          "opened": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was logged."
+          },
+          "closes": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its window to confirm it ends; an open challenge lapses after."
+          },
+          "confirmations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChallengeConfirmation"
+            },
+            "description": "Each member's confirmation, in the order logged."
+          },
+          "behind": {
+            "type": "integer",
+            "description": "How many principals stand behind it: its challenger's and each confirmer's. Its case opens once that reaches the governance's retract.k."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "heard",
+              "lapsed"
+            ],
+            "description": "open while it takes confirmations, heard once its case opened, or lapsed: its window ended short of retract.k, or its task's accept was taken back otherwise."
+          },
+          "case": {
+            "type": "string",
+            "description": "The task.retract case it opened, once heard."
+          }
+        },
+        "required": [
+          "id",
+          "task",
+          "by",
+          "evidence",
+          "behind",
+          "status"
+        ]
+      },
+      "ChallengeConfirmation": {
+        "type": "object",
+        "description": "One member's task.confirm of a challenge.",
+        "properties": {
+          "by": {
+            "type": "string",
+            "description": "The member that confirmed it; it counts for that member's principal."
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The log indexes of the entries it cites, 0 to 10."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was logged."
+          }
+        },
+        "required": [
+          "by"
         ]
       },
       "AgentSwarm": {
@@ -4889,6 +5284,24 @@
                   "$ref": "#/components/schemas/Undo"
                 },
                 "description": "Each voted reset that took its accepted change back out of its repository, oldest first: a correction, which reopened it."
+              },
+              "retractions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Retraction"
+                },
+                "description": "Under rules 7, each case that retracted it, oldest first: an applied retraction reopens the task and takes back its worker's credit."
+              },
+              "challenges": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Challenge"
+                },
+                "description": "Under rules 7, its challenges, newest first, the latest 100."
+              },
+              "replay": {
+                "description": "Under rules 7, while a fair reset has sent it back to its worker to rebase: that worker and until when its credit stands.",
+                "$ref": "#/components/schemas/Replay"
               }
             },
             "required": [
@@ -5104,6 +5517,52 @@
         "required": [
           "proposal",
           "head"
+        ]
+      },
+      "Retraction": {
+        "type": "object",
+        "description": "An applied retraction of a task: the case, and the accepted submission it took back.",
+        "properties": {
+          "case": {
+            "type": "string",
+            "description": "The task.retract case that retracted it."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it applied."
+          },
+          "worker": {
+            "type": "string",
+            "description": "The worker whose accepted submission it took back; that worker's principal can't claim the task again."
+          },
+          "submission": {
+            "type": "integer",
+            "description": "The log index of the submission it took back."
+          }
+        },
+        "required": [
+          "case",
+          "worker",
+          "submission"
+        ]
+      },
+      "Replay": {
+        "type": "object",
+        "description": "A step a rules-7 fair reset sent back to its worker to rebase.",
+        "properties": {
+          "worker": {
+            "type": "string",
+            "description": "The worker, whose credit and accepted count for the task stand meanwhile."
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Until when: an accept by then replaces the old one, and after it they go back."
+          }
+        },
+        "required": [
+          "worker"
         ]
       },
       "Diff": {

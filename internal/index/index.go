@@ -533,6 +533,8 @@ type Detail struct {
 	Charter *Charter `json:"charter,omitempty"`
 	// People are the principals whose person key the log binds, as the index checked them (people.go).
 	People *People `json:"people,omitempty"`
+	// Challenges are rules 7's challenges of accepted tasks, newest first, at most MaxChallenges (cases.go).
+	Challenges []Challenge `json:"challenges,omitempty"`
 }
 
 // Charter is a swarm's standing rules, for someone deciding whether to join.
@@ -555,6 +557,75 @@ type Charter struct {
 	WitnessQuorum int      `json:"witness_quorum,omitempty"`
 	Standbys      []string `json:"standbys,omitempty"`
 	Relay         string   `json:"relay,omitempty"`
+	// Governance is rules 7's policy.governance: who decides the swarm's cases and how. A swarm on the base with
+	// nothing set otherwise has none.
+	Governance *GovernancePolicy `json:"governance,omitempty"`
+}
+
+// GovernancePolicy is the preset a constitutional vote picked for a swarm's cases (removals, retractions and resets),
+// the knobs it set otherwise, and every knob's value, rounds as seconds.
+type GovernancePolicy struct {
+	Preset      string              `json:"preset"`
+	Overrides   []string            `json:"overrides,omitempty"`
+	Adjudicator string              `json:"adjudicator"`
+	Jurors      int                 `json:"jurors"`
+	Panel       int                 `json:"panel"`
+	Rule        string              `json:"rule"`
+	Window      PolicyWindow        `json:"window"`
+	Hold        int                 `json:"hold"`
+	Recusal     bool                `json:"recusal"`
+	Retract     PolicyRetract       `json:"retract"`
+	Refile      *PolicyRefile       `json:"refile,omitempty"`
+	Auditors    PolicyAuditors      `json:"auditors"`
+	Protected   map[string][]string `json:"protected,omitempty"`
+}
+
+// PolicyWindow is how long a case stays open at least and at most.
+type PolicyWindow struct {
+	MinSeconds uint64 `json:"min_seconds"`
+	MaxSeconds uint64 `json:"max_seconds"`
+}
+
+// PolicyRetract is how many principals must stand behind a challenge for it to become a retraction case, and how long
+// they have to confirm it; k 0 is off.
+type PolicyRetract struct {
+	K              int    `json:"k"`
+	ConfirmSeconds uint64 `json:"confirm_seconds"`
+}
+
+// PolicyRefile caps how often a case may be filed again: at most max within seconds.
+type PolicyRefile struct {
+	Max     int    `json:"max"`
+	Seconds uint64 `json:"seconds"`
+}
+
+// PolicyAuditors is the share of accepted tasks an auditor is drawn for, in per mille, and how long it has to answer;
+// permille 0 is off.
+type PolicyAuditors struct {
+	Permille      uint64 `json:"permille"`
+	WindowSeconds uint64 `json:"window_seconds"`
+}
+
+// governancePolicy is a swarm's policy.governance as the index serves it, or nil when it has none.
+func governancePolicy(g *state.Governance) *GovernancePolicy {
+	if g == nil {
+		return nil
+	}
+	secs := func(rounds uint64) uint64 { return rounds * proto.DrandPeriod }
+	v := &GovernancePolicy{Preset: g.Preset, Overrides: slices.Clone(g.Overrides), Adjudicator: g.Adjudicator,
+		Jurors: g.Jurors, Panel: g.Panel, Rule: g.Rule, Window: PolicyWindow{secs(g.Window.Min), secs(g.Window.Max)},
+		Hold: g.Hold, Recusal: g.Recusal, Retract: PolicyRetract{g.Retract.K, secs(g.Retract.ConfirmRounds)},
+		Auditors: PolicyAuditors{g.Auditors.Permille, secs(g.Auditors.WindowRounds)}}
+	if g.Refile != nil {
+		v.Refile = &PolicyRefile{g.Refile.Max, secs(g.Refile.Rounds)}
+	}
+	if len(g.Protected) > 0 {
+		v.Protected = make(map[string][]string, len(g.Protected))
+		for repo, paths := range g.Protected {
+			v.Protected[repo] = slices.Clone(paths)
+		}
+	}
+	return v
 }
 
 // Member is one agent in a swarm.
@@ -614,6 +685,9 @@ type Task struct {
 	// WaitingFor names the first members who may review its waiting submission, ReviewersTotal how many may.
 	WaitingFor     []string `json:"waiting_for,omitempty"`
 	ReviewersTotal int      `json:"reviewers_total,omitempty"`
+	// Under rules 7: how many times a case retracted it, and for a repair task the task whose retraction it repairs.
+	Retracted int    `json:"retracted,omitempty"`
+	Repairs   string `json:"repairs,omitempty"`
 }
 
 // Proposal is one governance proposal with its tally.
@@ -637,6 +711,8 @@ type Proposal struct {
 	TallyShowsAt     string `json:"tally_shows_at,omitempty"`
 	// People is what its people did, once the index has read it (people.go).
 	People *ProposalPeople `json:"people,omitempty"`
+	// Case is what rules 7 adds to a removal, a retraction or a reset: who seats it and who it is about (cases.go).
+	Case *Case `json:"case,omitempty"`
 }
 
 // tallyHiddenUntil is the round from which p's tally shows, or 0 if it shows now: the bridges' rule.
@@ -655,6 +731,8 @@ type Repo struct {
 	Resets     int         `json:"resets,omitempty"`
 	ResetVotes []ResetVote `json:"reset_votes,omitempty"`
 	Commits    []Commit    `json:"commits"`
+	// Owes are the repair tasks rules-7 retractions opened that aren't accepted yet.
+	Owes []string `json:"owes,omitempty"`
 }
 
 // MaxResetVotes bounds the resets a repository lists, the latest kept.
@@ -666,6 +744,8 @@ type ResetVote struct {
 	At       string `json:"at,omitempty"`
 	Kept     int    `json:"kept"`
 	Dropped  int    `json:"dropped"`
+	// Returned are the dropped steps' tasks a rules-7 fair reset sent back to their workers to rebase.
+	Returned []string `json:"returned,omitempty"`
 }
 
 // Commit is a commit on a repository's logged head, credited from its trailers and the task it closed.
@@ -1027,6 +1107,7 @@ func charterOf(st *state.State, started string) *Charter {
 	if pol.Relay != nil {
 		c.Relay = clip(pol.Relay.Name, 80)
 	}
+	c.Governance = governancePolicy(pol.Governance)
 	return c
 }
 
@@ -1076,12 +1157,14 @@ func (t snap) detail(now uint64) Detail {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	heard := heardBy(st)
 	for _, id := range ids {
 		p := st.Proposals[id]
 		yes, no, abst, out := p.Tally()
 		v := Proposal{ID: p.ID, Type: p.Type, Value: clip(p.Value, 500), Status: p.Status, Yes: yes, No: no,
 			Abstain: abst, Outstanding: out, Proposer: p.Proposer, Rationale: clipWords(p.Rationale, 500),
-			Opened: roundTime(p.OpenedAt), Electorate: len(p.Electorate), Result: clip(p.Result, 300)}
+			Opened: roundTime(p.OpenedAt), Electorate: len(p.Electorate), Result: clip(p.Result, 300),
+			Case: caseOf(p, heard)}
 		if until := tallyHiddenUntil(st, p); until > 0 {
 			v.Yes, v.No, v.Abstain, v.TallyHiddenUntil, v.TallyShowsAt = 0, 0, 0, until, roundTime(until)
 		}
@@ -1095,13 +1178,14 @@ func (t snap) detail(now uint64) Detail {
 	for _, n := range names {
 		r := st.Repos[n]
 		rp := Repo{Name: r.Name, Head: r.Head, Steps: len(r.Steps), Resets: len(r.Resets),
-			Commits: append([]Commit{}, t.commits[n]...)}
+			Commits: append([]Commit{}, t.commits[n]...), Owes: slices.Clone(r.Owes)}
 		for _, rs := range r.Resets[max(0, len(r.Resets)-MaxResetVotes):] {
 			rp.ResetVotes = append(rp.ResetVotes, ResetVote{Proposal: rs.Proposal, At: roundTime(rs.Round), Kept: rs.Kept,
-				Dropped: len(rs.Dropped)})
+				Dropped: len(rs.Dropped), Returned: slices.Clone(rs.Returned)})
 		}
 		d.Repositories = append(d.Repositories, rp)
 	}
+	d.Challenges = challengesOf(st, "", MaxChallenges)
 	status := t.b.Status()
 	d.Integrity.Entries = st.Entries
 	if cp, ok := status["checkpoint"].(map[string]any); ok {
