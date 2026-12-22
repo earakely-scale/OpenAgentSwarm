@@ -153,6 +153,9 @@ func (v *vw) post(as ...*actor) {
 func (v *vw) propose(a *actor, typ, value string, extra ...map[string]any) (string, error) {
 	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": value},
 		"rationale": "because"}
+	if typ == "member.remove" && v.st.RulesIn() >= 7 {
+		act["evidence"] = []int64{0} // a removal under rules 7 is a case, which names its evidence
+	}
 	for _, e := range extra {
 		for k, x := range e {
 			act[k] = x

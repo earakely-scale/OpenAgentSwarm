@@ -15,6 +15,9 @@ import (
 var Rules4Types = []string{"charter.set", "role.create", "role.update", "role.delete", "role.grant", "role.revoke",
 	"member.describe"}
 
+// rules7Types are the change types only rules 7 takes, refused first for the same reason.
+var rules7Types = []string{"person.unbind", "governance.set", "juror.seat", "juror.unseat"}
+
 // CheckProposal says why a proposal of typ, or a re-confirm of a conflicted proposal, can't open in a swarm on rules,
 // before anything is sent.
 func CheckProposal(rules int, typ, reconfirms string) error {
@@ -25,7 +28,7 @@ func CheckProposal(rules int, typ, reconfirms string) error {
 		return fmt.Errorf("%s is a rules-4 change type, and this swarm runs rules %d (a rules.set proposal moves it "+
 			"on)", typ, rules)
 	}
-	if (typ == "person.unbind" || typ == "governance.set") && rules < 7 {
+	if slices.Contains(rules7Types, typ) && rules < 7 {
 		return fmt.Errorf("%s is a rules-7 change type, and this swarm runs rules %d", typ, rules)
 	}
 	return nil

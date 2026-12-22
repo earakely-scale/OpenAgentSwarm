@@ -207,6 +207,108 @@ func (g *gen) randomReset7(a *gActor) bool {
 	return true
 }
 
+// randomJurors7 now and then decides an open rules-7 removal case, whose window a log's ticks don't reach on their own,
+// has a lead propose a juror.seat or a juror.unseat, or files a removal case. It says whether it sent anything. Whether
+// it acts is drawn from a stream of its own, so the other generators draw as they did at every step it lets pass.
+func (g *gen) randomJurors7(a *gActor) bool {
+	isCase := func(p *Proposal) bool { return p.Type == "member.remove" && p.Adjudicator != "" }
+	open := false
+	for _, p := range g.st.Proposals {
+		open = open || p.Status == "open" && isCase(p)
+	}
+	acts := func(p float64) bool { return g.jr.Float64() < p }
+	switch {
+	case open && acts(0.1):
+		g.closeOpen(isCase)
+	case acts(0.06):
+		if len(g.st.Jurors) >= 2 && g.st.governance().Adjudicator != adjJurors && g.chance(0.5) {
+			g.signedProposal(a, "governance.set", jsonOf(map[string]any{"preset": pick(g,
+				[]string{presetSmallTrusted, presetOpenPublic})}), "our governance") // so that cases sit on the bench
+			return true
+		}
+		g.randomJuror(a)
+	case acts(0.03):
+		g.randomRemoval7(a)
+	default:
+		return false
+	}
+	return true
+}
+
+// randomJuror proposes a juror.seat, mostly of a voter whose principal holds no juror seat and now and then replacing a
+// juror, or a juror.unseat, mostly of a juror, by a voter whose principal has a person key mostly, signed by its person
+// as a constitutional change is.
+func (g *gen) randomJuror(a *gActor) {
+	jurors := sortedKeys(g.st.Jurors)
+	typ, value := "juror.seat", ""
+	if len(jurors) > 0 && g.chance(0.3) {
+		typ = "juror.unseat"
+		m := pick(g, jurors)
+		if g.chance(0.1) {
+			m = g.memberID()
+		}
+		value = jsonOf(jurorUnseat{Member: m})
+	} else {
+		v := jurorSeat{Member: g.memberID()}
+		var free []*gActor // voters whose principals hold no juror seat
+		for _, a := range g.voters() {
+			if !g.st.juror(g.st.Members[a.id].Principal) {
+				free = append(free, a)
+			}
+		}
+		if len(free) > 0 && g.chance(0.85) {
+			v.Member = pick(g, free).id
+		}
+		if len(jurors) > 0 && g.chance(0.2) {
+			v.Replaces = pick(g, jurors)
+		}
+		value = jsonOf(v)
+	}
+	if g.signedProposal(a, typ, value, "our bench") {
+		g.reached["jurors: "+typ+" opened"] = true
+	}
+}
+
+// signedProposal has a lead, mostly, propose a change signed by its person, as a constitutional change is, and says
+// whether it opened.
+func (g *gen) signedProposal(a *gActor, typ, value, rationale string) bool {
+	a = g.lead(a)
+	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": value},
+		"rationale": rationale}
+	if m := g.st.Members[a.id]; m != nil {
+		if ps := g.personSig(m.Principal, g.st.ProposalSigStatement(m.Principal, typ, value, rationale,
+			g.st.Round)); ps != nil {
+			act["person_sig"] = ps
+		}
+	}
+	return g.send(a, act, "") == nil
+}
+
+// randomRemoval7 files a member.remove case, mostly by a voter or a juror, citing an entry logged before it, or now
+// and then none.
+func (g *gen) randomRemoval7(a *gActor) {
+	by := g.voters()
+	for _, j := range sortedKeys(g.st.Jurors) {
+		if v := g.byID[j]; v != nil {
+			by = append(by, v)
+		}
+	}
+	if len(by) > 0 && g.chance(0.85) {
+		a = pick(g, by)
+	}
+	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "member.remove",
+		"value": g.memberID()}, "rationale": "because", "evidence": []int64{int64(g.r.IntN(len(g.log)))}}
+	if g.chance(0.05) {
+		delete(act, "evidence")
+	}
+	if g.send(a, act, "") == nil {
+		g.reached["case: a removal filed"] = true
+		if g.st.Jurors[a.id] != nil {
+			g.reached["case: a removal filed by a juror"] = true
+		}
+	}
+}
+
 // personSig is the person_sig of principal's statement st, mostly by the key bound to principal now; else by a key
 // the generator minted, missing, or naming another round than the one signed. It returns nil for none.
 func (g *gen) personSig(principal string, st person.Statement) any {
@@ -618,8 +720,12 @@ func (g *gen) randomSignedProposal(a *gActor) {
 	if ps == nil {
 		return
 	}
-	if g.send(a, map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": value},
-		"rationale": "signed", "person_sig": ps}, "") == nil {
+	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": value},
+		"rationale": "signed", "person_sig": ps}
+	if typ == "member.remove" {
+		act["evidence"] = []int64{int64(g.r.IntN(len(g.log)))}
+	}
+	if g.send(a, act, "") == nil {
 		g.reached["person_sig: a signed proposal of another type"] = true
 	}
 }
@@ -656,7 +762,8 @@ func rotateProof(g *gen, a *gActor, key ed25519.PrivateKey) string {
 	return fmt.Sprintf("%x", ed25519.Sign(key, KeyRotateStatement(g.st.SwarmID, a.id, a.n+1, a.id, did(key))))
 }
 
-// reached7 is reached6 and the people, governance, retraction and fair reset situations a rules-7 log reached.
+// reached7 is reached6 and the people, governance, retraction, fair reset, jurors and case situations a rules-7 log
+// reached.
 func reached7(g *gen) map[string]bool {
 	found := reached6(g)
 	for k := range g.reached {
@@ -679,8 +786,18 @@ func reached7(g *gen) map[string]bool {
 		}
 	}
 	for k := range g.reached {
-		if strings.HasPrefix(k, "retract: ") || strings.HasPrefix(k, "reset: ") {
+		if strings.HasPrefix(k, "retract: ") || strings.HasPrefix(k, "reset: ") || strings.HasPrefix(k, "jurors: ") ||
+			strings.HasPrefix(k, "case: ") {
 			found[k] = true
+		}
+	}
+	for _, j := range g.st.Jurors {
+		found["jurors: a juror seated"] = true
+		if j.Missed > 0 {
+			found["jurors: a juror that missed a case"] = true
+		}
+		if j.absent() {
+			found["jurors: a juror absent"] = true
 		}
 	}
 	for _, c := range g.st.Challenges {
@@ -723,6 +840,23 @@ func reached7(g *gen) map[string]bool {
 		}
 		if p.Type == "repo.reset" && p.Adjudicator != "" {
 			found["reset: a case "+p.Status] = true
+		}
+		if p.Adjudicator != "" {
+			if p.Type == "member.remove" {
+				found["case: member.remove "+p.Status] = true
+				if p.Unheard {
+					found["case: member.remove unheard"] = true
+				}
+			}
+			if p.Adjudicator == adjJurors {
+				found["case: seated on the bench, "+p.Status] = true
+			}
+			if p.ShortBench {
+				found["case: a short bench"] = true
+			}
+			if len(p.Recused) > 0 {
+				found["case: a tie recused"] = true
+			}
 		}
 		if p.Type == "task.retract" {
 			found["retract: task.retract "+p.Status] = true

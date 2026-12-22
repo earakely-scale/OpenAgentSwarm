@@ -572,7 +572,7 @@ func (s *State) dormantFor(m *Member, d uint64) bool {
 func excludesCustodial(typ string) bool {
 	switch typ {
 	case "member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind",
-		"child.adopt", "parent.set", "person.unbind", "governance.set", "task.retract":
+		"child.adopt", "parent.set", "person.unbind", "governance.set", "task.retract", "juror.seat", "juror.unseat":
 		return true
 	}
 	return false
@@ -604,7 +604,8 @@ func (s *State) electorate4(typ, subject string, minRound uint64) (agents, dorma
 
 // RemovalSeats is the electorate a member.remove of the member given would get if opened now: its agents and which of
 // them are dormant. A removal seats no unvouched third, as member.remove is vouched-only. It is nil before rules 4 and
-// for a member no member.remove can name.
+// for a member no member.remove can name. Under rules 7 a removal is a case, and these are the seats seatCase gives it
+// less its filer's principal's, which a filing leaves out too; nil when no seat would pass it.
 func (s *State) RemovalSeats(member string) (agents, dormant []string) {
 	if s.RulesIn() < 4 {
 		return nil, nil
@@ -612,6 +613,13 @@ func (s *State) RemovalSeats(member string) (agents, dormant []string) {
 	rule, window, subject, err := s.checkChange4("member.remove", member)
 	if err != nil {
 		return nil, nil
+	}
+	if s.RulesIn() >= 7 {
+		p := &Proposal{Type: "member.remove", Value: member}
+		if s.seatCase(p, []string{subject}, subject) != nil {
+			return nil, nil
+		}
+		return p.Electorate, p.Dormant
 	}
 	agents, dormant, _ = s.electorate4(seatType("member.remove", rule), subject, satAdd(s.Round, s.window(window).Min))
 	return agents, dormant
@@ -843,9 +851,9 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		}
 		return ruleMajority, typ, m.Principal, nil
 	case "member.remove":
-		if m := s.Members[value]; m != nil && m.Left && !m.Removed && s.VouchingOn() != nil {
+		if m := s.Members[value]; m != nil && m.Left && !m.Removed && (s.VouchingOn() != nil || s.RulesIn() >= 7) {
 			// Under vouching a member that left is removed as one that stays is, so that leaving first doesn't spare
-			// its vouchers the bond (sybil.md, "Bonds").
+			// its vouchers the bond (sybil.md, "Bonds"); under rules 7 always, so that leaving doesn't dodge a removal.
 			return ruleMargin, typ, m.Principal, nil
 		}
 		m, err := member(value)
@@ -939,6 +947,14 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 			return "", "", "", errors.New("only a challenge (task.challenge) opens a task.retract case, never a " +
 				"proposal")
 		}
+	case "juror.seat":
+		if s.RulesIn() >= 7 {
+			return rulePeople, typ, "", s.checkSeat(value)
+		}
+	case "juror.unseat":
+		if s.RulesIn() >= 7 {
+			return rulePeople, typ, "", s.checkUnseat(value)
+		}
 	}
 	return "", "", "", fmt.Errorf("change type %q is not supported", typ)
 }
@@ -998,6 +1014,8 @@ func (s *State) leaves(typ, value string) []string {
 		return []string{"policy/audit", "policy/governance"}
 	case "task.retract":
 		return []string{"task/" + value}
+	case "juror.seat", "juror.unseat":
+		return jurorLeaves(typ, value)
 	}
 	return nil
 }
@@ -1058,6 +1076,8 @@ func (s *State) leaf(key string) any {
 		if t := s.Tasks[rest]; t != nil {
 			return map[string]any{"status": t.Status, "submission": t.Submission}
 		}
+	case "juror":
+		return s.Jurors[rest] != nil
 	}
 	return nil
 }
@@ -1091,8 +1111,8 @@ func (s *State) changedLeaves(p *Proposal) []string {
 }
 
 func (s *State) propose4(index int64, id string, mem *Member, typ, value, rationale, reconfirms string,
-	ps *person.PersonSig) (string, error) {
-	if !s.canLead(mem) {
+	ps *person.PersonSig, ev []int64) (string, error) {
+	if !s.canLead(mem) && !s.jurorFiles(mem, typ) {
 		return "", errors.New("proposing needs " + s.earnHint())
 	}
 	var old *Proposal
@@ -1113,9 +1133,9 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 	if err != nil {
 		return "", err
 	}
-	reset7 := typ == "repo.reset" && s.RulesIn() >= 7
-	if reset7 {
-		if err := s.checkReset7(mem, reconfirms); err != nil {
+	case7 := (typ == "repo.reset" || typ == "member.remove") && s.RulesIn() >= 7
+	if case7 {
+		if err := s.caseFiling(mem, typ, reconfirms, ev, index); err != nil {
 			return "", err
 		}
 	}
@@ -1149,9 +1169,13 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 		p.Electorate, p.Dormant, p.Third = s.seats(seatType(typ, p.Rule), s.stillVoting(old.Electorate))
 		s.touchProposal(old)
 		old.ReconfirmedBy = pid
-	} else if reset7 {
-		if err := s.seatCase(p, s.resetParties(mem, value)); err != nil {
+	} else if case7 {
+		parties, subject := s.caseParties(mem, typ, value)
+		if err := s.seatCase(p, parties, subject); err != nil {
 			return "", err
+		}
+		if typ == "member.remove" {
+			p.Evidence = ev
 		}
 	} else {
 		w := s.window(window)
@@ -1230,10 +1254,19 @@ func (s *State) vote4(mem *Member, p *Proposal, choice string, ps *person.Person
 		s.quorum7(p)
 		return p.ID, nil
 	}
+	if p.Adjudicator != "" {
+		s.jurorVoted(mem.ID)
+	}
 	if p.QuorumRound == 0 && p.Rule != ruleVoter {
-		yes, no, abstain, out := p.Tally()
-		vYes, vNo, vAbstain, vOut := p.VouchedTally()
-		if n := yes + no + abstain + out; n > 0 && yes >= Quorum(n) && vYes >= Quorum(vYes+vNo+vAbstain+vOut) {
+		yes, _, _, _ := p.Tally()
+		_, n := s.caseN(p) // the N it would close on now
+		vYes, vN := yes, n
+		if len(p.Third) > 0 {
+			var vNo, vAbstain, vOut int
+			vYes, vNo, vAbstain, vOut = p.VouchedTally()
+			vN = vYes + vNo + vAbstain + vOut
+		}
+		if n > 0 && yes >= Quorum(n) && vYes >= Quorum(vN) {
 			p.QuorumRound = s.Round
 			if end := satAdd(s.Round, s.extensionRounds()); end > p.MaxRound {
 				p.MaxRound = end
@@ -1336,12 +1369,12 @@ func (s *State) decide4(p *Proposal) string {
 		}
 		return "fail"
 	}
-	yes, no, abstain, out := p.Tally()
-	full := len(p.Electorate)
-	rest := full - yes - no - abstain // outstanding and dormant: every vote that could still come
+	yes, no, abstain, _ := p.Tally()
+	rest := len(p.Electorate) - yes - no - abstain // outstanding and dormant: every vote that could still come
+	full, closing := s.caseN(p)
 	// With a third (rules 5's vouching), the vouched seats' yes must also meet the quorum of their own N, at each point
 	// as the whole vote's does, so the third adds to a decision but never makes one. Without one these add nothing.
-	vYes, vFull, vRest, vClose := yes, full, rest, yes+no+abstain+out
+	vYes, vFull, vRest, vClose := yes, full, rest, closing
 	if len(p.Third) > 0 {
 		var vNo, vAbstain, vOut int
 		vYes, vNo, vAbstain, vOut = p.VouchedTally()
@@ -1357,7 +1390,7 @@ func (s *State) decide4(p *Proposal) string {
 		}
 	}
 	if s.Round >= p.MaxRound {
-		if passes4(p.Rule, yes, no, yes+no+abstain+out) && vYes >= Quorum(vClose) {
+		if passes4(p.Rule, yes, no, closing) && vYes >= Quorum(vClose) {
 			return "pass"
 		}
 		return "fail"
@@ -1407,6 +1440,7 @@ func (s *State) closePass4(at int64) (unbound bool) {
 		switch s.decide4(p) {
 		case "pass":
 			s.touchProposal(p)
+			s.answered(p)
 			if s.awaitsFinality() {
 				p.Status, p.DecidedAt = "passed", at
 				p.Result = fmt.Sprintf("passed; applies once the witnesses cosign a checkpoint past entry %d", at)
@@ -1416,13 +1450,14 @@ func (s *State) closePass4(at int64) (unbound bool) {
 			unbound = unbound || (p.Type == "person.unbind" && p.Status == "applied")
 		case "fail":
 			s.touchProposal(p)
-			yes, no, abstain, out := p.Tally()
+			yes, no, abstain, _ := p.Tally()
 			p.Status, p.Result = "rejected", fmt.Sprintf("yes %d, no %d", yes, no)
 			// A case its seats didn't answer is unheard, not dismissed: no side reached Q(N) at max_round.
-			if n := yes + no + abstain + out; p.Adjudicator != "" && s.Round >= p.MaxRound && max(yes, no) < Quorum(n) {
+			if _, n := s.caseN(p); p.Adjudicator != "" && s.Round >= p.MaxRound && max(yes, no) < Quorum(n) {
 				p.Unheard = true
 				p.Result = fmt.Sprintf("unheard: %d of %d seats voted", yes+no+abstain, len(p.Electorate))
 			}
+			s.answered(p)
 		}
 	}
 	return unbound
@@ -1590,6 +1625,12 @@ func (s *State) applyProposal4(p *Proposal) {
 		s.setGovernance(p.Value)
 	case "task.retract":
 		conflict = s.retract(p)
+	case "juror.seat":
+		conflict = s.seatJuror(p)
+	case "juror.unseat":
+		var v jurorUnseat
+		_ = readValue(p.Value, &v)
+		s.unseatJuror(v.Member)
 	}
 	switch {
 	case conflict != "":
@@ -1790,8 +1831,8 @@ func (s *State) delegate(mem *Member, act proto.Action) (string, error) {
 func (s *State) seat(principal, agent string) {
 	custodial := s.Members[agent].Custodial
 	for _, p := range s.Proposals { // each proposal's change depends only on itself
-		if p.Rule == "" || (p.Status != "open" && !p.objectable()) {
-			continue
+		if p.Rule == "" || (p.Status != "open" && !p.objectable()) || p.Adjudicator == adjJurors {
+			continue // a jurors case seats the juror itself, not its principal's voting agent
 		}
 		for i, e := range p.Electorate {
 			if m := s.Members[e]; m != nil && m.Principal == principal && e != agent {

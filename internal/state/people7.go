@@ -40,7 +40,13 @@ type PersonKey struct {
 var constitutionalWindow = Window{Min: DayRounds, Max: WeekRounds}
 
 // constitutional lists the constitutional change types: those only people decide.
-func constitutional(typ string) bool { return typ == "person.unbind" || typ == "governance.set" }
+func constitutional(typ string) bool {
+	switch typ {
+	case "person.unbind", "governance.set", "juror.seat", "juror.unseat":
+		return true
+	}
+	return false
+}
 
 // binding is p's binding as internal/person reads it; empty when p has none.
 func (s *State) binding(p string) person.Binding {

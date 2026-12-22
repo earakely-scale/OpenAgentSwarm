@@ -2873,7 +2873,7 @@
      "kind": "proposal.create",
      "verdict": "refused",
      "class": "rule",
-     "error": "a repo.reset case of core@0 would have no seat: every voter principal with tenure is a party to it",
+     "error": "a repo.reset case of core@0 would have no seat: every voter principal with tenure is a party to it, a juror's or a tie",
      "root": "smt-sha256:5ecd9fd526fcc08ae31ec75ebb8174df131ff916fd0c02eb0f4e044521d25325"
     }
    ],
@@ -4171,7 +4171,7 @@
      "kind": "proposal.create",
      "verdict": "refused",
      "class": "rule",
-     "error": "under rules 7 a reset is a case, which isn't re-confirmed: propose it again",
+     "error": "under rules 7 a repo.reset is a case, which isn't re-confirmed: propose it again",
      "root": "smt-sha256:3acf0479d9285030417395bb75645bc995ca8c5b5f83b6c6c2e782f426cb32bb"
     },
     {
