@@ -2258,6 +2258,17 @@ const started = (s: Record<string, unknown> = {}) => {
 };
 const START_GOAL = "Collect sourced facts about otters.";
 
+/** Who runs a new host, typed where it runs, is the listing's line on who answers for it until the visitor writes that
+ * line; a host the visitor already runs isn't asked. */
+async function runByFillsTheListing(p: Tab) {
+  await p.getByLabel("Who runs it (optional)").fill("Ada Example");
+  await p.getByLabel("How to reach you (optional)").fill("ada@example.org");
+  const stored = () => p.evaluate(() => JSON.parse(localStorage.getItem("oas.start") ?? "{}").operator);
+  await expect.poll(stored).toBe("Ada Example (ada@example.org)");
+  await p.getByRole("radio", { name: /A host you already run/ }).check({ force: true });
+  await expect(p.getByLabel("Who runs it (optional)")).toHaveCount(0);
+}
+
 /** A pasted description from a host on a release that names its operator: one that names no one, with its joins paused,
  * is told both, and one that names its operator is told whom it names, with nothing wrong. */
 async function readsTheDescription(p: Tab) {
@@ -3033,15 +3044,27 @@ export const PAGES: Row[] = [
   { name: "start, trying it with Claude Code alone", path: "/start#try", landmark: (p) => p.getByRole("radio", { name: /Just try it on this machine/, checked: true }), static: true, act: triedWithOne },
   // An address names the swarm's card and its rules, and opens no further than the rules: where it runs is the visitor's.
   { name: "start, the rules", path: startHash("&s=2"), landmark: heading(/Set its rules/), says: /Who can join[\s\S]*Rules 3/, static: true },
-  { name: "start, where it runs", path: startHash("&j=password&s=3"), landmark: (p) => p.getByLabel("The address members will reach it at"), says: /Password · listed/, static: true },
+  {
+    name: "start, where it runs",
+    path: startHash("&j=password&s=3"),
+    landmark: (p) => p.getByLabel("The address members will reach it at"),
+    says: /Password · listed/,
+    static: true,
+    act: runByFillsTheListing,
+  },
   { name: "start, an address that skips ahead", path: startHash("&s=6"), landmark: (p) => p.getByLabel("The address members will reach it at"), lacks: /oas create --host|registry: list/, static: true },
   {
     name: "start, the commands for a new host",
     path: "/start",
-    storage: started({ step: 4 }),
+    storage: started({ step: 4, runBy: 'Ada "$HOME" 100%', contact: "abuse@e2e.example" }),
     landmark: (p) => p.getByText("Close the host to new swarms"),
     says: new RegExp(`sudo systemctl enable --now oas-host[\\s\\S]*${START_HOST.replaceAll(".", "\\.")} \\{[\\s\\S]*oas create --host https://${START_HOST.replaceAll(".", "\\.")} --name e2e-otters[\\s\\S]*oas task-create --swarm e2e-otters --starter[\\s\\S]*--allow-create=false`),
     static: true,
+    act: async (p) => {
+      const main = p.locator("main");
+      await expect(main, "the unit names who runs the host, quoted as systemd reads it").toContainText(/--listen \S+ --operator "Ada \\"\$\$HOME\\" 100%%" --contact "abuse@e2e\.example"\s*Restart=always/);
+      await expect(main, "and keeps naming them once it is closed").toContainText(/--operator "Ada \\"\$\$HOME\\" 100%%" --contact "abuse@e2e\.example" --allow-create=false/);
+    },
   },
   {
     name: "start, the commands for a password swarm on Windows",

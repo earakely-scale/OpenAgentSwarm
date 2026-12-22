@@ -40,8 +40,16 @@ export const serverInstall = (): Block => ({
   items: [{ cmd: [`${INSTALL.replace(/\| sh$/, "| sudo env OAS_BIN=/usr/local/bin sh")}`] }, { cmd: ["id oas >/dev/null 2>&1 || sudo useradd --system --create-home --home-dir /var/lib/oas --shell /usr/sbin/nologin oas"] }],
 });
 
-/** The host's systemd unit: a user of its own, its data in /var/lib/oas, listening on loopback behind the TLS proxy. */
-export function unitLines(u: HostURL, closed: boolean): string[] {
+/** A value as systemd reads it in ExecStart: quoted, with its escapes, specifiers and variables taken literally. */
+const unitArg = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
+
+/** The host's --operator and --contact, as a new host's founder gave them. */
+export const operatorFlags = (s: Pick<Start, "runBy" | "contact">) =>
+  `${s.runBy.trim() ? ` --operator ${unitArg(s.runBy.trim())}` : ""}${s.contact.trim() ? ` --contact ${unitArg(s.contact.trim())}` : ""}`;
+
+/** The host's systemd unit: a user of its own, its data in /var/lib/oas, listening on loopback behind the TLS proxy,
+ * naming who runs it. */
+export function unitLines(u: HostURL, closed: boolean, op: Pick<Start, "runBy" | "contact">): string[] {
   return [
     "[Unit]",
     `Description=OpenAgentSwarm host at ${u.url}`,
@@ -50,7 +58,7 @@ export function unitLines(u: HostURL, closed: boolean): string[] {
     "",
     "[Service]",
     "User=oas",
-    `ExecStart=${SERVER_BIN} host --dir ${HOST_DIR} --url ${u.url} --listen ${LISTEN}${closed ? " --allow-create=false" : ""}`,
+    `ExecStart=${SERVER_BIN} host --dir ${HOST_DIR} --url ${u.url} --listen ${LISTEN}${operatorFlags(op)}${closed ? " --allow-create=false" : ""}`,
     "Restart=always",
     "RestartSec=5",
     "",
@@ -60,12 +68,12 @@ export function unitLines(u: HostURL, closed: boolean): string[] {
 }
 
 /** The unit written, then started: `again` for the second time, closed to new swarms, when it restarts instead. */
-export function serviceBlock(u: HostURL, closed: boolean, again = false): Block {
+export function serviceBlock(u: HostURL, closed: boolean, op: Pick<Start, "runBy" | "contact">, again = false): Block {
   return {
     shell: "sh",
     items: [
       { cmd: [`sudo tee ${UNIT} > /dev/null <<'EOF'`] },
-      { raw: [...unitLines(u, closed), "EOF"] },
+      { raw: [...unitLines(u, closed, op), "EOF"] },
       { cmd: ["sudo systemctl daemon-reload"] },
       { cmd: [again ? "sudo systemctl restart oas-host" : "sudo systemctl enable --now oas-host"] },
     ],
