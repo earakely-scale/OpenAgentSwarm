@@ -645,6 +645,17 @@ func (g *govReplay) proposalPeople(pid string) *ProposalPeople {
 	return g.acc.people.tally(g.st, g.st.Proposals[pid])
 }
 
+// shownPeople is a proposal's people as a page shows them, its counts withheld while the replay's own state hides its
+// tally: the swarm's view the page was built from can trail the replay, and decided_by is the replay's. Call with
+// g.mu held.
+func (g *govReplay) shownPeople(pid string) *ProposalPeople {
+	v := g.proposalPeople(pid)
+	if v != nil && tallyHiddenUntil(g.st, g.st.Proposals[pid]) > 0 {
+		v.Yes, v.No, v.Abstain = 0, 0, 0
+	}
+	return v
+}
+
 // votePerson is the person signature on member's counted vote of choice on a proposal, or nil. Call with g.mu held.
 // Under rules 7 it is the signature the proposal's state holds, with the entry the index read it in.
 func (g *govReplay) votePerson(pid, member, choice string) *VotePerson {
@@ -781,10 +792,7 @@ func (x *Index) addPeople(id string, d *Detail) {
 	}
 	d.People = g.people()
 	for i := range d.Proposals {
-		p := &d.Proposals[i]
-		if p.People = g.proposalPeople(p.ID); p.People != nil && p.TallyHiddenUntil > 0 {
-			p.People.Yes, p.People.No, p.People.Abstain = 0, 0, 0
-		}
+		d.Proposals[i].People = g.shownPeople(d.Proposals[i].ID)
 	}
 }
 
@@ -799,9 +807,7 @@ func (x *Index) addProposalPeople(id string, d *ProposalDetail) {
 	if g.st == nil || g.st.SwarmID == "" {
 		return
 	}
-	if d.People = g.proposalPeople(d.ID); d.People != nil && d.TallyHiddenUntil > 0 {
-		d.People.Yes, d.People.No, d.People.Abstain = 0, 0, 0
-	}
+	d.People = g.shownPeople(d.ID)
 	for i := range d.Votes {
 		d.Votes[i].Person = g.votePerson(d.ID, d.Votes[i].Member, d.Votes[i].Choice)
 	}
