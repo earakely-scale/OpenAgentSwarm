@@ -3,7 +3,8 @@
 // It does so under rules 5 as internal/state applies them, and under knobs a later rules version may add: the removal
 // window, a hold on the accused, recusal of the parties, a drawn panel, jurors seated by people, and retraction by
 // challenge. It computes exact probabilities over honest turnout and the draws, with no network and no models;
-// window.go adds a seeded simulation of one removal over its window. Like internal/sim/review it models members and
+// window.go adds a seeded simulation of one removal over its window, and people.go a constitutional change before a
+// swarm's people under rules 4's two-thirds rule and rules 7's people rule. Like internal/sim/review it models members and
 // their votes, not the log, so its numbers are what the rules give a faction, not a test of the code applying them;
 // state_test.go checks its arithmetic against the state machine itself.
 package govern

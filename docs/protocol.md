@@ -1069,7 +1069,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `keys` | `did:key` → agent id |
 | `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`; under rules 5 also `weights`, `stage`, `verdicts` (each `{"by", "commitment", "decision", "seen_round", "late",
 "disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed), and under rules 6 `origin` (`swarm`, `task`), `delegation` (`child`, `entry`, `round`) and `citation` (`child`, `task`, `size`, `state`, `entry`) |
-| `proposals` | By id: `id`, `type`, `value`, `rationale` (omitted when empty), `proposer`, `opened_round`, `electorate`, `votes`, `status`, `precondition`, `thread`, `result` (omitted when empty), `decided_at` (while `passed`, and after); under rules 4 also `rule`, `opened_entry`, `min_round`, `max_round`, `quorum_round`, `dormant`, `objections`, `preconditions`, `reconfirms`, `reconfirmed_by`, `revoked` (what an applied `role.revoke` took: `holder` and the role's `role_proposal`) and `conflicted_round`, and under rules 5's vouching `third`, each omitted when empty |
+| `proposals` | By id: `id`, `type`, `value`, `rationale` (omitted when empty), `proposer`, `opened_round`, `electorate`, `votes`, `status`, `precondition`, `thread`, `result` (omitted when empty), `decided_at` (while `passed`, and after); under rules 4 also `rule`, `opened_entry`, `min_round`, `max_round`, `quorum_round`, `dormant`, `objections`, `preconditions`, `reconfirms`, `reconfirmed_by`, `revoked` (what an applied `role.revoke` took: `holder` and the role's `role_proposal`) and `conflicted_round`, under rules 5's vouching `third`, and under rules 7 `person_seats`, `signed` and `proposer_signed` ([People (rules 7, unreleased)](#people-rules-7-unreleased)), each omitted when empty |
 | `round` | The latest tick's round |
 | `entries` | One more than the index of the last entry the replica processed, refused ones included; an entry refused because the swarm runs newer rules (below) doesn't move it |
 | `messages` | How many `msg.post` entries were accepted |
@@ -2403,8 +2403,8 @@ and `parent.set` are refused as types the rules don't support.
 ## Person keys
 
 A person key is the key of the person behind a principal, kept away from every agent of it. Rules 7, in main and not
-released, reads bindings into the state ([People (rules 7, unreleased)](#people-rules-7-unreleased)); people signing
-constitutional changes with their keys is planned. Rules 1 to 6 keep a
+released, reads bindings into the state and has people decide constitutional changes with their signatures
+([People (rules 7, unreleased)](#people-rules-7-unreleased)). Rules 1 to 6 keep a
 `principal.person_key` as an unknown kind, which changes only its author's chain, and ignore a `person_sig` field on a
 `proposal.create` or a `vote.cast`, a field no rule names, so the vote counts as its agent's. A swarm on today's rules
 can log bindings and person-signed votes, and its state and roots are what they would be without them
@@ -2517,10 +2517,11 @@ once the bindings logged before rules 7 are logged again, unless the state refus
 Rules 7 is in main and not released. A release applies rules up to 6 (`state.ReleasedRules`): it starts no swarm on
 rules 7, signals no support for a `rules.set 7`, and stops at a swarm on it, as at any newer rules, so no swarm moves
 onto rules 7 before its later pieces are built. Builds under `go test` apply it, and there a swarm reaches it only by
-`rules.set 7` or `oas create --rules 7`. It does everything rules 6 does, the same way, and adds the people
-behind principals to the state ([governance/constitutional.md](governance/constitutional.md), "The person key").
-Constitutional voting, with the people rule and `person_sig` required, isn't built yet; until it is, `person.unbind`
-is decided as below. `conformance/state7/people/` pins what follows.
+`rules.set 7` or `oas create --rules 7`. It does everything rules 6 does, the same way, adds the people behind
+principals to the state, and has them decide constitutional proposals with their signatures
+([governance/constitutional.md](governance/constitutional.md), "The person key" and "Voting";
+`formal/people/People.tla` models both). `conformance/state7/people/` and `conformance/state7/constitutional/` pin what
+follows.
 
 **State.** `people/<principal>` = `{"key", "recovery", "round", "admitted_by"}`: the binding's keys as texts, each
 omitted when empty, the round it last changed, and the principal that admitted its first key (omitted for the root).
@@ -2541,15 +2542,64 @@ replays to the same roots on a rules-7 build until rules 7 activates.
 It sets the binding, keeping who admitted the first key; a key it drops is retired; and a binding left empty goes, so
 the principal's next binding is a first binding again, admitted anew. A member never joins or rotates to a key whose
 32 bytes are a person key or recovery key bound now. A principal's removal ends its binding and retires its keys.
-Rules 7 records no person signature on a vote yet, so `strike` drops none; constitutional voting will.
+`strike` drops each counted vote the replaced key signed (by `signed`, below) from every open proposal, keeping the
+seat, so the person signs again with the key bound now.
 
-**`person.unbind`** (a change type, `value` a principal with a person key bound) takes a binding away. It is opened
-by a lead whose principal has a person key bound, takes no re-confirm (a conflicted one is proposed again), and opens
-for a fixed window of a day to a week that no policy sets. Until constitutional voting decides it, its rule is rules 4's
-two-thirds, over the voting agents of the principals with a person key bound, less its subject's, custodial and
-unvouched principals left out as for `policy.set`. Its precondition leaf is `person/<principal>`, the key bound.
-Applied, the binding goes and its keys are retired, and the subject's agents leave the other open `person.unbind`
-proposals.
+**`person.unbind`** (a change type, `value` a principal with a person key bound) takes a binding away. It is the one
+constitutional type so far: opened by a lead whose principal has a person key bound, with its person's signature, it
+takes no re-confirm (a conflicted one is proposed again) and is decided by the people rule (below). Its precondition
+leaf is `person/<principal>`, the key bound. Applied, the binding goes and its keys are retired, the votes its key
+signed are struck from every open proposal, and the subject's agents leave the other open constitutional proposals;
+since that changes their seats, the open proposals are decided again in the same entry, until no unbind applies.
+
+**`person_sig`.** A `proposal.create` or a `vote.cast` may carry `person_sig` = `{"round", "sig"}`, read by its fields'
+exact names: null, a value of the wrong type, a key that names neither field, or a key that names `person_sig` only up
+to case refuses the entry. The state rebuilds the statement ([Person keys](#person-keys)) from the entry, its author's
+principal and the state, never taking it from the entry: a proposal's `type`, `value` and `rationale`; a vote's
+proposal id, the proposal's `thread` as `entry`, its `type` and `value`, and the `choice`; and `round` from
+`person_sig`. The signature counts when `round` is at most the swarm's round and at least it less 28,800 (a day), and
+`sig` is SSHSIG over the statement by the key bound to the author's principal now. One that fails refuses the entry,
+whatever the proposal, so every person signature a rules-7 log holds checks out (`state.CheckPersonSig`, which a bridge
+carrying a line runs too).
+
+**Constitutional proposals.** One opens only with its proposer's `person_sig`, and by a principal no hold sets aside
+(rules 7's cases bring holds; until they are built none is). Its seats are fixed when it opens: the voting agents of
+the principals with a person key bound, less its subject's, custodial and unvouched principals left out as for
+`policy.set`. Its constants are rules 7's text's, never the policy's: `min_round` the opening round plus 28,800 and
+`max_round` plus 201,600; a tenure of 28,800 counted by `min_round`, which leaves out no principal that votes when it
+opens; `dormant` the seats whose agent logged nothing for 403,200 rounds (14 days); and a late quorum's extension of
+7,200. Its rule is `people`. A vote on it counts only from a seat, with `person_sig` by its principal's key.
+
+**The people rule.** Over a proposal's seats S, with Y the yes votes, U the seats without a vote (dormant ones too),
+N_max the seats less the dormant ones that didn't vote yes, and N_low the seats less the dormant ones that voted no or
+abstained:
+
+- before `min_round` it waits;
+- from `min_round` it passes once S > 0 and 3·Y ≥ 2·S, and fails once 3·(Y + U) < 2·N_low;
+- at `max_round` it passes when N_max > 0 and 3·Y ≥ 2·N_max, and fails otherwise, so a dormant seat's no counts as its
+  silence and N = 0 never passes;
+- when a vote first brings 3·Y to 2·N_max with N_max > 0, `quorum_round` records the round and `max_round` becomes at
+  least that round plus 7,200.
+
+With witnesses in the policy a passing one waits as `passed` for a final checkpoint, as every proposal does.
+
+**Signed votes.** On any proposal under rules 7, once a seat's counted vote carries its person's signature, only
+another of the person's naming a greater `round` replaces it: an unsigned vote, or one naming an equal or smaller
+round, is refused, so the person's agent can't overturn the person's vote. Every proposal opened under rules 7 records
+`person_seats`, its seats whose principal had a person key bound when it opened, sorted; `signed`, seat →
+`{"round", "key"}`, the round its counted vote's signature names and the fingerprint of the key that signed it, which a
+`strike` or an unbind of that key reads; and `proposer_signed`, true when its `proposal.create` carried the proposer's
+person signature. A proposal of another type is decided by its own rule over all its seats.
+
+**What cases and agents can't change.** On an open people-rule proposal a principal's removal keeps its counted vote
+and its seat in N, while a seat that hadn't voted goes, as rules 4 strikes it; a delegation or a voting agent's leave
+moves the seat, with its vote, its signature and its dormant mark, to the principal's next voting agent, custodial or
+not; and a key recovery strikes nothing. Only the person's own `strike`, a `person.unbind` or the person's next
+signature changes a counted vote. On any other open proposal a seat whose counted vote is person-signed is treated the
+same way by a delegation, a leave and a key recovery, since no agent made that vote, and a seat with an unsigned vote,
+or none, keeps rules 4's handling. A `strike` or an unbind that drops such a vote from a seat a custodial agent took,
+on a type custodial principals don't vote on, takes the seat out too, as rules 4 would have at the move. A removal there keeps rules 4's handling too: it is a case the swarm decides about
+the principal, not an act of its agent.
 
 **Bindings logged again.** Since the rules before 7 keep bindings unread, rules 7's state starts with no people. Once
 it activates, the bridge of each principal's first current agent that isn't custodial logs the bindings its log holds

@@ -40,6 +40,10 @@ MARGIN = {"member.remove", "policy.set", "host.move", "rules.set", "child.create
 
 # Rules 7's constitutional change types, which only people decide; each opens for a day and closes within a week.
 CONSTITUTIONAL = {"person.unbind"}
+# Rules 7's people rule (constitutional.md, "Voting"): its dormancy and late-quorum extension are fixed by the rules'
+# text, and a person signature counts for a day after the round it names.
+PEOPLE = "people"
+PEOPLE_DORMANCY, PEOPLE_EXTENSION, PERSON_SIG_ROUNDS = 14 * DAY, 6 * HOUR, DAY
 
 # Rules 4's windows (min, max) by change type, and its durations' defaults.
 WINDOWS = {"goal.set": (HOUR, 2 * DAY), "charter.set": (HOUR, 2 * DAY), "role.create": (HOUR, 2 * DAY),
@@ -195,6 +199,9 @@ ACTIONS6 = {"child.anchor": dict(child=STR, checkpoint=STR, consistency=listof(S
             "task.cite": dict(task=STR, child_task=STR, leaf=LEAF),
             "task.create": dict(origin=ptr(ORIGIN))}
 REBIND = struct(child=STR, checkpoint=STR, consistency=listof(STR), leaves=listof(LEAF))
+# Rules 7: a vote.cast or proposal.create may carry its person's signature, read as written, then by person_sig_of.
+ACTIONS7 = {"proposal.create": dict(person_sig=ANY), "vote.cast": dict(person_sig=ANY)}
+PERSON_SIG = struct(round=UINT, sig=STR)
 # A message as rules 4 walks one an action holds, and as rules 6 reads every entry: its fields, each part's, and its
 # swarm metadata's. A part's data and other metadata values are read as written.
 MESSAGE_FIELDS = struct(messageId=STR, contextId=STR, taskId=STR, role=STR, parts=listof(struct(text=STR, data=ANY)),
@@ -834,6 +841,35 @@ def without(lst, x):
     return out or None
 
 
+def swap_sorted(lst, old, new):
+    """lst, sorted, with old replaced by new, or lst as it is when old isn't in it."""
+    if old not in (lst or []):
+        return lst
+    return sorted((without(lst, old) or []) + [new])
+
+
+def voted(p, agents):
+    return any(p["votes"].get(a, "") != "" for a in agents)
+
+
+def signed_by(p, agents):
+    """Whether any of agents holds a person-signed vote on p: the principal's counted one, as only its seat votes."""
+    return any(a in p["signed"] for a in agents)
+
+
+def check_person_sig(key, stmt, sig, now):
+    """A person signature over the statement fields stmt, whose round is the round it names, by the person key text
+    key at the swarm's round now: no later than now and at most a day before it, then the signature over the
+    statement's bytes."""
+    if stmt["round"] > now:
+        raise person.Refused("the person signature names a round past the swarm's: round %d, the swarm's %d" %
+                             (stmt["round"], now))
+    if sat(stmt["round"], PERSON_SIG_ROUNDS) < now:
+        raise person.Refused("the person signature names a round more than a day before the swarm's: round %d, the "
+                             "swarm's %d" % (stmt["round"], now))
+    person.verify(person.parse_key(key), person.statement_bytes(stmt), person.decode_sig(sig))
+
+
 class State:
     def __init__(self, supports=SUPPORTED, default_beacon=QUICKNET):
         self.supports = supports
@@ -983,7 +1019,7 @@ class State:
         out.update(omit_empty({k: p[k] for k in ("rationale", "result", "decided_at", "rule", "opened_entry",
                                                  "min_round", "max_round", "quorum_round", "dormant", "objections",
                                                  "preconditions", "reconfirms", "reconfirmed_by", "conflicted_round",
-                                                 "third")}))
+                                                 "third", "person_seats", "signed", "proposer_signed")}))
         if p["revoked"] is not None:
             out["revoked"] = {"holder": omit_empty(p["revoked"]["holder"]), "role_proposal": p["revoked"]["role"]}
             out["revoked"]["holder"].update(member=p["revoked"]["holder"]["member"],
@@ -1191,6 +1227,8 @@ class State:
             t = extend(t, **ACTIONS5.get(kind, {}))
         if self.rules_in() >= 6:
             t = extend(t, **ACTIONS6.get(kind, {}))
+        if self.rules_in() >= 7:
+            t = extend(t, **ACTIONS7.get(kind, {}))
         try:
             if self.rules_in() >= 6:
                 exact_entry(self._msg)
@@ -1502,7 +1540,9 @@ class State:
         raise rule("an exit needs two-thirds of %d voting principals; it has %d" % (first[1], first[0]))
 
     def dormant_agent(self, m):
-        d = self.dormancy()
+        return self.dormant_for(m, self.dormancy())
+
+    def dormant_for(self, m, d):
         return m["last_active_round"] != 0 and self.add_rounds(m["last_active_round"], d) < self.round
 
     def exit_electorate(self, early):
@@ -2482,7 +2522,8 @@ class State:
     def proposal_create(self, index, eid, m, p, msg):
         typ, value = p["change"]["type"], p["change"]["value"]
         if self.rules_in() >= 4:
-            return self.propose4(index, eid, m, typ, value, p["rationale"], p["reconfirms"])
+            ps = self.person_sig_of(p) if self.rules_in() >= 7 else None
+            return self.propose4(index, eid, m, typ, value, p["rationale"], p["reconfirms"], ps)
         if not self.can_lead(m):
             raise self.need_vote("proposing")
         if typ == "goal.set":
@@ -2522,7 +2563,8 @@ class State:
                 "precondition": self.goal_version, "thread": eid, "result": "", "decided_at": 0, "rule": "",
                 "opened_entry": 0, "min_round": 0, "max_round": 0, "quorum_round": 0, "dormant": None,
                 "objections": None, "preconditions": None, "reconfirms": "", "reconfirmed_by": "", "revoked": None,
-                "conflicted_round": 0, "third": None}
+                "conflicted_round": 0, "third": None, "person_seats": None, "signed": {},
+                "proposer_signed": False}
 
     def check_reset(self, value):
         name, keep = parse_reset(value)
@@ -2543,6 +2585,7 @@ class State:
         p = self.proposals.get(v["proposal"])
         if p is None:
             raise rule("no proposal %r" % v["proposal"])
+        ps = self.person_sig_of(v) if self.rules_in() >= 7 else None
         if p["status"] != "open":
             raise rule("proposal %s is %s" % (p["id"], p["status"]))
         if p["rule"] == LAZY:
@@ -2551,8 +2594,15 @@ class State:
             raise rule("choice must be yes, no or abstain")
         if m["id"] not in (p["electorate"] or []):
             raise rule("not in this proposal's electorate")
+        sv = self.vote_ok7(m, p, v["choice"], ps)
         p["votes"][m["id"]] = v["choice"]
-        if p["rule"] and p["rule"] != VOTER_GRANT and p["quorum_round"] == 0:
+        if sv is None:
+            p["signed"].pop(m["id"], None)
+        else:
+            p["signed"][m["id"]] = sv
+        if p["rule"] == PEOPLE:
+            self.quorum7(p)
+        elif p["rule"] and p["rule"] != VOTER_GRANT and p["quorum_round"] == 0:
             yes, no, abstain, out = self.tally(p)
             n = yes + no + abstain + out
             v_yes, v_no, v_abstain, v_out = self.tally(p, p["third"])
@@ -2963,7 +3013,7 @@ class State:
     def leaf_hash(self, key):
         return hashlib.sha256(jcs.canonical(self.leaf_value(key))).hexdigest()[:16]
 
-    def propose4(self, index, eid, m, typ, value, rationale, reconfirms):
+    def propose4(self, index, eid, m, typ, value, rationale, reconfirms, ps=None):
         if not self.can_lead(m):
             raise self.need_vote("proposing")
         old = None
@@ -2978,6 +3028,7 @@ class State:
         r, window, subject = self.check_change4(typ, value)
         if typ in CONSTITUTIONAL:
             self.can_open7(m, reconfirms)
+        proposer_signed = self.open_ok7(m, typ, value, rationale, ps)
         self.no_identical(typ, value)
         pid = "p-" + eid[7:17]
         p = self.new_proposal(pid, typ, value, rationale, m, eid)
@@ -2999,6 +3050,8 @@ class State:
             else:
                 p["electorate"], p["dormant"], p["third"] = self.electorate4(VOTER_SEATS if r == VOTER_GRANT else typ,
                                                                              subject, p["min_round"])
+        if self.rules_in() >= 7:
+            p["person_seats"], p["proposer_signed"] = self.person_seats(p["electorate"]), proposer_signed
         if pid in self.proposals:
             raise rule("proposal id collision")
         self.proposals[pid] = p
@@ -3072,11 +3125,18 @@ class State:
             if not any(a in (p["electorate"] or []) for a in agents):
                 continue
             for a in agents:
-                p["electorate"] = without(p["electorate"], a)
-                p["votes"].pop(a, None)
-                p["dormant"] = without(p["dormant"], a)
-                p["objections"] = without(p["objections"], a)
-                p["third"] = without(p["third"], a)
+                self.unseat(p, a)
+
+    @staticmethod
+    def unseat(p, a):
+        """Takes agent a out of p: its seat, vote, signature, dormant mark, place in the third and objection."""
+        p["electorate"] = without(p["electorate"], a)
+        p["votes"].pop(a, None)
+        p["signed"].pop(a, None)
+        p["dormant"] = without(p["dormant"], a)
+        p["objections"] = without(p["objections"], a)
+        p["third"] = without(p["third"], a)
+        p["person_seats"] = without(p["person_seats"], a)
 
     def seat(self, principal, agent):
         custodial = self.members[agent]["custodial"]
@@ -3086,16 +3146,21 @@ class State:
             for i, e in enumerate(p["electorate"] or []):
                 o = self.members.get(e)
                 if o is not None and o["principal"] == principal and e != agent:
+                    if p["rule"] == PEOPLE or e in p["signed"]:  # the person's vote, not the agent's
+                        self.move_seat(p, i, e, agent)
+                        break
                     p["votes"].pop(e, None)
+                    p["signed"].pop(e, None)
                     p["dormant"] = without(p["dormant"], e)
                     if custodial and p["type"] in MARGIN:
                         p["electorate"] = without(p["electorate"], e)
                         p["objections"] = without(p["objections"], e)
                         p["third"] = without(p["third"], e)
+                        p["person_seats"] = without(p["person_seats"], e)
                         break
                     p["electorate"] = sorted(p["electorate"][:i] + [agent] + p["electorate"][i + 1:])
-                    if e in (p["third"] or []):  # the principal keeps its place in the third
-                        p["third"] = sorted((without(p["third"], e) or []) + [agent])
+                    p["third"] = swap_sorted(p["third"], e, agent)  # the principal keeps its place in the third
+                    p["person_seats"] = swap_sorted(p["person_seats"], e, agent)
                     break
 
     def ban(self, principal):
@@ -3114,11 +3179,16 @@ class State:
                 m["removed"] = True
                 self.leave(m)
                 gone.append(mid)
-        self.strike(gone)
         if self.rules_in() >= 7:
+            # A removal keeps a vote cast on a people-rule proposal, with its seat; a seat that hadn't voted goes.
+            self.strike(gone, lambda p: p["rule"] != PEOPLE or not voted(p, gone))
             self.end_binding(principal)
+            return
+        self.strike(gone)
 
     def decide4(self, p):
+        if p["rule"] == PEOPLE:
+            return self.decide7(p)
         if p["rule"] == LAZY:
             return "pass" if self.round >= p["min_round"] else ""
         yes, no, abstain, out = self.tally(p)
@@ -3145,6 +3215,12 @@ class State:
         return ""
 
     def close_proposals4(self, index):
+        """An unbind applied changes the others' seats, so they are checked again, as People.tla's Settle does."""
+        while self.close_pass4(index):
+            pass
+
+    def close_pass4(self, index):
+        unbound = False
         ps = sorted((p for p in self.proposals.values() if p["status"] in ("open", "provisional")),
                     key=lambda p: (p["opened_entry"], p["id"]))
         for p in ps:
@@ -3165,9 +3241,11 @@ class State:
                     p["result"] = "passed; applies once the witnesses cosign a checkpoint past entry %d" % index
                     continue
                 self.apply_proposal4(p)
+                unbound = unbound or (p["type"] == "person.unbind" and p["status"] == "applied")
             elif d == "fail":
                 yes, no, _, _ = self.tally(p)
                 p["status"], p["result"] = "rejected", "yes %d, no %d" % (yes, no)
+        return unbound
 
     def apply_proposal4(self, p):
         yes, no, _, _ = self.tally(p)
@@ -3397,7 +3475,9 @@ class State:
         target["key"] = r["key"]
         self.keys[r["key"]] = target["id"]
         if target is not m:
-            self.strike(sorted(mid for mid, o in self.members.items() if o["principal"] == m["principal"]))
+            agents = sorted(mid for mid, o in self.members.items() if o["principal"] == m["principal"])
+            self.strike(agents, (lambda p: p["rule"] != PEOPLE and not signed_by(p, agents))
+                        if self.rules_in() >= 7 else None)
 
     def rules_support(self, m, r, n):
         if r["version"] <= self.rules_in() or r["version"] > 1 << 20:
@@ -3965,8 +4045,12 @@ class State:
         return len(self.seats("person.unbind", [q])[0] or []) == 1
 
     def seats7(self, typ, subject):
-        return self.seats(typ, [p for p in sorted(self.people) if p != subject and self.people[p]["key"]
-                                and self.principal_votes(p)])
+        """seats' seats for a constitutional proposal, the dormant among them by the people rule's dormancy rather than
+        the policy's."""
+        agents, _, third = self.seats(typ, [p for p in sorted(self.people) if p != subject and self.people[p]["key"]
+                                            and self.principal_votes(p)])
+        dormant = [a for a in agents or [] if self.dormant_for(self.members[a], PEOPLE_DORMANCY)]
+        return agents, dormant or None, third
 
     def root_due(self, p):
         f = self.members.get(self.founder)
@@ -4056,14 +4140,31 @@ class State:
             del self.people[p]
 
     def strike_signed(self, principal, key):
-        """People.tla's Strike: no rules version records yet which person key signed a vote, so there is none to drop;
-        constitutional voting, where votes carry person signatures, fills it in."""
+        """People.tla's Strike: drops from every open proposal each counted vote that key, a key text, signed for
+        principal, keeping the seat; a custodial agent's seat on a proposal of another rule whose type custodial
+        principals don't vote on goes too, as rules 4 would have struck it when the seat moved there (seat)."""
+        try:
+            fp = person.parse_key(key).fingerprint()
+        except person.Refused:
+            return
+        for pid in sorted(self.proposals):
+            p = self.proposals[pid]
+            if p["status"] != "open":
+                continue
+            for e in list(p["electorate"] or []):
+                sv = p["signed"].get(e)
+                m = self.members[e]
+                if sv is not None and sv["key"] == fp and m["principal"] == principal:
+                    p["votes"].pop(e, None)
+                    p["signed"].pop(e, None)
+                    if p["rule"] != PEOPLE and m["custodial"] and p["type"] in MARGIN:
+                        self.unseat(p, e)
 
     def check_unbind(self, value):
         b = self.people.get(value)
         if b is None or not b["key"]:
             raise rule("%r has no person key bound" % value)
-        return TWO_THIRDS, "person.unbind", value
+        return PEOPLE, "person.unbind", value
 
     def can_open7(self, m, reconfirms):
         if reconfirms:
@@ -4071,6 +4172,8 @@ class State:
         b = self.people.get(m["principal"])
         if b is None or not b["key"]:
             raise rule("a constitutional proposal is opened by a lead whose principal has a person key bound")
+        if self.held(m["principal"]):
+            raise rule("a held principal opens no constitutional proposal")
 
     def person_leaf(self, p):
         b = self.people.get(p)
@@ -4082,6 +4185,129 @@ class State:
         self.strike_signed(q, key)
         self.strike(sorted(mid for mid, o in self.members.items() if o["principal"] == q),
                     lambda p: p["type"] in CONSTITUTIONAL)
+
+    # Rules 7's constitutional voting (docs/governance/constitutional.md, "Voting"), named as People.tla names it:
+    # open_ok7 and vote_ok7 are OpenOK's and VoteOK's checks of signatures, decide7 is Decide, quorum7 Quorum, and
+    # count_people's sums are its NMax and NLow.
+
+    def person_sig_of(self, a):
+        """A vote.cast's or proposal.create's person_sig: None when it has none, else {"round", "sig"} read by exact
+        names, a key that names neither refusing it."""
+        v = a["person_sig"]
+        if v is ABSENT:
+            return None
+        try:
+            walk_exact(v, PERSON_SIG, known=True)
+            return decode(v, PERSON_SIG)
+        except Bad as e:
+            raise rule("person_sig: %s" % e)
+
+    def vote_statement(self, principal, p, choice, rnd):
+        return {"kind": "vote.cast", "swarm": self.swarm, "rules": person.STATEMENT_RULES, "principal": principal,
+                "proposal": p["id"], "entry": p["thread"], "type": p["type"], "value": p["value"], "choice": choice,
+                "round": rnd}
+
+    def proposal_statement(self, principal, typ, value, rationale, rnd):
+        return {"kind": "proposal.create", "swarm": self.swarm, "rules": person.STATEMENT_RULES,
+                "principal": principal, "type": typ, "value": value, "rationale": rationale, "round": rnd}
+
+    def person_signed(self, m, stmt, ps):
+        """Checks ps over stmt against the key bound to m's principal now; returns the key's fingerprint."""
+        b = self.people.get(m["principal"])
+        if b is None or not b["key"]:
+            raise rule("person_sig: %s has no person key bound" % m["principal"])
+        try:
+            check_person_sig(b["key"], stmt, ps["sig"], self.round)
+        except person.Refused as e:
+            raise rule("person_sig: %s" % e)
+        return person.parse_key(b["key"]).fingerprint()
+
+    def held(self, principal):
+        """Holds come with rules 7's cases, not built yet, so none is."""
+        return False
+
+    def open_ok7(self, m, typ, value, rationale, ps):
+        if self.rules_in() < 7:
+            return False
+        if ps is None:
+            if typ in CONSTITUTIONAL:
+                raise rule("a constitutional proposal opens only with its proposer's person signature (person_sig)")
+            return False
+        self.person_signed(m, self.proposal_statement(m["principal"], typ, value, rationale, ps["round"]), ps)
+        return True
+
+    def vote_ok7(self, m, p, choice, ps):
+        """The signature a vote records ({"round", "key"}), or None for an unsigned one."""
+        if self.rules_in() < 7:
+            return None
+        sv = None
+        if ps is not None:
+            fp = self.person_signed(m, self.vote_statement(m["principal"], p, choice, ps["round"]), ps)
+            sv = {"round": ps["round"], "key": fp}
+        old = p["signed"].get(m["id"])
+        if sv is None and p["type"] in CONSTITUTIONAL:
+            raise rule("a vote on a constitutional proposal counts only with its person's signature (person_sig)")
+        if sv is None and old is not None:
+            raise rule("%s's counted vote on %s is its person's, signed at round %d: only a later signature of the "
+                       "person's replaces it" % (m["id"], p["id"], old["round"]))
+        if sv is not None and old is not None and sv["round"] <= old["round"]:
+            raise rule("a person-signed vote replaces another only with a greater round: this one names round %d, "
+                       "the counted one %d" % (sv["round"], old["round"]))
+        return sv
+
+    def person_seats(self, electorate):
+        return [e for e in electorate or [] if self.person_leaf(self.members[e]["principal"])] or None
+
+    @staticmethod
+    def count_people(p):
+        """Yes, the seats without a vote, every seat, max_round's N (every seat but the dormant without a yes) and the
+        N an early fail measures against (every seat but the dormant that voted other than yes)."""
+        dormant = set(p["dormant"] or [])
+        seats = p["electorate"] or []
+        yes = none = 0
+        n_max = n_low = len(seats)
+        for e in seats:
+            v = p["votes"].get(e, "")
+            yes += v == "yes"
+            none += v == ""
+            if e in dormant and v != "yes":
+                n_max -= 1
+                n_low -= v != ""
+        return yes, none, len(seats), n_max, n_low
+
+    @staticmethod
+    def pass_max(c):
+        yes, _, _, n_max, _ = c
+        return n_max > 0 and 3 * yes >= 2 * n_max
+
+    def decide7(self, p):
+        c = self.count_people(p)
+        yes, none, seats, _, n_low = c
+        if self.round >= p["max_round"]:
+            return "pass" if self.pass_max(c) else "fail"
+        if self.round >= p["min_round"]:
+            if seats > 0 and 3 * yes >= 2 * seats:
+                return "pass"
+            if 3 * (yes + none) < 2 * n_low:
+                return "fail"
+        return ""
+
+    def quorum7(self, p):
+        if p["quorum_round"] != 0 or not self.pass_max(self.count_people(p)):
+            return
+        p["quorum_round"] = self.round
+        p["max_round"] = max(p["max_round"], sat(self.round, PEOPLE_EXTENSION))
+
+    @staticmethod
+    def move_seat(p, i, old, new):
+        """Moves seat i of a people-rule proposal from one agent to another, with its vote, signature and dormant
+        mark."""
+        p["electorate"] = sorted(p["electorate"][:i] + [new] + p["electorate"][i + 1:])
+        for k in ("votes", "signed"):
+            if old in p[k]:
+                p[k][new] = p[k].pop(old)
+        for k in ("dormant", "person_seats", "third"):
+            p[k] = swap_sorted(p[k], old, new)
 
 
 def check_log(name, entries, final_state=None, supports=SUPPORTED, default_beacon=QUICKNET):

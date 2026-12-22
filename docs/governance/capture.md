@@ -37,6 +37,12 @@ proposals. Prompt injection of jurors failed.
   are seated, which this model takes as honest.
 - **A retraction that k confirmations apply on their own is a weapon too:** k members of the faction retract any good
   work. Sent to the jurors, the same challenge retracts bad work and can't be turned on good work.
+- **People deciding a constitutional change, under rules 7's people rule, are captured only by two-thirds of the seats
+  not dormant, whatever the others do; honest changes that too few answer lapse.** Under rules 4's two-thirds rule a
+  faction of a third of 30 people's seats passes its change when the others don't answer, and 47% when 40% answer,
+  since a missing vote helps it; under the people rule a no counts no more than silence, and it takes 67% at any
+  turnout. The price: an honest change passes only once two-thirds answer, so it lapses 27% of the time at 70% turnout
+  in a swarm of 30, and almost always at 40% (Table 7).
 - **Recommended presets** (Table 3): *small trusted*, three jurors and a hold on one juror's yes; *open public*, five
   jurors, a hold on two, recusal, and challenges two members confirm going to the jurors; *research*, a panel of seven
   sitting with three jurors by two-thirds. Under the first two no faction of members removes anyone or shields anyone,
@@ -96,6 +102,14 @@ lines.
   goes to the adjudicator as a removal does. An honest member checks a given result with chance 20% (*scrutiny*),
   which nothing has measured.
 - *Filings*: how many times the side that lost a case brings it again, each time with a fresh draw and turnout.
+
+**Constitutional changes.** `People` is one constitutional change before N seats, one per principal with a person
+key: the faction always votes for its own change and against any other, a fifth of the others are dormant in some
+rows (no logged message for 14 days when it opens) and never vote, and each other seat votes within the window with
+chance *turnout*. Under rules 4's two-thirds rule it closes at its end as a removal does, over every seat but the
+dormant ones that didn't vote; under rules 7's people rule (`decide7`) it passes when 3·yes ≥ 2·N and N > 0, N every
+seat but the dormant ones that didn't vote yes. Either rule's early close agrees with its close at the end in this
+model, so the end decides.
 
 **Time.** `Timeline` plays a lone offender's removal over its window with `decide4`'s rules, seeded: each honest
 member votes at all with a given chance, after a delay drawn from an exponential, and the offender acts until it is
@@ -326,6 +340,61 @@ assumes, catch rates and turnout and how peer judgement fails, so peers decide w
   cases close within a day.
 - *Recusal on*: it is part of what the bed measures.
 - *Retraction on three confirmations, to the panel and jurors*: as hard to turn on good work as a purge.
+
+## Constitutional changes
+
+Rules 7 has people decide constitutional changes, such as taking a person key's binding away, by the people rule
+([constitutional.md](constitutional.md), "Deciding"). Under rules 4's two-thirds rule a faction wins when the others
+stay away: with nobody else answering, a third of the seats, or the quorum where that is more, passes its change. Under
+the people rule it needs two-thirds of the seats not dormant whatever the others do, and an honest change needs as
+many of them to answer.
+
+Table 7. A constitutional change before N seats of people, a fifth of them dormant in the second rows of each size: the
+capture line under rules 4's two-thirds rule and under rules 7's people rule, and how often an honest change lapses with
+no faction against it.
+
+| N | dormant | turnout | line, rules 4 | line, people | lapses, rules 4 | lapses, people |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0 | 100% | 1 (100%) | 1 (100%) | 0% | 0% |
+| 1 | 0 | 70% | 1 (100%) | 1 (100%) | 30% | 30% |
+| 1 | 0 | 40% | 1 (100%) | 1 (100%) | 60% | 60% |
+| 1 | 0 | 0% | 1 (100%) | 1 (100%) | 100% | 100% |
+| 3 | 0 | 100% | 2 (67%) | 2 (67%) | 0% | 0% |
+| 3 | 0 | 70% | 2 (67%) | 2 (67%) | 22% | 22% |
+| 3 | 0 | 40% | 2 (67%) | 2 (67%) | 65% | 65% |
+| 3 | 0 | 0% | 2 (67%) | 2 (67%) | 100% | 100% |
+| 6 | 0 | 100% | 4 (67%) | 4 (67%) | 0% | 0% |
+| 6 | 0 | 70% | 4 (67%) | 4 (67%) | 26% | 26% |
+| 6 | 0 | 40% | 4 (67%) | 4 (67%) | 82% | 82% |
+| 6 | 0 | 0% | 4 (67%) | 4 (67%) | 100% | 100% |
+| 6 | 1 | 100% | 4 (80%) | 4 (80%) | 0% | 0% |
+| 6 | 1 | 70% | 3 (60%) | 4 (80%) | 16% | 47% |
+| 6 | 1 | 40% | 3 (60%) | 4 (80%) | 68% | 91% |
+| 6 | 1 | 0% | 3 (60%) | 4 (80%) | 100% | 100% |
+| 10 | 0 | 100% | 7 (70%) | 7 (70%) | 0% | 0% |
+| 10 | 0 | 70% | 6 (60%) | 7 (70%) | 5% | 35% |
+| 10 | 0 | 40% | 5 (50%) | 7 (70%) | 63% | 95% |
+| 10 | 0 | 0% | 5 (50%) | 7 (70%) | 100% | 100% |
+| 10 | 2 | 100% | 6 (75%) | 6 (75%) | 0% | 0% |
+| 10 | 2 | 70% | 5 (62%) | 6 (75%) | 19% | 45% |
+| 10 | 2 | 40% | 5 (62%) | 6 (75%) | 83% | 95% |
+| 10 | 2 | 0% | 5 (62%) | 6 (75%) | 100% | 100% |
+| 20 | 0 | 100% | 14 (70%) | 14 (70%) | 0% | 0% |
+| 20 | 0 | 70% | 12 (60%) | 14 (70%) | 0% | 39% |
+| 20 | 0 | 40% | 9 (45%) | 14 (70%) | 25% | 99% |
+| 20 | 0 | 0% | 7 (35%) | 14 (70%) | 100% | 100% |
+| 20 | 4 | 100% | 11 (69%) | 11 (69%) | 0% | 0% |
+| 20 | 4 | 70% | 10 (62%) | 11 (69%) | 0% | 34% |
+| 20 | 4 | 40% | 8 (50%) | 11 (69%) | 33% | 98% |
+| 20 | 4 | 0% | 6 (38%) | 11 (69%) | 100% | 100% |
+| 30 | 0 | 100% | 20 (67%) | 20 (67%) | 0% | 0% |
+| 30 | 0 | 70% | 18 (60%) | 20 (67%) | 0% | 27% |
+| 30 | 0 | 40% | 14 (47%) | 20 (67%) | 18% | 100% |
+| 30 | 0 | 0% | 10 (33%) | 20 (67%) | 100% | 100% |
+| 30 | 6 | 100% | 16 (67%) | 16 (67%) | 0% | 0% |
+| 30 | 6 | 70% | 14 (58%) | 16 (67%) | 0% | 27% |
+| 30 | 6 | 40% | 11 (46%) | 16 (67%) | 19% | 99% |
+| 30 | 6 | 0% | 8 (33%) | 16 (67%) | 100% | 100% |
 
 ## What the model leaves out
 

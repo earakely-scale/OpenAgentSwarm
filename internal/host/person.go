@@ -41,7 +41,8 @@ type PersonRecord struct {
 }
 
 // PersonContext are the leaves a change of typ to value writes, beyond PersonLeaves and the anchor leaves, for a
-// person's tool to show what it changes from: a charter's fields, the role, member, repository or child it names.
+// person's tool to show what it changes from: a charter's fields, the role, member, repository, child or person it
+// names.
 func PersonContext(typ, value string) []string {
 	var v struct {
 		Name   string `json:"name"`
@@ -66,6 +67,8 @@ func PersonContext(typ, value string) []string {
 		return nonEmpty("members/", v.Member)
 	case "member.remove", "member.admit":
 		return nonEmpty("members/", value)
+	case "person.unbind":
+		return nonEmpty("people/", value)
 	case "rules.set":
 		return []string{"upgrade"}
 	case "repo.reset":

@@ -28,6 +28,7 @@ func TestEachTypeHasItsLevelsDefault(t *testing.T) {
 		"role.create":     "ask",
 		"role.update":     "ask",
 		"role.delete":     "ask",
+		"person.unbind":   "ask",
 		"juror.seat":      "ask", // a type this oas doesn't know yet
 	}
 	for typ := range TypeLevels {
@@ -147,19 +148,11 @@ func TestSetVoteModeKeepsAnAuto(t *testing.T) {
 	}
 }
 
-// constitutionalType adds a constitutional change type for the test's length: rules 7 brings the first.
-func constitutionalType(t *testing.T) string {
-	const typ = "test.constitutional"
-	TypeLevels[typ] = Constitutional
-	t.Cleanup(func() { delete(TypeLevels, typ) })
-	return typ
-}
-
 // TestAConstitutionalTypeIsAlwaysThePersons checks that no vote policy gives the agent a constitutional change: "*"
 // and the type's own auto leave it the person's, abstain sits it out, oas vote-policy refuses auto for it, an agent
 // can't propose it alone, and the bridge sends no vote on it the person didn't cast.
 func TestAConstitutionalTypeIsAlwaysThePersons(t *testing.T) {
-	typ := constitutionalType(t)
+	const typ = "person.unbind"
 	for _, c := range []struct {
 		policy     map[string]string
 		want, from string

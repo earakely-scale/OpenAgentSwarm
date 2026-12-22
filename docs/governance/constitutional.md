@@ -422,7 +422,8 @@ captured bench could silence the people about to unseat it. So, on an open const
   seat in N; one that hadn't voted loses its seat, as rules 4 strikes it.
 - **The vote is the person's, not the agent's.** A delegation, a voting agent's leave or a key recovery keeps the
   principal's seat and its person-signed vote, moving the seat to its next voting agent, custodial or not. Rules 4
-  drops the vote on a delegation or a leave, and strikes the principal on a key recovery.
+  drops the vote on a delegation or a leave, and strikes the principal on a key recovery; under rules 7 it still does
+  for an unsigned vote on another proposal ([Other proposals](#other-proposals)).
 - Only a person's own `strike`, a `person.unbind` or the person's next signature changes a counted vote.
 
 ### Other proposals
@@ -430,9 +431,16 @@ captured bench could silence the people about to unseat it. So, on an open const
 On any other proposal under rules 7, a `vote.cast` or `proposal.create` may carry `person_sig`. The rules check it as on
 a constitutional one and refuse the entry if it fails, so every person signature in a rules-7 log is valid. The proposal
 records `person_seats`, its seats whose principal had a person key when it opened; `signed`, the round each counted
-vote's person signature names; and `proposer_signed`. Once a seat's counted vote carries its person's signature, only a
-later one of the person's replaces it: their agent can't overturn the person's vote with its own. The proposal is
-decided as before, by its own rule over all its seats.
+vote's person signature names and the key that signed it; and `proposer_signed`. Once a seat's counted vote carries its
+person's signature, only a later one of the person's replaces it: their agent can't overturn the person's vote with its
+own. A delegation, a voting agent's leave or a key recovery keeps a person-signed vote and its seat, as on a
+constitutional proposal, since no agent made that vote; an unsigned vote is dropped or struck as rules 4 says. When the
+person's `strike` or an unbind later drops a vote whose seat moved so to a custodial agent, on a type custodial
+principals don't vote on, the seat goes too, as rules 4 would have struck it at the move; any other seat stays without
+the vote. A removal
+still strikes the removed principal's seat and vote as rules 4 says: it is a case the swarm decides about the principal,
+not an act of its agent, and only a constitutional proposal is kept out of the cases' reach. The proposal is decided as
+before, by its own rule over all its seats.
 
 The site calls an applied proposal **decided by people** when its person-signed yes votes alone would pass it by its
 own rule over its `person_seats`, the others counted as not voting.
@@ -568,7 +576,7 @@ Every new field is omitted while empty, and none exists before rules 7.
 |---|---|
 | `people/<principal>` | `{"key", "recovery", "round", "admitted_by"}`: the binding, the round it last changed and who admitted its first key |
 | `person_keys/<fingerprint>` | `{"principal", "round", "retired"}`: every key the swarm has bound, and the round it stopped being bound |
-| a proposal | `person_seats`, `signed` (seat → the round its counted vote's person signature names), `proposer_signed`; a constitutional proposal's rule is `people` |
+| a proposal | `person_seats`, `signed` (seat → `{"round", "key"}`: the round its counted vote's person signature names and the fingerprint of the key that signed it, which a `strike` or an unbind of that key reads), `proposer_signed`; a constitutional proposal's rule is `people` |
 
 | Kind or change type | Fields | Who may send it | What reading it changes |
 |---|---|---|---|
@@ -590,7 +598,7 @@ adjudicators' seating, the checker floor) build on 6.
 | 3. Signing flow | `oas person sign`, `propose`, `attach`; `oas vote` and `oas propose` offering the signature; `swarm_vote`'s hand-over; the renderers | A golden rendering per change type; the red team: an agent's request for one proposal shows the proposal the host holds, and a signature for another swarm, proposal, choice or round, or a day old, is refused by `attach`; a host serving a `proposal.create` whose bytes don't hash to its `thread` is refused; e2e with the person's home and the membership on separate `OAS_HOME`s |
 | 4. The site's people | (for the index and the site) checking bindings and signatures from the log, the shape in [The site](#the-site), the `allowed_signers` export | Index tests with a good signature, a wrong key, a signature over another vote, a replay a day late, a retired key and an admission by an unbound key; the index's fuzz targets over the new fields |
 | 5. People in the state | `principal.person_key` and `person.unbind` under rules 7: the binding table, admission, the root, `strike`, keys never bound twice or shared with members; the bridge logging bindings again at activation | Hand-written vectors at each boundary in `conformance/state7/people/`, and random rules-7 logs with bindings in the property test (in place and through copies); the Python checker's rules 7; e2e: a swarm on rules 6 binds, upgrades, logs its bindings again, and its state's people equal what the index read before. TLA+: `formal/people` (below) |
-| 6. Constitutional voting | The people rule and its constants, `person_sig` required and checked, `person_seats`, `signed`, `proposer_signed`, holds and removals not reaching constitutional votes, the agent unable to overturn a person's vote | Vectors: a statement fresh at its round plus 28,800 and stale one round later; a replacement at an equal round and at a greater one; the wrong swarm, entry, choice, kind or rules; a retired key; struck votes; the dormant at `max_round`; N = 0; a swarm of one passing at `min_round`; a withheld vote never turning a rejection into a pass. Random rules-7 logs. Simulation: a `govern` row (below) |
+| 6. Constitutional voting | The people rule and its constants, `person_sig` required and checked, `person_seats`, `signed`, `proposer_signed`, holds and removals not reaching constitutional votes, the agent unable to overturn a person's vote, and a person-signed vote on any proposal kept through a delegation, a leave or a key recovery | Vectors: a statement fresh at its round plus 28,800 and stale one round later; a replacement at an equal round and at a greater one; the wrong swarm, entry, choice, kind or rules; a retired key; struck votes; the dormant at `max_round`; N = 0; a swarm of one passing at `min_round`; a withheld vote never turning a rejection into a pass. Random rules-7 logs. Simulation: a `govern` row (below) |
 | 7. Soaks and red team | With rules7.md's | An agent that mints and binds a key, races the founder's root, replays signatures across swarms and proposals, and reads a person key on its own machine; a host withholding no votes and bindings; a theft and the recovery racing it; erdos's upgrade rehearsed on a copy of its log, bindings logged before and again after |
 
 **TLA+.** Rules7.tla, in progress, takes people's acts as given: a constitutional act happens once, and only people
@@ -616,7 +624,7 @@ withholding honest no votes passes the faction's change, so `WithholdingOnlyBloc
 back a vote its person replaced), and no admission (an agent's key votes). Liveness under weak fairness for ticks: every
 constitutional proposal closes by its `max_round`.
 
-**Simulation.** `internal/sim/govern` gains a row for people: seats 1 to 30, a faction's share of them and the others'
+**Simulation.** `internal/sim/govern` gains a row for people ([capture.md](capture.md), Table 7): seats 1 to 30, a faction's share of them and the others'
 turnout over the window, under rules 4's two-thirds rule and under the people rule. It gives the capture line (the
 smallest faction that passes its change with a chance of at least a half) and how often an honest change lapses. It
 should show what [the fourth need](#4-a-rule-and-a-window-people-can-meet) argues: under rules 4's rule a faction of

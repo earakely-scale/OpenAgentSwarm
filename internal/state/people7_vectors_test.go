@@ -12,13 +12,18 @@ import (
 // the binding table, admission, the root, rotation, strike, removal and unbind, and the refusals. vectors45_test.go
 // writes their logs to conformance/state7/people/.
 
-// pw is a rules-7 swarm a people vector drives.
-type pw struct{ *vw }
+// pw is a rules-7 swarm a people vector drives, with the person key bind last bound to each principal, which its
+// signed proposals and votes sign with.
+type pw struct {
+	*vw
+	keys map[string]persontest.Signer
+}
 
 // peopleWorld is c.world on rules 7.
 func (c *vctx) peopleWorld(voting string, n int, mutate ...func(*Genesis)) *pw {
 	c.t.Helper()
-	return &pw{c.world(voting, n, append([]func(*Genesis){func(g *Genesis) { g.Rules = 7 }}, mutate...)...)}
+	return &pw{c.world(voting, n, append([]func(*Genesis){func(g *Genesis) { g.Rules = 7 }}, mutate...)...),
+		map[string]persontest.Signer{}}
 }
 
 func (w *pw) principal(a *actor) string { return w.st.Members[a.id].Principal }
@@ -27,7 +32,17 @@ func (w *pw) principal(a *actor) string { return w.st.Members[a.id].Principal }
 // admitting principal's key. valid is whether its signatures check, as person.Check reads them.
 func (w *pw) bind(a *actor, act person.Action, admitter string, valid bool, signers ...persontest.Signer) error {
 	p := w.principal(a)
-	return w.apply(a, personBinding(w.st.SwarmID, p, w.st.binding(p), act, admitter, valid, signers...), "")
+	if err := w.apply(a, personBinding(w.st.SwarmID, p, w.st.binding(p), act, admitter, valid, signers...),
+		""); err != nil {
+		return err
+	}
+	delete(w.keys, p)
+	for _, s := range signers {
+		if s.Key.String() == act.Key {
+			w.keys[p] = s
+		}
+	}
+	return nil
 }
 
 // root binds the founder's principal's first key k, and recovery key rec when given, with no admission.
@@ -361,16 +376,17 @@ func peopleVectors() []vector {
 			w.root(k("root"))
 			mustOK(c.t, w.admit(m0, k("m00"), w.founder, k("root")))
 			mustOK(c.t, w.admit(m1, k("m01"), w.founder, k("root"), k("m01 rec")))
-			pid := w.open(w.founder, "person.unbind", w.principal(m1))
+			pid := w.openSigned(w.founder, "person.unbind", w.principal(m1))
 			p := w.p(pid)
 			// seats: the principals with a person key, less the subject's; m02 has none
-			if fmt.Sprint(p.Electorate) != fmt.Sprint([]string{"founder", "m00"}) || p.Rule != ruleMargin ||
-				p.MinRound != w.st.Round+DayRounds || p.MaxRound != w.st.Round+WeekRounds {
+			if fmt.Sprint(p.Electorate) != fmt.Sprint([]string{"founder", "m00"}) || p.Rule != rulePeople ||
+				p.MinRound != w.st.Round+DayRounds || p.MaxRound != w.st.Round+WeekRounds ||
+				fmt.Sprint(p.PersonSeats) != fmt.Sprint(p.Electorate) || !p.ProposerSigned {
 				c.t.Fatalf("person.unbind %+v", p)
 			}
 			mustFailWith(c.t, w.vote(m1, pid, "no"), "not in this proposal's electorate")
 			mustFailWith(c.t, w.vote(m2, pid, "no"), "not in this proposal's electorate")
-			w.cast(pid, "yes", w.founder, m0)
+			w.castSigned(pid, "yes", w.founder, m0)
 			w.tickTo(p.MinRound)
 			w.want(pid, "applied")
 			if w.st.People[w.principal(m1)] != nil {
@@ -399,8 +415,8 @@ func peopleVectors() []vector {
 			// the window is the constitution's: no policy sets it
 			mustFailWith(c.t, w.proposeErr(w.founder, "policy.set",
 				`{"windows":{"person.unbind":{"min":1,"max":2}}}`), `no window "person.unbind"`)
-			pid := w.open(w.founder, "person.unbind", w.principal(m0))
-			mustFailWith(c.t, w.proposeErr(w.founder, "person.unbind", w.principal(m0)), "identical proposal")
+			pid := w.openSigned(w.founder, "person.unbind", w.principal(m0))
+			mustFailWith(c.t, w.proposeSigned(w.founder, "person.unbind", w.principal(m0)), "identical proposal")
 			w.tickTo(w.p(pid).MaxRound)
 			w.want(pid, "rejected")
 		}},
@@ -410,16 +426,16 @@ func peopleVectors() []vector {
 			w.root(k("root"))
 			mustOK(c.t, w.admit(m0, k("m00"), w.founder, k("root")))
 			mustOK(c.t, w.admit(m1, k("m01"), w.founder, k("root"), k("m01 rec")))
-			pid := w.open(w.founder, "person.unbind", w.principal(m1))
-			w.cast(pid, "yes", w.founder, m0)
+			pid := w.openSigned(w.founder, "person.unbind", w.principal(m1))
+			w.castSigned(pid, "yes", w.founder, m0)
 			// a new recovery key leaves the key the people vote on as it was
 			mustOK(c.t, w.bind(m1, person.Action{Key: str(k("m01")), Recovery: str(k("m01 rec 2"))}, "", true,
 				k("m01 rec 2"), k("m01 rec")))
 			w.tickTo(w.p(pid).MinRound)
 			w.want(pid, "applied")
 			mustOK(c.t, w.admit(m1, k("m01 2"), m0, k("m00"), k("m01 rec 3")))
-			pid = w.open(w.founder, "person.unbind", w.principal(m1))
-			w.cast(pid, "yes", w.founder, m0)
+			pid = w.openSigned(w.founder, "person.unbind", w.principal(m1))
+			w.castSigned(pid, "yes", w.founder, m0)
 			mustOK(c.t, w.bind(m1, person.Action{Key: str(k("m01 3")), Recovery: str(k("m01 rec 3"))}, "", true,
 				k("m01 3"), k("m01 rec 3")))
 			w.tickTo(w.p(pid).MinRound)
@@ -435,13 +451,13 @@ func peopleVectors() []vector {
 			for _, a := range []*actor{m0, m1, m2} {
 				mustOK(c.t, w.admit(a, k(a.id), w.founder, k("root")))
 			}
-			first := w.open(w.founder, "person.unbind", w.principal(m2))
+			first := w.openSigned(w.founder, "person.unbind", w.principal(m2))
 			w.tickBy(1)
-			second := w.open(w.founder, "person.unbind", w.principal(m1))
+			second := w.openSigned(w.founder, "person.unbind", w.principal(m1))
 			goal := w.open(w.founder, "goal.set", "A goal the unbound may still vote on")
-			w.cast(second, "yes", m2)
+			w.castSigned(second, "yes", m2)
 			w.cast(goal, "yes", m2)
-			w.cast(first, "yes", w.founder, m0, m1)
+			w.castSigned(first, "yes", w.founder, m0, m1)
 			w.tickTo(w.p(first).MinRound)
 			w.want(first, "applied")
 			if p := w.p(second); fmt.Sprint(p.Electorate) != fmt.Sprint([]string{"founder", "m00"}) ||
@@ -453,7 +469,7 @@ func peopleVectors() []vector {
 			}
 		}},
 		{"people/rules 6 reads no binding, and rules 7 starts with none, until each is logged again", func(c *vctx) {
-			w := &pw{c.world("all", 2, func(g *Genesis) { g.Rules = 6 })}
+			w := &pw{c.world("all", 2, func(g *Genesis) { g.Rules = 6 }), nil}
 			m0 := w.by["m00"]
 			pf, pm := w.principal(w.founder), w.principal(m0)
 			root := personBinding(w.st.SwarmID, pf, person.Binding{}, person.Action{Key: str(k("root"))}, "", true,
@@ -494,6 +510,49 @@ func (w *pw) proposeErr(a *actor, typ, value string, extra ...map[string]any) er
 	return err
 }
 
+// proposeSigned is proposeErr with a person_sig by the key bound to a's principal, over the statement of the change at
+// the swarm's round.
+func (w *pw) proposeSigned(a *actor, typ, value string) error {
+	st := person.ProposalStatement(w.st.SwarmID, w.principal(a), typ, value, "because", w.st.Round)
+	return w.proposeErr(a, typ, value, map[string]any{"person_sig": personSig(w.keys[w.principal(a)], st)})
+}
+
+// openSigned is open with proposeSigned's person_sig.
+func (w *pw) openSigned(a *actor, typ, value string) string {
+	w.t.Helper()
+	mustOK(w.t, w.proposeSigned(a, typ, value))
+	return ShortID("p-", a.last)
+}
+
+// voteSig is k's person_sig on a's vote of choice on pid, its statement naming round, changed by each of edit.
+func (w *pw) voteSig(a *actor, k persontest.Signer, pid, choice string, round uint64,
+	edit ...func(*person.Statement)) map[string]any {
+	p := w.p(pid)
+	st := person.VoteStatement(w.st.SwarmID, w.principal(a), pid, p.Thread, p.Type, p.Value, choice, round)
+	for _, e := range edit {
+		e(&st)
+	}
+	return personSig(k, st)
+}
+
+// voteWith is a's vote of choice on pid carrying person_sig ps.
+func (w *pw) voteWith(a *actor, pid, choice string, ps any) error {
+	return w.apply(a, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": choice, "person_sig": ps}, "")
+}
+
+// voteSigned is a's vote of choice on pid signed by the key bound to its principal at the swarm's round.
+func (w *pw) voteSigned(a *actor, pid, choice string) error {
+	return w.voteWith(a, pid, choice, w.voteSig(a, w.keys[w.principal(a)], pid, choice, w.st.Round))
+}
+
+// castSigned has each actor vote choice on pid with voteSigned.
+func (w *pw) castSigned(pid, choice string, as ...*actor) {
+	w.t.Helper()
+	for _, a := range as {
+		mustOK(w.t, w.voteSigned(a, pid, choice))
+	}
+}
+
 func TestPeople7Vectors(t *testing.T) {
 	vs := peopleVectors()
 	for _, p := range profiles() {
@@ -508,11 +567,19 @@ func TestPeople7Vectors(t *testing.T) {
 // TestPeople7InPlaceMatchesCopies replays every people vector's log in place, through ApplyTx, Tentative and Undo,
 // clones and Apply, and through a copy of the state per entry, and checks every verdict, effect and root, so a write
 // people7.go makes to a map in place, which the undo log can't put back, shows.
-func TestPeople7InPlaceMatchesCopies(t *testing.T) {
+func TestPeople7InPlaceMatchesCopies(t *testing.T) { inPlaceMatchesCopies(t, peopleVectors) }
+
+// inPlaceMatchesCopies replays the log of every vector vectors gives under every profile in place and through copies.
+// Under the race detector it replays one vector in four, under the default profile, as copying the state per entry is
+// slow there: the vector tests still run every one under it, and the job without it replays them all.
+func inPlaceMatchesCopies(t *testing.T, vectors func() []vector) {
 	entries := 0
 	defer func() { t.Logf("%d entries replayed", entries) }()
 	for _, p := range profiles() {
-		for _, v := range peopleVectors() {
+		for i, v := range vectors() {
+			if raceEnabled && (p.name != "default" || i%4 != 0) {
+				continue
+			}
 			exporting = &exportRun{seed: p.name + "/" + v.name}
 			v.run(&vctx{t: t, p: p})
 			worlds := exporting.worlds

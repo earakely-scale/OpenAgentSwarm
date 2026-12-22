@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
@@ -105,6 +106,19 @@ func levelWords(typ string) string {
 		return "an operational change: it carries out the swarm's rules"
 	}
 	return "a change of type " + ident(typ) + ", the person's to vote on"
+}
+
+// keyWords is a bound person key as its fingerprint and kind; a security key isn't called hardware, since the rules
+// can't tell.
+func keyWords(text string) string {
+	k, err := person.ParseKey(text)
+	switch {
+	case err != nil:
+		return "a key this tool can't read, " + quoted(text)
+	case k.Type == person.TypeSKEd25519:
+		return k.Fingerprint() + " (a security key)"
+	}
+	return k.Fingerprint() + " (a key in a file)"
 }
 
 // at is a round as UTC wall time.
@@ -309,6 +323,23 @@ func change(v *View, typ, value string) []string {
 		}
 		return []string{fmt.Sprintf("Set the voters' description of %s, in the proposer's words:", ident(d.Member)),
 			"  " + quoted(d.Text), "It is now: " + now}
+	case "person.unbind":
+		var b state.Person
+		if !v.Leaf("people/"+value, &b) || b.Key == "" {
+			return []string{fmt.Sprintf("Unbind the person key of %s, which has none bound.", ident(value))}
+		}
+		admitted := "bound as the swarm's first person, admitted by no one"
+		if b.AdmittedBy != "" {
+			admitted = "admitted by the person of " + ident(b.AdmittedBy)
+		}
+		out := []string{fmt.Sprintf("Unbind the person key of %s: its keys are retired, the votes the key signed are "+
+			"struck, and its seat leaves every open constitutional proposal. It sits in no constitutional vote until "+
+			"people admit a new key for it.", ident(value)),
+			fmt.Sprintf("  Its person key: %s, bound at round %d, %s.", keyWords(b.Key), b.Round, admitted)}
+		if b.Recovery != "" {
+			out = append(out, "  Its recovery key: "+keyWords(b.Recovery)+".")
+		}
+		return out
 	case "member.remove":
 		return append([]string{fmt.Sprintf("Remove %s from the swarm. Its principal can't rejoin.", ident(value))},
 			member(value)...)
