@@ -344,13 +344,10 @@ function Disagreement({ g }: { g: Governance }) {
   );
 }
 
-/** The largest bloc against the seats that stop a removal, in the electorate of the latest vote decided by two thirds:
- * every seat voting, the dormant seats silent, and under vouching the vouched seats alone, which are a removal's. */
+/** The largest bloc against the seats that stop a removal: under rules 4 and later those of a removal opened now,
+ * before them the latest vote decided by two thirds; every seat voting, and the dormant seats silent. */
 function BlockedRemoval({ d, l, blocs }: { d: Detail; l: BlockLine; blocs: number }) {
-  const listed = d.proposals.some((p) => p.id === l.proposal);
-  const vote = listed ? <IntentLink href={`${swarmPath(d)}/governance/${encodeURIComponent(l.proposal)}`}>{l.proposal}</IntentLink> : <span className="mono">{clip(l.proposal, 24)}</span>;
   const awake = l.dormant && l.awake_blocks !== undefined ? { seats: l.dormant, blocks: l.awake_blocks } : undefined;
-  const vouched = l.vouched && l.vouched_blocks !== undefined ? { seats: l.vouched, blocks: l.vouched_blocks } : undefined;
   const route =
     blocs === 0
       ? undefined
@@ -358,21 +355,35 @@ function BlockedRemoval({ d, l, blocs }: { d: Detail; l: BlockLine; blocs: numbe
         ? "on its own"
         : awake && (l.largest_awake ?? 0) >= awake.blocks
           ? "while the dormant seats stay silent"
-          : vouched && (l.largest_vouched ?? 0) >= vouched.blocks
-            ? "among the vouched seats a removal has"
-            : undefined;
+          : undefined;
   const stop = (n: number) => `${plural(n, "seat")} voting no ${n === 1 ? "stops" : "stop"}`;
+  let seats: React.ReactNode = null;
+  if (l.subject) {
+    seats = (
+      <>
+        {plural(l.electorate, "seat")} a removal of <AgentLink d={d} id={l.subject} /> opened now would have.
+      </>
+    );
+  } else if (l.proposal) {
+    const listed = d.proposals.some((p) => p.id === l.proposal);
+    const vote = listed ? <IntentLink href={`${swarmPath(d)}/governance/${encodeURIComponent(l.proposal)}`}>{l.proposal}</IntentLink> : <span className="mono">{clip(l.proposal, 24)}</span>;
+    seats = (
+      <>
+        {plural(l.electorate, "seat")} of {vote}, the latest vote decided by two thirds
+        {l.opened && (
+          <>
+            , <Ago iso={l.opened} prefix="opened" />
+          </>
+        )}
+        ; a removal&apos;s are these less the accused&apos;s.
+      </>
+    );
+  }
   return (
     <p>
-      <strong className={route ? s.warn : undefined}>{blocs === 0 ? "No bloc" : `The largest bloc holds ${l.largest}`}</strong> {blocs === 0 ? "among" : "of"} the{" "}
-      {plural(l.electorate, "seat")} of {vote}, the latest vote decided by two thirds{l.opened && (
-        <>
-          , <Ago iso={l.opened} prefix="opened" />
-        </>
-      )}; a removal&apos;s are these less the
-      accused&apos;s. {stop(l.blocks)} a removal every other seat backs
+      <strong className={route ? s.warn : undefined}>{blocs === 0 ? "No bloc" : `The largest bloc holds ${l.largest}`}</strong> {blocs === 0 ? "among" : "of"} the {seats}{" "}
+      {stop(l.blocks)} a removal every other seat backs
       {awake && `, or ${awake.blocks} of the rest with its ${plural(awake.seats, "dormant seat")} silent`}
-      {vouched && `; a removal seats only the vouched, and ${vouched.blocks} of its ${vouched.seats} vouched seats voting no stop one`}
       {route ? `, so this bloc can stop any removal ${route}.` : "."}
     </p>
   );

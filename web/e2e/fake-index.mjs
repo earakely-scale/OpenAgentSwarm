@@ -927,13 +927,19 @@ export function build(now = new Date(), { scale = false } = {}) {
     s.governance.review_latency = lat.map(([reviews, median_seconds, p90_seconds], k) => ({ day: day(9 - k), reviews, median_seconds, p90_seconds }));
     s.governance.reviewer_disagreement = { scored: 412, overturned: 23, rate_permille: 55 };
     const pair = (a, b, shared, agreed, chance_permille) => ({ member: voters[a].id, with: voters[b].id, shared, agreed, chance_permille });
-    // The removal line is the latest two-thirds vote's electorate, every voter seated, more than a third to block.
-    const line = ps.filter((p) => ["member.remove", "policy.set", "host.move", "rules.set"].includes(p.type)).sort((a, b) => b.opened.localeCompare(a.opened))[0];
+    // The removal line is a removal of a voter in no bloc opened now: every other voter seated, and the rules' fewest
+    // no votes to block it.
+    const quorum = (n) => {
+      let q = 0;
+      while (4 * q * q < 9 * n) q++;
+      return Math.min(q, Math.floor(n / 2) + 1);
+    };
+    const fewestNo = (n) => Math.min(Math.floor(n / 3) + 1, n - quorum(n) + 1);
     s.governance.votes = {
       proposals: ps.filter((p) => p.status !== "open").length,
       pairs: [pair(0, 3, 21, 20, 520), pair(0, 1, 21, 19, 610), pair(1, 3, 20, 18, 580), pair(2, 4, 19, 11, 500), pair(0, 2, 18, 9, 470)],
       blocs: [{ voters: [voters[0].id, voters[1].id, voters[3].id].sort() }],
-      removal: { proposal: line.id, opened: line.opened, electorate: voters.length, blocks: Math.floor(voters.length / 3) + 1, largest: 3 },
+      removal: { subject: voters[2].id, electorate: voters.length - 1, blocks: fewestNo(voters.length - 1), largest: 3 },
     };
   }
 
