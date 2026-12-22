@@ -163,7 +163,7 @@ func (b *Bridge) carryReview(ctx context.Context, t *state.Task, fetched int64) 
 			files = "file"
 		}
 		return CodeReview{}, staleReview(t, fetched, fmt.Sprintf("Its change leaves %d %s differently than the one "+
-			"you fetched did: fetch it again (swarm_fetch_submission) and read the new one", len(diff), files))
+			"you fetched did.", len(diff), files))
 	}
 	b.noteFetched(t)
 	b.log.Printf("review of %s carried to its resubmission at entry %d: same files, byte for byte", t.ID,

@@ -224,7 +224,7 @@ func TestAChangedResubmissionIsntCarried(t *testing.T) {
 	code, out := s.post("/review", map[string]any{"task": "t-1", "decision": "send_back", "note": "no"})
 	want := fmt.Sprintf("a0 submitted t-1 again (entry %d) after you fetched its submission at entry %d: fetch it "+
 		"again (swarm_fetch_submission), check and test the new one, and review that. Its change leaves 1 file "+
-		"differently than the one you fetched did: fetch it again (swarm_fetch_submission) and read the new one",
+		"differently than the one you fetched did.",
 		again.Submission.Entry, first.Submission.Entry)
 	if code != http.StatusBadRequest || !strings.Contains(out, want) || strings.Contains(out, ".py") {
 		t.Fatalf("the review: %d %s\nwant %s", code, out, want)
