@@ -10,7 +10,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
-// TestTheHostLogsAChallengeWhateverItsLog checks that the host logs a challenge kind, which no rules version reads,
+// TestTheHostLogsAChallengeWhateverItsLog checks that the host logs a challenge kind, which rules 1 to 6 don't read,
 // whatever its log names: a file it holds, one no one uploaded, one named by a bare digest, or none. A challenge's log
 // is an attachment its readers fetch best effort, not a file the host must hold: a host that refused such an entry
 // would be reported as a censor by every member's bridge it reached through the relay, and one that waited for the

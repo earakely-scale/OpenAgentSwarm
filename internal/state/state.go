@@ -792,6 +792,10 @@ type Task struct {
 	Origin     *TaskOrigin `json:"origin,omitempty"`
 	Delegation *Delegation `json:"delegation,omitempty"`
 	Citation   *Citation   `json:"citation,omitempty"`
+	// Under rules 7 (retract7.go): each applied retraction of the task, and for a repair task the task whose retraction
+	// it repairs. Retractions is replaced, never changed in place.
+	Retractions []Retraction `json:"retractions,omitempty"`
+	Repairs     string       `json:"repairs,omitempty"`
 }
 
 // Submitted is a task submission.
@@ -817,6 +821,9 @@ type Repo struct {
 	Head   string      `json:"head"`
 	Steps  []RepoStep  `json:"steps"`
 	Resets []RepoReset `json:"resets,omitempty"`
+	// Owes lists the repair tasks a rules-7 retraction created that aren't accepted (retract7.go). Replaced, never
+	// changed in place.
+	Owes []string `json:"owes,omitempty"`
 }
 
 // RepoReset records a voted reset: the steps after the first Kept were dropped and the head moved back.
@@ -887,6 +894,12 @@ type Proposal struct {
 	PersonSeats    []string              `json:"person_seats,omitempty"`
 	Signed         map[string]SignedVote `json:"signed,omitempty"`
 	ProposerSigned bool                  `json:"proposer_signed,omitempty"`
+	// Under rules 7, a case's (retract7.go): who decides it, its parties' principals, sorted, the entries its filing
+	// cites, and whether it closed with no side at the quorum.
+	Adjudicator string   `json:"adjudicator,omitempty"`
+	Parties     []string `json:"parties,omitempty"`
+	Evidence    []int64  `json:"evidence,omitempty"`
+	Unheard     bool     `json:"unheard,omitempty"`
 }
 
 // State is the swarm state. Every field is derived from the log.
@@ -942,6 +955,9 @@ type State struct {
 	// The maps are replaced, never changed in place.
 	People     map[string]*Person    `json:"people,omitempty"`
 	PersonKeys map[string]*PersonKey `json:"person_keys,omitempty"`
+	// Under rules 7, every challenge by its id (retract7.go). The map and its challenges are replaced, never changed
+	// in place.
+	Challenges map[string]*Challenge `json:"challenges,omitempty"`
 
 	settled   []string          // tasks whose rules-5 verdicts the entry being applied settled; not part of the state
 	requeued  []string          // tasks the entry being applied sent back for a rebase; not part of the state
@@ -1282,6 +1298,18 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		eff.Task, err = s.review(mem, act)
 	case "task.reopen":
 		eff.Task, err = s.reopen(mem, act)
+	case "task.challenge":
+		if s.RulesIn() >= 7 {
+			eff.Task, eff.Summary, err = s.challenge(index, id, mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case "task.confirm":
+		if s.RulesIn() >= 7 {
+			eff.Task, eff.Summary, err = s.confirm(index, id, mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
 	case "child.anchor":
 		if s.RulesIn() >= 6 {
 			eff.Summary, err = s.childAnchor(index, act)
@@ -1570,6 +1598,9 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	}
 	if s.RulesIn() >= 6 {
 		s.settleAnchors()
+	}
+	if s.RulesIn() >= 7 {
+		s.lapse(func(c *Challenge) bool { return s.Round > c.CloseRound })
 	}
 	s.lapseClaims()
 	cut := 0
@@ -2056,6 +2087,9 @@ func (s *State) decide(t *Task, rev *Member, decision string) {
 		if t.Repo != "" {
 			s.advance(t)
 		}
+		if t.Repairs != "" {
+			s.paid(t)
+		}
 		byVoter := s.IsVoter(mem.ID)
 		if worker != nil {
 			worker.Accepted++
@@ -2194,22 +2228,11 @@ func (s *State) resetRepo(repo *Repo, keep int, proposal string) {
 		if t == nil || t.Status != "accepted" || t.Submission == nil {
 			continue
 		}
-		s.touchTask(t)
-		if w := s.Members[t.Submission.By]; w != nil {
-			s.touchMember(w)
-			w.Accepted = max(w.Accepted-1, 0)
-			if s.RulesIn() == 2 {
-				w.VoterAccepted = max(w.VoterAccepted-1, 0)
-			}
-			w.Credits = withoutCredit(w.Credits, t.ID)
-		}
 		if s.undone == nil {
 			s.undone = map[string]string{}
 		}
 		s.undone[t.ID] = t.Submission.By
-		t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Submission, t.Reviewer, t.Rebase, t.SendBacks =
-			"open", "", 0, 0, nil, "", false, 0
-		t.Draw = nil
+		s.unaccept(t)
 	}
 	s.requeueStale(repo)
 	s.holdDependents(s.undone)

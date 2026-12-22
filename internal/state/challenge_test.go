@@ -46,17 +46,18 @@ func challengeVariants(task string) []map[string]any {
 	return out
 }
 
-// TestChallengesAreUnknownKinds checks that no rules version reads a challenge or a verdict on one, in any of their
-// forms: each is kept as an unknown kind, changing nothing but its author's chain, so the client-level retraction
-// (docs/protocol.md, "Challenges and retraction") needs no rules change, and a repair task's challenge field changes
-// nothing either. The state vectors (edge-challenges-r*, vectors-unknown-kinds) hold other implementations to it.
+// TestChallengesAreUnknownKinds checks that rules 1 to 6 read no challenge or verdict on one, in any of their forms,
+// rules 7's {"task", "evidence"} included: each is kept as an unknown kind, changing nothing but its author's chain, so
+// the client-level retraction (docs/protocol.md, "Challenges and retraction") needs no rules change, and a repair
+// task's challenge field changes nothing either. The state vectors (edge-challenges-r*, vectors-unknown-kinds) hold
+// other implementations to it. Rules 7 reads task.challenge itself (TestChallengesUnderRules7).
 func TestChallengesAreUnknownKinds(t *testing.T) {
 	for _, rules := range []int{0, 1, 2, 3, 4, 5, 6} {
 		w, founder := newWorldRules(t, "open", rules)
 		mustOK(t, w.tick(1000))
 		alice := join(t, w, "alice", "")
 		tid := task(t, w, founder, true)
-		for _, action := range challengeVariants(tid) {
+		for _, action := range append(challengeVariants(tid), rules7Challenge(tid)...) {
 			before := w.st.Clone()
 			if err := w.apply(alice, action, ""); err != nil {
 				t.Fatalf("rules %d refused %v: %v", rules, action, err)
@@ -89,6 +90,38 @@ func TestChallengesAreUnknownKinds(t *testing.T) {
 		b, _ := json.Marshal(&plain)
 		if string(a) != string(b) {
 			t.Fatalf("rules %d read a repair task's challenge:\n%s\n%s", rules, a, b)
+		}
+	}
+}
+
+// rules7Challenge is rules 7's challenge of task and a confirmation of it.
+func rules7Challenge(task string) []map[string]any {
+	return []map[string]any{{"oas": "task.challenge", "task": task, "evidence": []int{0}},
+		{"oas": "task.confirm", "challenge": "c-0123456789", "evidence": []int{}}}
+}
+
+// TestChallengesUnderRules7 checks that rules 7 reads task.challenge as its own, {"task", "evidence"}, so it refuses
+// every form the bridges sent before, none of which cites evidence, saying so, while challenge.confirm and
+// challenge.reject stay unknown kinds.
+func TestChallengesUnderRules7(t *testing.T) {
+	w, founder := newWorldRules(t, "open", 7)
+	mustOK(t, w.tick(1000))
+	alice := join(t, w, "alice", "")
+	tid := task(t, w, founder, true)
+	for _, action := range challengeVariants(tid) {
+		before := w.st.Clone()
+		err := w.apply(alice, action, "")
+		if action["oas"] != "task.challenge" {
+			if err != nil {
+				t.Fatalf("rules 7 refused %v: %v", action, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), `{"task", "evidence"} under rules 7`) {
+			t.Fatalf("rules 7 took the bridges' challenge %v: %v", action, err)
+		}
+		if before.Entries = w.st.Entries; before.Root() != w.st.Root() { // a refused entry still counts
+			t.Fatalf("a refused challenge changed the state: %v", action)
 		}
 	}
 }
