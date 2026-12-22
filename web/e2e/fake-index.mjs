@@ -947,6 +947,85 @@ export function build(now = new Date(), { scale = false } = {}) {
       blocs: [{ voters: [voters[0].id, voters[1].id, voters[3].id].sort() }],
       removal: { subject: voters[2].id, electorate: voters.length - 1, blocks: fewestNo(voters.length - 1), largest: 3 },
     };
+    cases7(s, { voters, quiet, persons, undoneTasks });
+  }
+
+  /**
+   * Big's challenges and cases under rules 7, as a current index reads them (internal/index's cases.go). Three
+   * challenges of accepted tasks, newest first: one open, with one of the two principals it needs, since its confirmer
+   * answers to its challenger's person; one heard, which opened the retraction case that took its task's accepted work
+   * back, done again since by another member; and one lapsed. Three removals are cases too: the open one before the
+   * jurors, the one proposed in a retraction's words seated by a panel and the jurors before the swarm moved to jurors
+   * alone, one seat left empty and a member passed over, and an expired one that sat on a short bench and closed
+   * unheard. The retraction opened a repair task the repository owes, and the reset sent the third task it dropped back
+   * to its worker to rebase. Made from what the swarm holds, as governed's are.
+   */
+  function cases7(s, { voters, quiet, persons, undoneTasks }) {
+    const d = s.detail;
+    const ps = d.proposals;
+    const principals = new Map(persons.flatMap((p) => p.agents.map((a) => [a, p.principal])));
+    const principal = (id) => principals.get(id) ?? id;
+    const indexOf = (t, kind) => s.events.find((e) => e.task === t.id && e.kind === kind)?.index;
+    const fair = d.task_list.filter((t) => t.status === "accepted" && t.worker && t.reviewer && !(t.send_backs > 0) && !s.undone.has(t.id) && t !== d.task_list[0] && t.id !== UNREAD.task && !s.rebased?.has(t.id) && !s.bridged?.has(t.id) && indexOf(t, "task.submit") && indexOf(t, "task.review"));
+    const [openT, heardT, lapsedT] = fair;
+    const cid = (t) => `c-${h(`challenge/${t.id}`)}`;
+
+    const confirmedAt = at(NOW, -26 * 60);
+    const retraction = {
+      id: `p-${h(`retract/${heardT.id}`)}`, type: "task.retract", value: heardT.id, status: "applied",
+      yes: 5, no: 1, abstain: 0, outstanding: 1, proposer: voters[5].id,
+      rationale: `The accepted proof of ${heardT.id} assumes the lemma it was asked to prove: entries ${indexOf(heardT, "task.submit")} and ${indexOf(heardT, "task.review")}.`,
+      opened: iso(confirmedAt), electorate: 7, result: "yes 5, no 1",
+      case: {
+        adjudicator: "jurors", evidence: [indexOf(heardT, "task.submit"), indexOf(heardT, "task.review")], challenge: cid(heardT),
+        parties: [voters[5].id, voters[6].id, quiet[5].id, voters[8].id].map(principal).sort(), recused: [voters[9].id],
+      },
+    };
+    ps.splice(Math.max(0, ps.findIndex((p) => p.opened < retraction.opened)), 0, retraction);
+    s.retraction = retraction.id;
+
+    const window = 48 * 60;
+    const opened = at(NOW, -3 * 60);
+    const lapsed = at(NOW, -4 * 24 * 60);
+    const challenges = [
+      {
+        id: cid(openT), task: openT.id, by: voters[3].id, evidence: [indexOf(openT, "task.submit")], opened: iso(opened), closes: iso(at(opened, window)),
+        confirmations: [{ by: persons[3].agents[1], evidence: [indexOf(openT, "task.review")], at: iso(at(opened, 40)) }], behind: 1, status: "open",
+      },
+      {
+        id: cid(heardT), task: heardT.id, by: voters[5].id, evidence: [indexOf(heardT, "task.submit")], opened: iso(at(confirmedAt, -90)), closes: iso(at(confirmedAt, window - 90)),
+        confirmations: [{ by: voters[6].id, evidence: [indexOf(heardT, "task.review")], at: iso(confirmedAt) }], behind: 2, status: "heard", case: retraction.id,
+      },
+      { id: cid(lapsedT), task: lapsedT.id, by: quiet[4].id, evidence: [indexOf(lapsedT, "task.submit")], opened: iso(lapsed), closes: iso(at(lapsed, window)), behind: 1, status: "lapsed" },
+    ];
+    d.challenges = challenges;
+    s.challenges = new Map(challenges.map((c) => [c.task, [c]]));
+    s.challenged = { open: openT.id, heard: heardT.id };
+
+    heardT.retracted = 1;
+    s.retractions = new Map([[heardT.id, [{ case: retraction.id, at: iso(at(confirmedAt, 50)), worker: quiet[5].id, submission: indexOf(heardT, "task.submit") }]]]);
+    const repair = d.task_list.find((t) => t.status === "open" && t !== d.task_list[0] && t.id !== UNREAD.task && !(t.refs?.length));
+    repair.repairs = heardT.id;
+    s.repo.owes = [repair.id];
+    s.repair = repair.id;
+
+    const returned = undoneTasks[2];
+    s.repo.reset_votes[0].returned = [returned.id];
+    s.replay = new Map([[returned.id, { worker: returned.worker, until: iso(at(NOW, 18 * 60)) }]]);
+    s.replayed = returned.id;
+
+    const removal = (p) => s.governance.removals.find((r) => r.proposal === p.id);
+    const removals = ps.filter((p) => p.type === "member.remove");
+    const open = removals.find((p) => p.status === "open");
+    open.case = { adjudicator: "jurors", parties: [principal(quiet[30].id)], evidence: [40] };
+    const cited = removals.find((p) => removal(p)?.cited === "retraction");
+    cited.case = {
+      adjudicator: "panel+jurors", parties: [principal(removal(cited).member)], evidence: [indexOf(heardT, "task.review")], recused: [voters[10].id],
+      panel: { seats: 5, drawn: [voters[1].id, voters[4].id, "", voters[7].id, voters[11].id], passed: [voters[2].id], drawn_at: cited.opened, redraw_seconds: 21600 },
+    };
+    const unheard = removals.find((p) => p.status === "expired");
+    unheard.case = { adjudicator: "electorate", parties: [principal(removal(unheard).member)], short_bench: true, unheard: true };
+    s.cases = { open: open.id, panel: cited.id, unheard: unheard.id };
   }
 
   /** A task's thread as the index gives it: each step of its timeline as the action it was, each submission naming
@@ -1031,6 +1110,9 @@ export function build(now = new Date(), { scale = false } = {}) {
       if ((t.status === "submitted" && parseInt(h(t.id, 2), 16) % 5 === 0) || s.rebased?.has(t.id)) d.rebase = true;
     }
     if (s.undone?.has(t.id)) d.undone = s.undone.get(t.id);
+    if (s.retractions?.has(t.id)) d.retractions = s.retractions.get(t.id);
+    if (s.challenges?.has(t.id)) d.challenges = s.challenges.get(t.id);
+    if (s.replay?.has(t.id)) d.replay = s.replay.get(t.id);
     if (t.status === "submitted")
       d.reviewers = (t.reviewers_total <= (t.waiting_for?.length ?? 0) ? t.waiting_for : s.detail.member_list.filter((m) => m.voter).slice(0, 5).map((m) => m.id)).map((id) => ({ id, credits: true }));
     return d;
@@ -1166,7 +1248,7 @@ export function build(now = new Date(), { scale = false } = {}) {
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
-const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone"]);
+const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay"]);
 export const older = (v) =>
   Array.isArray(v) ? v.map(older) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEWER.has(k)).map(([k, x]) => [k, older(x)])) : v;
 

@@ -425,6 +425,18 @@ function History({ d, repo }: { d: Detail; repo: Repo }) {
         {repo.steps} accepted {repo.steps === 1 ? "change" : "changes"}
         {repo.resets ? `, ${repo.resets} reset by vote` : ""}. The index rebuilds it from the bundles members exchanged.
       </p>
+      {(repo.owes?.length ?? 0) > 0 && (
+        <p className="faint" data-owes style={{ fontSize: 13, marginBottom: 10 }}>
+          It owes {repo.owes!.length === 1 ? "a repair" : `${repo.owes!.length} repairs`} for retracted work:{" "}
+          {repo.owes!.map((id, i) => (
+            <span key={id}>
+              {i > 0 && ", "}
+              <IntentLink href={taskPath(d, id)}>{clip(d.task_list.find((t) => t.id === id)?.title || id, 60)}</IntentLink>
+            </span>
+          ))}
+          . Until it is accepted, the task it repairs can&apos;t be challenged again.
+        </p>
+      )}
       <ol className={`history ${s.rows}`}>
         {repo.commits.slice(0, 30).map((c) => (
           <li key={c.sha}>

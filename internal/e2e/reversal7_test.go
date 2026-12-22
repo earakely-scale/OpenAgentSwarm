@@ -16,6 +16,7 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/index"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person/persontest"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -66,7 +67,8 @@ func actionAt(t *testing.T, b *bridge.Bridge, i int64) map[string]any {
 // brings two principals behind it: the task.retract case opens with dave and erin as its seats, who vote yes, and it
 // retracts the step at its min_round. The task reopens, its repair task is created, and alice's bridge refuses her
 // claim of either; her inbox says why, as dave's gives a seat the case's rubric. dave's repair replaces alice's line,
-// erin's bridge checks that it does, and her accept pays the repository's debt.
+// erin's bridge checks that it does, and her accept pays the repository's debt. An index following the swarm serves
+// the challenge, the case, the retraction, the repair and the debt as the state holds them.
 func TestARules7ReversalThroughTheHost(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("needs git")
@@ -83,6 +85,32 @@ func TestARules7ReversalThroughTheHost(t *testing.T) {
 	founder := proto.NewKey()
 	url, id := createSwarmRules(t, r, founder, state.Policy{Listed: true, Voting: "all", Lease: 60000,
 		Review: &state.ReviewPolicy{Delay: 1, Window: 20, Draws: 1}}, 7)
+	x := index.New(filepath.Join(t.TempDir(), "index"), func() ([]string, error) { return []string{r.url}, nil })
+	x.Refresh, x.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
+	x.Clock = func() uint64 { return 0 }
+	goWait(t, ctx, func(ctx context.Context) { x.Run(ctx) })
+	api := httptest.NewServer(x.Handler())
+	t.Cleanup(api.Close)
+	get := func(path string, v any) bool {
+		resp, err := http.Get(api.URL + "/v1/swarms/" + id + path)
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(v) == nil
+	}
+	libOwes := func() ([]string, bool) {
+		var d index.Detail
+		if !get("", &d) {
+			return nil, false
+		}
+		for _, rp := range d.Repositories {
+			if rp.Name == "lib" {
+				return rp.Owes, true
+			}
+		}
+		return nil, false
+	}
 	fb := member(t, url, id, "founder", founder, r.url, "")
 	goWait(t, ctx, func(ctx context.Context) { fb.Serve(ctx) })
 	ws := map[string]string{}
@@ -226,7 +254,9 @@ func TestARules7ReversalThroughTheHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	cid := res.Challenge
-	waitFor(t, "bob's bridge reads the challenge", func() bool { return bob.State().Challenges[cid] != nil })
+	waitFor(t, "bob's and the founder's bridges read the challenge", func() bool {
+		return bob.State().Challenges[cid] != nil && fb.State().Challenges[cid] != nil
+	})
 	if _, err := bob.Challenge(ctx, in); err == nil ||
 		!strings.Contains(err.Error(), "challenge "+cid+" of "+step+" is open: confirm it instead") {
 		t.Fatalf("bob's second challenge: %v", err)
@@ -274,6 +304,7 @@ func TestARules7ReversalThroughTheHost(t *testing.T) {
 	if p.Type != "task.retract" || p.Value != step || !slices.Equal(p.Electorate, []string{"dave", "erin"}) {
 		t.Fatalf("the case: %+v", p)
 	}
+	waitFor(t, "dave's bridge reads the case", func() bool { return dave.State().Proposals[pid] != nil })
 	if v := reversal(dave); v.Case == nil || !v.Case.YourSeat || v.Case.ID != pid {
 		t.Fatalf("dave's view of the case: %+v", v.Case)
 	}
@@ -298,6 +329,40 @@ func TestARules7ReversalThroughTheHost(t *testing.T) {
 	if rt := st.Tasks[repair]; rt == nil || rt.Repairs != step || rt.Status != "open" ||
 		!slices.Equal(st.Repos["lib"].Owes, []string{repair}) {
 		t.Fatalf("the repair %s: %+v, lib owes %v", repair, rt, st.Repos["lib"].Owes)
+	}
+
+	// The index serves the case, the task's retraction and its challenge, the repair and lib's debt.
+	var cs index.ProposalDetail
+	waitForWithin(t, "the index to read the case applied", 30*time.Second, func() bool {
+		cs = index.ProposalDetail{}
+		return get("/proposals/"+pid, &cs) && cs.Status == "applied"
+	})
+	sp := st.Proposals[pid]
+	if k := cs.Case; k == nil || k.Adjudicator != sp.Adjudicator || k.Challenge != cid || len(k.Parties) == 0 ||
+		!slices.Equal(k.Parties, sp.Parties) || !slices.Equal(k.Evidence, sp.Evidence) || k.Unheard {
+		t.Fatalf("the index's case %+v; the state's adjudicator %q, parties %v, evidence %v", cs.Case, sp.Adjudicator,
+			sp.Parties, sp.Evidence)
+	}
+	var td index.TaskDetail
+	if !get("/tasks/"+step, &td) || td.Status != "open" || td.Retracted != 1 || len(td.Retractions) != 1 ||
+		td.Retractions[0] != (index.Retraction{Case: pid, At: td.Retractions[0].At, Worker: "alice",
+			Submission: st.Tasks[step].Retractions[0].Submission}) {
+		t.Fatalf("the index's retracted task: %+v", td)
+	}
+	if len(td.Challenges) != 1 {
+		t.Fatalf("the index's challenges of %s: %+v", step, td.Challenges)
+	}
+	if ch := td.Challenges[0]; ch.ID != cid || ch.By != "bob" || ch.Status != "heard" || ch.Case != pid ||
+		ch.Behind != 2 || !slices.Equal(ch.Evidence, c.Evidence) || len(ch.Confirmations) != 1 ||
+		ch.Confirmations[0].By != "carol" || !slices.Equal(ch.Confirmations[0].Evidence, c.Confirmations[0].Evidence) {
+		t.Fatalf("the index's challenge: %+v", ch)
+	}
+	var rd index.TaskDetail
+	if !get("/tasks/"+repair, &rd) || rd.Repairs != step || rd.Status != "open" {
+		t.Fatalf("the index's repair: %+v", rd.Task)
+	}
+	if owes, ok := libOwes(); !ok || !slices.Equal(owes, []string{repair}) {
+		t.Fatalf("the index's lib owes %v (listed %v)", owes, ok)
 	}
 	noted := func(b *bridge.Bridge, kind, has string) bool {
 		for _, it := range b.Inbox(false) {
@@ -328,6 +393,11 @@ func TestARules7ReversalThroughTheHost(t *testing.T) {
 	}
 	accepted(erin, fix.ID)
 	waitFor(t, "lib's debt paid", func() bool { return len(fb.State().Repos["lib"].Owes) == 0 })
+	waitForWithin(t, "the index to read lib's debt paid", 30*time.Second, func() bool {
+		var rd index.TaskDetail
+		owes, ok := libOwes()
+		return ok && len(owes) == 0 && get("/tasks/"+repair, &rd) && rd.Status == "accepted"
+	})
 	if g := fb.Governance(); len(g.Retractions) != 1 || g.Retractions[0].Repair != repair ||
 		g.Retractions[0].RepairStatus != "accepted" {
 		t.Fatalf("the governance view's retractions: %+v", g.Retractions)
