@@ -673,6 +673,12 @@ export function build(now = new Date(), { scale = false } = {}) {
       charter: {
         description: "Big swarm " + XSS[2], license: "Apache-2.0", terms: "DCO-1.1", founder: "founder", started: iso(start), voting: "earned",
         min_open_seconds: 3600, max_open_seconds: 172800, lease_seconds: 1800, witnesses: ["witness-1", "witness-2"], witness_quorum: 1, standbys: ["standby-1"], relay: "relay-1",
+        // Open public, as rules 7 sets it, with seven jurors rather than five and one repository's checker protected.
+        governance: {
+          preset: "open-public", overrides: ["jurors"], adjudicator: "jurors", jurors: 7, panel: 0, rule: "majority",
+          window: { min_seconds: 3600, max_seconds: 172800 }, hold: 2, recusal: true, retract: { k: 2, confirm_seconds: 172800 },
+          refile: { max: 1, seconds: 604800 }, auditors: { permille: 100, window_seconds: 259200 }, protected: { [repo.name]: [".oas/check.toml", "checks/**"] },
+        },
       },
     };
     // Each accepted change to the repository, oldest first, at its task's accept, as a current index lists them.
