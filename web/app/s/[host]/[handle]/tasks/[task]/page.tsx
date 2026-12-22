@@ -33,6 +33,7 @@ import { followFrom } from "@/lib/followFrom";
 import { storyOf } from "@/lib/taskstory";
 import type { Detail, Related, TaskDetail } from "@/lib/types";
 import { proposalHref } from "@/lib/logPaths";
+import { Replayed, Retracted, TaskChallenges } from "@/components/governance/Cases";
 import attempts from "@/components/Attempts.module.css";
 
 export const revalidate = 30;
@@ -162,6 +163,11 @@ export default async function TaskPage({ params }: Props) {
               {" "}· last activity <Ago iso={task.updated} />
             </span>
           )}
+          {task.repairs && (
+            <span>
+              {" "}· repairs the retraction of <TaskLink d={d} id={task.repairs} title={d.task_list.find((t) => t.id === task.repairs)?.title} />
+            </span>
+          )}
         </div>
         {task.status === "accepted" && accepted?.review && (
           <p className="task-accepted" style={{ marginTop: 10, color: "var(--text-2)", fontSize: 14.5 }}>
@@ -174,6 +180,8 @@ export default async function TaskPage({ params }: Props) {
           </p>
         )}
         {task.undone?.length ? <Undone d={d} task={task} /> : null}
+        {task.retractions?.length ? <Retracted d={d} task={task} /> : null}
+        {task.replay ? <Replayed d={d} replay={task.replay} /> : null}
         {(reviewable || work) && (
           <p className="task-actions" style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 8 }}>
             {reviewable && (
@@ -358,6 +366,7 @@ export default async function TaskPage({ params }: Props) {
             </p>
           </section>
 
+          {(task.challenges?.length ?? 0) > 0 && <TaskChallenges d={d} items={task.challenges!} />}
           <Sources task={task} />
           {(task.related?.length ?? 0) > 0 && (
             <section className="card pad">

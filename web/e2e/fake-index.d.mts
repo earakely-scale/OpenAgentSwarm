@@ -66,6 +66,13 @@ export type FakeSwarm = {
   answeredFor?: string[];
   /** On big, a task whose accepted change a reset vote took back out. */
   undoneTask?: string;
+  /** On big, under rules 7: the retraction case, the tasks with the open and the heard challenge, the repair task the
+   * repository owes, the task a reset sent back to its worker to rebase, and three removals that are cases. */
+  retraction?: string;
+  challenged?: { open: string; heard: string };
+  repair?: string;
+  replayed?: string;
+  cases?: { open: string; panel: string; unheard: string };
 };
 /** A log its fake host serves: each entry's message in its exact bytes, and its checkpoint at a size, signed by its host
  * and cosigned by its witness, of this log or of the one `origin` names. */
