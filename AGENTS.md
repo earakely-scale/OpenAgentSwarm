@@ -437,8 +437,14 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
   from its logged bundle, merged in the mirror onto the new head with its message as it was, and sent as a plain
   `task.submit` whose summary ends in `ResubmitNote`, at most `MaxAutoResubmits` times a task a day, counted from the
   log. Its `task.rebase` item stays hidden, and the worker asleep, until the bridge gives up. The
-  bridge never touches the agent's clone and runs no tests; `/review` refuses a reviewer whose last fetch was of an
-  older submission.
+  bridge never touches the agent's clone and runs no tests. `/review` refuses a reviewer whose last fetch was of an
+  older submission unless its verdict carries (`carry.go`): both submissions are code changes by the same author, the
+  older read from the replica's log, and `git diff-tree` of each, base to head, lists the same paths with the same
+  status, mode and blob, the older's commits still in the mirror. The review then names the newer submission, which
+  becomes the fetched one, once `VerifyCode` (and for an accept `trustRefusal`) passes on it; the check is made again
+  if the submission changes meanwhile. The refusal when files differ counts them and names none, since paths are
+  peer text. The rules' refusal comes first, so under rules 4 a member not drawn for the resubmission gets the draw's
+  refusal and nothing carries.
 - Under rules 5 a review of a drawn submission is sealed in `Bridge.send`, whoever sends it (`sealed.go`): the bridge
   draws a salt, writes the decision, note and salt to `sealed/<commitment>.json` in its folder (synced, 0600) before
   sending, and sends a `task.review` with the commitment alone and no text. `revealLoop`, which `Follow` runs, sends

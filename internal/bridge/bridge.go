@@ -2319,6 +2319,9 @@ type Result struct {
 	Warning string `json:"warning,omitempty"`
 	// Challenge is the short name of a challenge this message filed.
 	Challenge string `json:"challenge,omitempty"`
+	// Carried says, for a review whose verdict carried from the submission its member fetched to an unchanged
+	// resubmission, which submission it is of (carryReview).
+	Carried string `json:"carried,omitempty"`
 }
 
 // Send signs and sends one action and waits until the replica has replayed it.
