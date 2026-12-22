@@ -18,6 +18,7 @@ import type { ProposalDetail } from "@/lib/types";
 import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
 import { DecidedBy, ProposalPeopleCard } from "@/components/governance/People";
+import { CaseCard } from "@/components/governance/Cases";
 
 export const revalidate = 30;
 
@@ -132,6 +133,7 @@ export default async function ProposalPage({ params }: Props) {
           </section>
         </div>
         <aside className="col-side">
+          {prop.case && <CaseCard d={d} c={prop.case} task={prop.type === "task.retract" ? prop.value : undefined} />}
           <section className="card pad">
             <h2 className="card-title">Tally</h2>
             <Tally p={prop} />
