@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -82,8 +83,90 @@ func (g *gen) randomPeople(a *gActor) {
 		}
 	case k == 15:
 		g.randomGovernance(a)
+	case g.st.retractOn() != nil: // only once retraction is on, so the logs before it are as they were
+		g.randomChallenge(a)
 	default:
 		g.randomPersonMemberKey()
+	}
+}
+
+// randomChallenge decides an open case now and then, as closeConstitutional does, else challenges an accepted task or
+// confirms a challenge, mostly one still open, citing an entry logged before it; else citing none, its own entry or
+// eleven, or naming a task that isn't accepted. The author is mostly a voter who may stand behind it, else a, who may
+// be a party.
+func (g *gen) randomChallenge(a *gActor) {
+	isCase := func(p *Proposal) bool { return p.Type == "task.retract" }
+	cases := false
+	for _, p := range g.st.Proposals {
+		cases = cases || p.Status == "open" && isCase(p)
+	}
+	if cases && g.chance(0.3) {
+		g.closeOpen(isCase) // a case's window is the governance's, longer than a log's ticks reach on their own
+		return
+	}
+	ev := []int64{int64(g.r.IntN(len(g.log)))}
+	switch {
+	case g.chance(0.04):
+		ev = nil
+	case g.chance(0.04):
+		ev = []int64{int64(len(g.log))}
+	case g.chance(0.03):
+		ev = []int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+	}
+	// by is a voter of no principal in out, or a now and then or when there's none.
+	by := func(out []string) *gActor {
+		var ok []*gActor
+		for _, v := range g.voters() {
+			if !slices.Contains(out, g.st.Members[v.id].Principal) {
+				ok = append(ok, v)
+			}
+		}
+		if len(ok) == 0 || g.chance(0.15) {
+			return a
+		}
+		return pick(g, ok)
+	}
+	var open, other []string
+	for _, id := range sortedKeys(g.st.Challenges) {
+		if g.st.Challenges[id].Status == "open" {
+			open = append(open, id)
+		} else {
+			other = append(other, id)
+		}
+	}
+	if len(open) > 0 && g.chance(0.6) || len(other) > 0 && g.chance(0.05) {
+		cid := pick(g, append(open, other...))
+		if len(open) > 0 && g.chance(0.9) {
+			cid = pick(g, open)
+		}
+		c := g.st.Challenges[cid]
+		out := append(g.st.behind(c), g.st.taskParties(g.st.Tasks[c.Task])...)
+		if c.Status != "open" {
+			out = nil // the task may be open again
+		}
+		if g.send(by(out), map[string]any{"oas": "task.confirm", "challenge": cid, "evidence": ev}, "") == nil {
+			g.reached["retract: a confirmation"] = true
+		}
+		return
+	}
+	var accepted, others []string
+	for _, id := range sortedKeys(g.st.Tasks) {
+		if t := g.st.Tasks[id]; t.Status == "accepted" && t.Citation == nil {
+			accepted = append(accepted, id)
+		} else {
+			others = append(others, id)
+		}
+	}
+	tid, out := "t-0000000000", []string(nil)
+	switch {
+	case len(accepted) > 0 && g.chance(0.9):
+		tid = pick(g, accepted)
+		out = g.st.taskParties(g.st.Tasks[tid])
+	case len(others) > 0:
+		tid = pick(g, others)
+	}
+	if g.send(by(out), map[string]any{"oas": "task.challenge", "task": tid, "evidence": ev}, "") == nil {
+		g.reached["retract: a challenge"] = true
 	}
 }
 
@@ -114,9 +197,14 @@ func (g *gen) personSig(principal string, st person.Statement) any {
 // yes, and moves the clock to its min_round, whose day a log's ticks don't reach on their own, or now and then to its
 // max_round.
 func (g *gen) closeConstitutional() {
+	g.closeOpen(func(p *Proposal) bool { return constitutional(p.Type) })
+}
+
+// closeOpen is closeConstitutional for the open proposals of picks.
+func (g *gen) closeOpen(picks func(*Proposal) bool) {
 	var open, seated []*Proposal
 	for _, id := range sortedKeys(g.st.Proposals) {
-		if p := g.st.Proposals[id]; p.Status == "open" && constitutional(p.Type) {
+		if p := g.st.Proposals[id]; p.Status == "open" && picks(p) {
 			open = append(open, p)
 			if len(p.Electorate) > 0 {
 				seated = append(seated, p)
@@ -553,9 +641,39 @@ func reached7(g *gen) map[string]bool {
 			found["person key retired"] = true
 		}
 	}
+	for k := range g.reached {
+		if strings.HasPrefix(k, "retract: ") {
+			found[k] = true
+		}
+	}
+	for _, c := range g.st.Challenges {
+		found["retract: a challenge "+c.Status] = true
+		if len(c.Confirmations) > 0 {
+			found["retract: a challenge "+c.Status+" with a confirmation"] = true
+		}
+	}
+	for _, t := range g.st.Tasks {
+		if len(t.Retractions) > 0 {
+			found["retract: a task retracted, now "+t.Status] = true
+		}
+		if t.Repairs != "" {
+			found["retract: a repair "+t.Status] = true
+		}
+	}
+	for _, r := range g.st.Repos {
+		if len(r.Owes) > 0 {
+			found["retract: a repository owing a repair"] = true
+		}
+	}
 	for _, p := range g.st.Proposals {
 		if constitutional(p.Type) {
 			found[p.Type+" "+p.Status] = true
+		}
+		if p.Type == "task.retract" {
+			found["retract: task.retract "+p.Status] = true
+			if p.Unheard {
+				found["retract: task.retract unheard"] = true
+			}
 		}
 		if p.Rule == rulePeople && len(p.Dormant) > 0 {
 			found["person.unbind with a dormant seat"] = true

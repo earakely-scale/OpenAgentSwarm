@@ -26,7 +26,8 @@ import (
 
 // mapFields are the state's keyed maps, whose entries are leaves of their own.
 var mapFields = map[string]bool{"members": true, "keys": true, "tasks": true, "proposals": true, "repos": true,
-	"roles": true, "delegates": true, "records": true, "children": true, "people": true, "person_keys": true}
+	"roles": true, "delegates": true, "records": true, "children": true, "people": true, "person_keys": true,
+	"challenges": true}
 
 var kindField = [nKinds]string{byMember: "members", byTask: "tasks", byProposal: "proposals", byRepo: "repos",
 	byRecord: "records"}
@@ -297,6 +298,10 @@ func (s *State) smallLeaves(f func(key string, value []byte)) {
 		case tf.name == "person_keys":
 			for fp, k := range s.PersonKeys {
 				f("person_keys/"+fp, mustCanonical(k))
+			}
+		case tf.name == "challenges":
+			for id, c := range s.Challenges {
+				f("challenges/"+id, mustCanonical(c))
 			}
 		case mapFields[tf.name]:
 		case tf.omitempty && emptyValue(fv):

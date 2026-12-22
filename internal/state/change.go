@@ -82,7 +82,7 @@ func (s *State) touchTask(t *Task) {
 	s.cache.changed(byTask, t.ID)
 	if s.undo.first(t) {
 		was := *t
-		was.Needs = slices.Clone(t.Needs)
+		was.Needs, was.Retractions = slices.Clone(t.Needs), slices.Clone(t.Retractions)
 		s.undo.tasks = append(s.undo.tasks, savedTask{p: t, was: was})
 	}
 }
@@ -95,6 +95,7 @@ func (s *State) touchProposal(p *Proposal) {
 		was.Dormant, was.Objections = slices.Clone(p.Dormant), slices.Clone(p.Objections)
 		was.Third, was.PersonSeats = slices.Clone(p.Third), slices.Clone(p.PersonSeats)
 		was.Preconditions, was.Signed = maps.Clone(p.Preconditions), maps.Clone(p.Signed)
+		was.Parties, was.Evidence = slices.Clone(p.Parties), slices.Clone(p.Evidence)
 		s.undo.proposals = append(s.undo.proposals, savedProposal{p: p, was: was})
 	}
 }
@@ -103,7 +104,7 @@ func (s *State) touchRepo(r *Repo) {
 	s.cache.changed(byRepo, r.Name)
 	if s.undo.first(r) {
 		was := *r
-		was.Steps, was.Resets = slices.Clone(r.Steps), slices.Clone(r.Resets)
+		was.Steps, was.Resets, was.Owes = slices.Clone(r.Steps), slices.Clone(r.Resets), slices.Clone(r.Owes)
 		s.undo.repos = append(s.undo.repos, savedRepo{p: r, was: was})
 	}
 }
