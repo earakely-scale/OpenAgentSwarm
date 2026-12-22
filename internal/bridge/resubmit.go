@@ -17,9 +17,10 @@ import (
 
 // An accept that moves a repository's head sends every other submission built on the old head back to its worker.
 // Most such changes touch other files and merge as they are, so the worker's own bridge merges the submitted commit
-// onto the new head and submits it again, signed with the member's key, with no model turn. A conflict, a head that
-// moved back, a change that isn't one commit on its base, or the daily limit leaves it to the agent, as before. The
-// bridge runs no tests: reviewers check and test a resubmission as they would any submission.
+// onto the new head and submits it again, signed with the member's key, with no model turn; so too, merging the change
+// alone, when a reset moved the head back past its base, as a rules-7 reset does to each later step it returns. A
+// conflict, a repository a reset emptied, a change that isn't one commit on its base, or the daily limit leaves it to
+// the agent, as before. The bridge runs no tests: reviewers check and test a resubmission as they would any submission.
 
 // MaxAutoResubmits is how many times a day the bridge resubmits one task on its own, so members whose changes keep
 // landing first can't send a change around forever.
@@ -202,8 +203,9 @@ func (b *Bridge) leaveToAgent(task, why string) {
 
 // resubmitCode submits this member's code change on task again, on its repository's current head: the commit its
 // submission made, merged three-way onto the head with its message and trailers as they were, and its summary ending
-// in ResubmitNote. It is for a submission the head moved past. When the change can't go on as it is (a conflict, a
-// head that moved back past its base, a change that isn't one commit on its base) it returns an *unmergeable error.
+// in ResubmitNote. It is for a submission the head moved past, or back past its base. When the change can't go on as it
+// is (a conflict, a reset that emptied the repository, a change that isn't one commit on its base) it returns an
+// *unmergeable error.
 func (b *Bridge) resubmitCode(ctx context.Context, taskID string) (Result, error) {
 	t, ok := b.Task(taskID)
 	if !ok {
@@ -267,10 +269,15 @@ func (b *Bridge) rebaseChange(ctx context.Context, t *state.Task, r state.Repo) 
 	if parents, _ := b.git(ctx, m, "rev-list", "--parents", "-n", "1", g.Head); parents != one {
 		return "", "", &unmergeable{"it isn't one commit on the head it was built on"}
 	}
+	var merged []string
+	var conflict bool
 	if g.Base != "" && !b.isAncestor(ctx, m, g.Base, r.Head) {
-		return "", "", &unmergeable{"a reset moved the head back past the head it was built on"}
+		// A reset dropped the head it was built on, as it does a step a fair reset returns: its own change since that
+		// head goes onto the new one, as rebuildBranch moves a branch, and not the dropped steps under it.
+		merged, conflict, err = b.mergeOver(ctx, m, g.Base, r.Head+"^{tree}", g.Head+"^{tree}")
+	} else {
+		merged, conflict, err = b.mergeTree(ctx, m, r.Head, g.Head)
 	}
-	merged, conflict, err := b.mergeTree(ctx, m, r.Head, g.Head)
 	if err != nil {
 		return "", "", err
 	}

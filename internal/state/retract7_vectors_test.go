@@ -574,8 +574,18 @@ func TestRetract7Snapshots(t *testing.T) {
 	if raceEnabled {
 		t.Skip("the state machine is single-threaded: CI's property step runs this without -race")
 	}
-	started, challenged := 0, 0
-	for _, v := range retractVectors() {
+	started, challenged := vectorSnapshots(t, retractVectors, func(st *State) bool { return len(st.Challenges) > 0 })
+	if challenged == 0 {
+		t.Fatal("no snapshot held a challenge")
+	}
+	t.Logf("%d snapshots, %d with challenges", started, challenged)
+}
+
+// vectorSnapshots starts a replica from a snapshot at each tick the logs of vectors keep, under the default profile,
+// checks its state is the full replay's there and that it applies the rest of the log as the full replay does, and
+// counts the snapshots and those whose state has what has asks about.
+func vectorSnapshots(t *testing.T, vectors func() []vector, has func(*State) bool) (started, holding int) {
+	for _, v := range vectors() {
 		exporting = &exportRun{seed: "snapshot/" + v.name}
 		v.run(&vctx{t: t, p: profiles()[0]})
 		worlds := exporting.worlds
@@ -600,8 +610,8 @@ func TestRetract7Snapshots(t *testing.T) {
 				if string(mustCanonical(st)) != states[tm.Tick.Index] {
 					t.Fatalf("%s, tick %d: the snapshot's state differs from the replay's", v.name, tm.Tick.Index)
 				}
-				if len(st.Challenges) > 0 {
-					challenged++
+				if has(st) {
+					holding++
 				}
 				ref := New()
 				for _, r := range w.rec[:tm.Tick.Index] {
@@ -619,8 +629,5 @@ func TestRetract7Snapshots(t *testing.T) {
 			}
 		}
 	}
-	if challenged == 0 {
-		t.Fatal("no snapshot held a challenge")
-	}
-	t.Logf("%d snapshots, %d with challenges", started, challenged)
+	return started, holding
 }

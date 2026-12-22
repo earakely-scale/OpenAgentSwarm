@@ -702,6 +702,7 @@ submitter, `claimed` with a fresh lease and its draw's candidates dropped; eithe
 accepted ([Work allocation (rules 5)](#work-allocation-rules-5)).
 
 A reset is for a step no bridge can rebuild; a change that rebuilds but is wrong is undone by a new change.
+Under rules 7 an applied reset is a fair one ([Fair resets (rules 7)](#fair-resets-rules-7)).
 A passed proposal's status is `applied`, a failed one `rejected`; `result` records `yes Y, no Z`.
 
 ## Rules 4
@@ -1069,13 +1070,13 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `members` | By id: `id`, `key`, `principal`, `harness`, `profile`, `roles`, `joined_at`, `accepted`, `voter_accepted` (omitted when 0), `sent_back`, `reviews`, `left` and `removed` (omitted when false), `n`, `last`, `last_active_round`; under rules 3 also `credits`, `sponsor`, `voter`, `voter_since_round`, `qualified_at`, `sponsored` and `last_sponsored_round`, and under rules 4 `custodial`, `joined_round`, `rules_support` and `peer_description`, and under rules 5's vouching `vouched`, `vouched_round`, `vouchers`, `vouches_given` and `vouch_forfeit`, each omitted when empty |
 | `keys` | `did:key` → agent id |
 | `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`; under rules 5 also `weights`, `stage`, `verdicts` (each `{"by", "commitment", "decision", "seen_round", "late",
-"disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed), and under rules 6 `origin` (`swarm`, `task`), `delegation` (`child`, `entry`, `round`) and `citation` (`child`, `task`, `size`, `state`, `entry`), and under rules 7 `retractions` (each `{"case", "round", "worker", "submission"}`) and `repairs`, each omitted when empty |
+"disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed), and under rules 6 `origin` (`swarm`, `task`), `delegation` (`child`, `entry`, `round`) and `citation` (`child`, `task`, `size`, `state`, `entry`), and under rules 7 `retractions` (each `{"case", "round", "worker", "submission"}`), `repairs` and `replay` (`{"worker", "until_round"}`, [Fair resets (rules 7)](#fair-resets-rules-7)), each omitted when empty |
 | `proposals` | By id: `id`, `type`, `value`, `rationale` (omitted when empty), `proposer`, `opened_round`, `electorate`, `votes`, `status`, `precondition`, `thread`, `result` (omitted when empty), `decided_at` (while `passed`, and after); under rules 4 also `rule`, `opened_entry`, `min_round`, `max_round`, `quorum_round`, `dormant`, `objections`, `preconditions`, `reconfirms`, `reconfirmed_by`, `revoked` (what an applied `role.revoke` took: `holder` and the role's `role_proposal`) and `conflicted_round`, under rules 5's vouching `third`, and under rules 7 `person_seats`, `signed` and `proposer_signed` ([People (rules 7, unreleased)](#people-rules-7-unreleased)) and a case's `adjudicator`, `parties`, `evidence` and `unheard` ([Challenges and `task.retract` (rules 7)](#challenges-and-taskretract-rules-7)), each omitted when empty |
 | `round` | The latest tick's round |
 | `entries` | One more than the index of the last entry the replica processed, refused ones included; an entry refused because the swarm runs newer rules (below) doesn't move it |
 | `messages` | How many `msg.post` entries were accepted |
 | `accepted_log` | The accept records of the last 7 days |
-| `repos` | By name: `name`, `head`, `steps`, and `resets` when there are any, and under rules 7 `owes`, the repairs it owes, when there are any; omitted while the swarm has none, so older logs replay to the same roots |
+| `repos` | By name: `name`, `head`, `steps`, and `resets` when there are any (under rules 7 each with `returned` when a fair reset sent steps back), and under rules 7 `owes`, the repairs it owes, when there are any; omitted while the swarm has none, so older logs replay to the same roots |
 | `rules` | The genesis's rules version; omitted when the genesis named none |
 | `roles`, `delegates`, `goal_changed_round`, `upgrade` | Rules 4: the roles by name (`name`, `description`, `permissions`, `holders` with `member`, `since_round` and the granting `proposal`, and the `proposal` that created or last updated the role), each principal's chosen voting agent, the round the goal last changed, and the rules version scheduled to activate (`version`, `round`, `proposal`, `lapse_round`); each omitted when empty |
 | `records` | Rules 5: by principal, `score`, `upheld`, `overturned`, `withheld` and `work`, each omitted when 0; omitted while empty |
@@ -2537,8 +2538,8 @@ principals to the state, and has them decide constitutional proposals with their
 ([governance/constitutional.md](governance/constitutional.md), "The person key" and "Voting";
 `formal/people/People.tla` models both), among them the swarm's governance
 ([governance/rules7.md](governance/rules7.md#the-policy-object), "The policy object"). `conformance/state7/people/`,
-`conformance/state7/constitutional/`, `conformance/state7/governance/` and `conformance/state7/retract/` pin what
-follows.
+`conformance/state7/constitutional/`, `conformance/state7/governance/`, `conformance/state7/retract/` and
+`conformance/state7/reset/` pin what follows.
 
 **State.** `people/<principal>` = `{"key", "recovery", "round", "admitted_by"}`: the binding's keys as texts, each
 omitted when empty, the round it last changed, and the principal that admitted its first key (omitted for the root).
@@ -2641,9 +2642,9 @@ alone needs a `refile` with `max` at most 1. Applied, it sets `policy.audit`, ab
 order with `audit` after `refile` and compared with rules 5's defaults filled in, omitted when none; `refile` omitted
 for none and `protected` when empty. On the base with no knob set otherwise and no path protected
 `policy.governance` is absent, as in a swarm that never voted one. Challenges read `retract`, and their cases
-`window`, `adjudicator` and `rule` (below). The other knobs are stored and checked so far: rules 7's later pieces,
-panels, jurors, holds, refiling, recusal, fair resets, auditors and the checker floor, read them, and until they are
-built a case whose adjudicator would draw a panel or seat jurors sits as a short bench does.
+`window`, `adjudicator` and `rule` (below), and so do reset cases. The other knobs are stored and checked so far:
+rules 7's later pieces, panels, jurors, holds, refiling, recusal, auditors and the checker floor, read them, and until
+they are built a case whose adjudicator would draw a panel or seat jurors sits as a short bench does.
 
 **Policy under rules 7.** A `policy.set` refuses `audit`, which only `governance.set` sets, and a `windows` entry for
 `member.remove` or `repo.reset`, the case types; the constitutional types and `task.retract` have no window a policy
@@ -2722,6 +2723,52 @@ where it is, and the rules create a repair task: its id `t-` and the case id's s
 id>`, `creator` the challenger, `repairs` the retracted task. They add it to the repository's `owes`. The repair's
 accept takes it off, and a reset that takes that accept back owes it again. While a repair of it is owed, the task
 can't be challenged again, and the retracted worker's principal can't claim the repair.
+
+### Fair resets (rules 7)
+
+Under rules 7 a `repo.reset` is a case, decided with its parties left out, and an applied one judges only the first
+step it drops ([governance/rules7.md](governance/rules7.md#fair-resets), "Fair resets"). A reset proposed before rules
+7 activated and applied after it is applied this way too.
+
+**The case.** A `proposal.create` of `repo.reset` reads as under rules 4: `value` `<repo>@<k>`, one open per
+repository, its precondition the `repo/<name>` leaf, so a step accepted meanwhile conflicts it. Rules 7 also refuses one
+that names `reconfirms`, since a case is filed anew with its parties and seats as they are then, and one whose author
+has 3 challenges open and cases filed open or passed, an open or passed reset case among them. Its parties are the
+author's principal and, when the first step it drops is still its task's accepted submission (the step's `entry` is the
+task's `submission.entry`), that task's worker's and accepting reviewers' principals, as a challenge counts them. A step
+whose task has moved on (retracted and done again, accepted on a child's citation, or dropped by an earlier reset)
+makes no party. It is seated as a `task.retract` case is: it records `adjudicator` `electorate` and `parties`, sorted;
+its seats are `member.remove`'s less the parties' agents, and a party's vote is refused; its rule is the governance's
+`rule` under the `electorate` adjudicator, else a short bench's, two-thirds; its window is the governance's `window`.
+While `policy.governance` is absent the base's apply: the electorate, two-thirds and `member.remove`'s window. A case
+left with no seat is refused, and with it the entry. It keeps its rule and window whatever governance comes later.
+
+**Applied**, the head moves back as under rules 3, and the record added to `resets` is `{"proposal", "round", "from",
+"kept", "dropped", "returned"}`, `returned` the tasks sent back to their workers, omitted when none. A dropped step
+whose task has moved on is left as it is. Each other one:
+
+- if it is the first dropped step, is treated as a retraction: its task reopens with its claim, submission, reviewer
+  and draw cleared, its worker's `accepted` and credit go back, each accepting reviewer's accept counts as overturned
+  and the worker's `work` falls by 4, `{"case", "round", "worker", "submission"}` is appended to its `retractions` with
+  the reset's proposal as `case`, and its worker's principal can't claim it again. No repair is owed, since the head no
+  longer holds the step;
+- if it is a later step, goes back to its worker: `claimed` by the submitter with `rebase` set and a fresh lease, its
+  submission and claim kept and its reviewer and draw cleared, and `replay` = `{"worker", "until_round"}`, the round
+  plus `replay_rounds` (28,800, a day). A challenge of it still open lapses, and a repair task returned is owed again.
+  Its reviewers' records don't move;
+- if it is a later step whose worker has left or was removed, reopens at once, as under rules 3, its worker's count
+  and credit going back.
+
+Submissions built on another head go back to rebase, and under rules 5 the tasks that need a dropped step's task, a
+returned one's included, are held as any reset holds them (`Blocked`). The entry's effects name the returned steps
+among the tasks sent back to rebase (`Requeued`), so bridges resubmit them, and the reopened ones as undone (`Undone`).
+
+**The replay.** While a task has `replay`, its worker's `accepted` and credit for it stand. An accept of a submission by
+the replay's worker ends the replay and earns no second count or credit; an accept of another worker's earns them as
+any accept does, and the replay's worker's go back then. At the first tick past `until_round`, a replay not ended so
+ends: the worker's count and credit go back, and the task stays as it is, claimed, open, under review or sent back, so
+a later accept earns them anew. A worker who leaves or is removed within the replay keeps it until then. `NextDeadline`
+counts `until_round` plus 1.
 
 ## What a bridge checks
 

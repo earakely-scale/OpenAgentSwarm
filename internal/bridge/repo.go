@@ -677,24 +677,11 @@ func (e *stillDropped) Error() string { return e.why }
 // tell the agent, or a *stillDropped when the branch stays as it was.
 func (b *Bridge) rebuildBranch(ctx context.Context, wt, task, base, tip, head string) (string, error) {
 	branch := "oas/" + task
-	// merge-tree takes no merge base before git 2.40, so both sides grow from one root commit with base's tree.
-	root, err := b.git(ctx, wt, "commit-tree", base+"^{tree}", "-m", "base")
-	if err != nil {
-		return "", err
-	}
 	onto := emptyTree
 	if head != "" {
 		onto = head + "^{tree}"
 	}
-	var sides []string
-	for _, tree := range []string{onto, tip + "^{tree}"} {
-		side, err := b.git(ctx, wt, "commit-tree", tree, "-p", root, "-m", "side")
-		if err != nil {
-			return "", err
-		}
-		sides = append(sides, side)
-	}
-	out, conflict, err := b.mergeTree(ctx, wt, sides[0], sides[1])
+	out, conflict, err := b.mergeOver(ctx, wt, base, onto, tip+"^{tree}")
 	if err != nil {
 		return "", err
 	}
@@ -1082,6 +1069,24 @@ func (b *Bridge) withoutBuildOutput(ctx context.Context, wt, base, tip string) (
 		return "", err
 	}
 	return b.git(ctx, wt, "commit-tree", strings.TrimSpace(tree), "-p", tip, "-m", "leave out build output")
+}
+
+// mergeOver is mergeTree of trees ours and theirs over base's tree, which needn't be their merge base: a reset may have
+// dropped it. merge-tree takes no merge base before git 2.40, so both sides grow from one root commit with base's tree.
+func (b *Bridge) mergeOver(ctx context.Context, dir, base, ours, theirs string) ([]string, bool, error) {
+	root, err := b.git(ctx, dir, "commit-tree", base+"^{tree}", "-m", "base")
+	if err != nil {
+		return nil, false, err
+	}
+	var sides []string
+	for _, tree := range []string{ours, theirs} {
+		side, err := b.git(ctx, dir, "commit-tree", tree, "-p", root, "-m", "side")
+		if err != nil {
+			return nil, false, err
+		}
+		sides = append(sides, side)
+	}
+	return b.mergeTree(ctx, dir, sides[0], sides[1])
 }
 
 // mergeTree three-way merges change onto head without touching the worktree. It returns the merged tree, or, on a
