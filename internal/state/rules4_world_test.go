@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -126,18 +127,17 @@ func (v *vw) tickBy(d uint64) {
 	v.tickTo(v.st.Round + d)
 }
 
-// tickTo moves the clock to round r, ticking on the way at each round a review is drawn at, or under rules 5 a claim
-// window closes or is drawn at, as the host does.
+// tickTo moves the clock to round r, ticking on the way at each round a review is drawn at, under rules 5 a claim
+// window closes or is drawn at, or under rules 7 a panel seat is drawn at, as the host does, and under rules 7 first
+// at the next round when a case's panel waits for the tick that fixes its draw, which the host makes at once.
 func (v *vw) tickTo(r uint64) {
 	v.t.Helper()
-	next := func() (uint64, string) {
-		round, task := v.st.NextDraw()
-		if w, wt := v.st.NextWindowRound(); wt != "" && (task == "" || w < round) {
-			round, task = w, wt
-		}
-		return round, task
+	if r > v.st.Round+1 && slices.ContainsFunc(slices.Collect(maps.Values(v.st.Proposals)), func(p *Proposal) bool {
+		return p.Status == "open" && p.Panel != nil && p.Panel.Round == 0
+	}) {
+		mustOK(v.t, v.tick(v.st.Round+1))
 	}
-	for round, task := next(); task != "" && round < r; round, task = next() {
+	for round, what := v.st.NextForced(); what != "" && round < r; round, what = v.st.NextForced() {
 		mustOK(v.t, v.tick(round))
 	}
 	mustOK(v.t, v.tick(max(r, v.st.Round)))
@@ -237,7 +237,7 @@ func (v *vw) win(key string) Window { return v.st.window(key) }
 
 func (v *vw) electorateIs(pid string, want ...string) {
 	v.t.Helper()
-	slices.Sort(want)
+	want = slices.Sorted(slices.Values(want))
 	if got := v.p(pid).Electorate; !slices.Equal(got, want) {
 		v.t.Fatalf("electorate of %s: %v, want %v", pid, got, want)
 	}

@@ -76,6 +76,20 @@ implementation (Python's hashlib) gave, and `TestDrawIsUniform` draws among 7 ca
 as first, second and third draws (chi-square 3.11, 2.19 and 2.89; 22.46 is p = 0.001 at 6 degrees of freedom). The
 bridge tests check that only the drawn member's worker is woken, and what `/tasks`, a refused claim and the inbox say.
 
+**Drawn panels and the refiling cap** (rules 7; `internal/state/panels7_vectors_test.go` and `refile7_vectors_test.go`,
+the `state7/panels/` and `state7/refile/` vectors, which the Python checker replays): a panel case opens with its
+candidates and no member, no candidate votes before the draw, the tick that fixes its first draw round is the first
+after it opens, a tick past a draw round is refused and one at it needs drand's randomness; each seat is the candidate
+an independent big-integer reading of the SHA-256 picks; a seat whose member didn't vote within the window is drawn
+again, its member passed over for good, and a seat no candidate is left for keeps its member; a struck seat is empty and
+still in N; `panel+jurors` sits bench and panel as one, absent jurors leaving N at `max_round` unless drawn before they
+were seated; a candidate seated as a juror before the draw isn't drawn; recusal and a delegation on a panel case; no draw
+at or after `max_round`; random panel cases run on four seeds under both adjudicators. A dismissal writes `filings`, a refiling needs an entry logged
+after it and opens only below `refile.max` within `refile.rounds`, for every filer, for removals, retractions and resets
+alike. `TestPanels7InPlaceMatchesCopies` and `TestRefile7InPlaceMatchesCopies` replay every vector in place and on
+copies, and `TestPanels7Snapshots` and `TestRefile7Snapshots` start a replica from a snapshot at each tick their logs
+keep, so a panel and `filings` come back from their leaves; CI's property step runs them.
+
 A ring of three colluding members among nine who all vote, reviewing only each other's work and at once whenever the
 rules let them, while the founder creates the tasks and the honest members review whatever they may:
 

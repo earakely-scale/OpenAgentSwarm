@@ -1048,6 +1048,7 @@ class State:
         self.people, self.person_keys = {}, {}
         self.challenges = {}
         self.jurors = {}
+        self.filings = {}
 
     # The state's JSON, which the root hashes (docs/protocol.md, State and the state root).
 
@@ -1073,7 +1074,8 @@ class State:
                               "people": {k: self._person_json(b) for k, b in self.people.items()},
                               "person_keys": {k: self._person_key_json(x) for k, x in self.person_keys.items()},
                               "challenges": {k: self._challenge_json(c) for k, c in self.challenges.items()},
-                              "jurors": {k: dict(j) for k, j in self.jurors.items()}}))
+                              "jurors": {k: dict(j) for k, j in self.jurors.items()},
+                              "filings": {k: dict(f) for k, f in self.filings.items()}}))
         for k, r in st.get("repos", {}).items():
             r.update(name=k, head=self.repos[k]["head"], steps=self.repos[k]["steps"])
         return st
@@ -1098,7 +1100,7 @@ class State:
         out = []
         for k, v in self.to_json().items():
             if k in ("members", "keys", "tasks", "proposals", "repos", "roles", "delegates", "records", "children",
-                     "people", "person_keys", "challenges", "jurors"):
+                     "people", "person_keys", "challenges", "jurors", "filings"):
                 for key, x in v.items():
                     if k == "members" and "credits" in x:
                         out.append(("credits/" + key, jcs.canonical(x["credits"])))
@@ -1178,6 +1180,10 @@ class State:
                                                  "third", "person_seats", "signed", "proposer_signed")}))
         out.update(omit_empty({k: p.get(k) for k in ("adjudicator", "parties", "evidence", "unheard", "recused",
                                                      "short_bench")}))
+        c = p.get("panel")
+        if c is not None:
+            out["panel"] = dict(omit_empty({k: c[k] for k in ("candidates", "round", "window_rounds", "drawn",
+                                                              "passed")}), seats=c["seats"])
         if p["revoked"] is not None:
             out["revoked"] = {"holder": omit_empty(p["revoked"]["holder"]), "role_proposal": p["revoked"]["role"]}
             out["revoked"]["holder"].update(member=p["revoked"]["holder"]["member"],
@@ -1599,19 +1605,28 @@ class State:
             if wr and t["round"] > min(wr):
                 raise rule("tick round %d passes round %d, at which a claim window closes or draws" % (
                     t["round"], min(wr)))
+        nxt, pid = self.next_panel_draw()
+        if pid and t["round"] >= nxt:
+            if t["round"] > nxt:
+                raise rule("tick round %d passes round %d, at which a seat of case %s's panel is drawn" % (
+                    t["round"], nxt, pid))
+            if hex_bytes(t["signature"]) is None:
+                raise rule("the tick at round %d draws a panel seat: a tick's signature must be hex" % t["round"])
         if self.rules_in() >= 4 and not self.verify_beacon(t["round"], t["signature"]):
             raise rule("tick round %d: the signature isn't the round's under the chain's key" % t["round"])
         if self.round == 0 and self.committee_on() is not None:
             self.term_round = t["round"]
-        self.round = t["round"]
+        prev, self.round = self.round, t["round"]
         made = self.make_draws(t["signature"])
         if self.rules_in() >= 5:
             self._tick_randomness = hashlib.sha256(hex_bytes(t["signature"]) or b"").hexdigest()
             made = self.windows_at() or made
+        made = self.draw_panels(prev, t["signature"]) or made
         if not made:
             self.schedule_draws()
             if self.rules_in() >= 5:
                 self.schedule_windows()
+            self.schedule_panels()
         if self.rules_in() >= 5:
             self.lapse_stages()
         if self.rules_in() >= 6:
@@ -2709,7 +2724,7 @@ class State:
         if self.rules_in() >= 4:
             ps = self.person_sig_of(p) if self.rules_in() >= 7 else None
             ev = None
-            if self.rules_in() >= 7 and typ == "member.remove":  # a removal case names the entries it is about
+            if self.rules_in() >= 7 and typ in ("member.remove", "repo.reset"):  # a case names the entries it is about
                 ev = self.read_also("proposal.create", evidence=listof(INT))["evidence"]
             return self.propose4(index, eid, m, typ, value, p["rationale"], p["reconfirms"], ps, ev)
         if not self.can_lead(m):
@@ -3275,10 +3290,10 @@ class State:
                                                                    self.still_voting(old["electorate"]))
             old["reconfirmed_by"] = pid
         elif case7:
+            refiled = self.check_refile(typ, value, ev or [])
             parties, subj = self.case_parties(m, typ, value)
             self.seat_case(p, parties, subj)
-            if typ == "member.remove":
-                p["evidence"] = list(ev)
+            p["evidence"] = list(ev or []) or None
         else:
             mn, mx = self.window(window)
             p["min_round"], p["max_round"] = sat(self.round, mn), sat(self.round, mx)
@@ -3292,6 +3307,8 @@ class State:
         if pid in self.proposals:
             raise rule("proposal id collision")
         self.proposals[pid] = p
+        if case7 and old is None:
+            self.count_refile(refiled)
 
     def voter_since(self, m):
         if m["id"] == self.founder or "voter" in m["roles"]:
@@ -3378,8 +3395,9 @@ class State:
     def seat(self, principal, agent):
         custodial = self.members[agent]["custodial"]
         for p in self.proposals.values():
-            if not p["rule"] or (p["status"] != "open" and not self.objectable(p)) or p.get("adjudicator") == "jurors":
-                continue  # a jurors case seats the juror itself, not its principal's voting agent
+            if not p["rule"] or (p["status"] != "open" and not self.objectable(p)) or \
+                    p.get("adjudicator") not in (None, "", "electorate"):
+                continue  # a jurors or panel case seats the juror or the member drawn, not its principal's agent
             for i, e in enumerate(p["electorate"] or []):
                 o = self.members.get(e)
                 if o is not None and o["principal"] == principal and e != agent:
@@ -3433,7 +3451,7 @@ class State:
             if self.round < p["max_round"]:
                 return ""
             return "pass" if yes >= 1 and no == 0 else "fail"
-        rest = len(p["electorate"] or []) - yes - no - abstain
+        rest = len(p["electorate"] or []) + self.empty_seats(p) - yes - no - abstain
         full, closing = self.case_n(p)
         # With a third (rules 5's vouching), the vouched seats' yes must meet the quorum of their own N too.
         v_yes, v_full, v_rest, v_close = yes, full, rest, closing
@@ -3472,6 +3490,7 @@ class State:
                 continue
             d = self.decide4(p)
             if d == "pass":
+                self.end_panel(p)
                 self.answered(p)
                 if self.awaits_finality():
                     p["status"], p["decided_at"] = "passed", index
@@ -3480,13 +3499,17 @@ class State:
                 self.apply_proposal4(p)
                 unbound = unbound or (p["type"] == "person.unbind" and p["status"] == "applied")
             elif d == "fail":
+                self.end_panel(p)
                 yes, no, abstain, out = self.tally(p)
                 p["status"], p["result"] = "rejected", "yes %d, no %d" % (yes, no)
                 # A case its seats didn't answer is unheard, not dismissed: no side reached Q(N) at max_round.
                 if p.get("adjudicator") and self.round >= p["max_round"] and max(yes, no) < quorum(self.case_n(p)[1]):
                     p["unheard"] = True
-                    p["result"] = "unheard: %d of %d seats voted" % (yes + no + abstain, len(p["electorate"]))
+                    p["result"] = "unheard: %d of %d seats voted" % (
+                        yes + no + abstain, len(p["electorate"] or []) + self.empty_seats(p))
                 self.answered(p)
+                if p.get("adjudicator") and not p.get("unheard"):
+                    self.dismissed(p, index)
         return unbound
 
     def apply_proposal4(self, p):
@@ -4666,8 +4689,9 @@ class State:
         t = self.task_of(c["task"])
         self.challengeable(t)
         self.stands_behind(m, t, None)
-        if self.filings(m["id"]) >= MAX_FILINGS:
+        if self.open_filings(m["id"]) >= MAX_FILINGS:
             raise rule("you have %d challenges and cases open" % MAX_FILINGS)
+        self.refiling("task.retract", t["id"])  # no challenge waits for a case that can't open
         cid = "c-" + eid[7:17]
         if cid in self.challenges:
             raise rule("challenge id collision")
@@ -4735,7 +4759,7 @@ class State:
         return [self.members[c["by"]]["principal"]] + [self.members[f["by"]]["principal"]
                                                        for f in c["confirmations"] or []]
 
-    def filings(self, member):
+    def open_filings(self, member):
         return sum(1 for c in self.challenges.values() if c["by"] == member and c["status"] == "open") + \
             sum(1 for p in self.proposals.values() if p.get("adjudicator") and p["proposer"] == member and
                 p["status"] in ("open", "passed"))
@@ -4744,6 +4768,8 @@ class State:
         """Opens challenge c's task.retract case at the entry eid, with the challenger as its filer, seated as
         seat_case seats a case, and returns its id; a case no seat could pass is refused, and with it the entry."""
         t = self.tasks[c["task"]]
+        cites = list(c["evidence"]) + [e for f in c["confirmations"] or [] for e in f.get("evidence") or []]
+        refiled = self.check_refile("task.retract", t["id"], cites)
         pid = "p-" + eid[7:17]
         p = self.new_proposal(pid, "task.retract", t["id"], "", self.members[c["by"]], eid)
         p.update(opened_entry=index, evidence=list(c["evidence"]),
@@ -4752,29 +4778,37 @@ class State:
         if pid in self.proposals:
             raise rule("proposal id collision")
         self.proposals[pid] = p
+        self.count_refile(refiled)
         return pid
 
     def seat_case(self, p, parties, subject):
         """Seats case p as it opens: its parties' principals recorded and never seated, subject the principal it is
         about, the governance's window. Under the jurors adjudicator with three or more jurors seated, the bench
-        (seat_bench); with fewer, a short bench: the base's seats, two-thirds, and short_bench says so. Under the
-        electorate adjudicator the electorate less the parties and, with recusal on, the ties, by the governance's rule.
-        Under panel and panel+jurors, whose draws are the adjudicators' part 2, as a short bench without saying so. The
-        electorate is member.remove's less every juror's principal. A case with no seat doesn't open."""
+        (seat_bench); under panel+jurors with three or more, the bench and a panel drawn from the electorate seats below
+        (seat_panel); under either with fewer, a short bench: the base's seats, two-thirds, and short_bench says so.
+        Under the electorate adjudicator the electorate less the parties and, with recusal on, the ties, by the
+        governance's rule; under panel a panel drawn from those. The electorate is member.remove's less every juror's
+        principal. A case with no seat doesn't open."""
         p["parties"] = sorted(set(parties))
         g = self.governance()
         p.update(rule=TWO_THIRDS, adjudicator="electorate", min_round=sat(self.round, g["window"]["min"]),
                  max_round=sat(self.round, g["window"]["max"]))
         ties = self.ties(subject)
-        recusal = False
-        if g["adjudicator"] == "jurors":
-            if len(self.jurors) >= MIN_BENCH:
+        recusal = panel = False
+        if g["adjudicator"] in ("jurors", "panel+jurors"):
+            if len(self.jurors) < MIN_BENCH:
+                p["short_bench"] = True
+            elif g["adjudicator"] == "jurors":
                 return self.seat_bench(p, g, subject, ties)
-            p["short_bench"] = True
+            else:
+                self.bench_seats(p, g, subject, ties)
+                p["adjudicator"], recusal, panel = "panel+jurors", g["recusal"], True
         elif g["adjudicator"] == "electorate":
             p["rule"], recusal = g["rule"], g["recusal"]
+        elif g["adjudicator"] == "panel":
+            p["adjudicator"], p["rule"], recusal, panel = "panel", g["rule"], g["recusal"], True
         agents, dormant, _ = self.electorate4("task.retract", "", p["min_round"])
-        seated, recused = [], set()
+        seated, recused = [], set(p.get("recused") or [])
         for a in agents or []:
             pr = self.members[a]["principal"]
             if pr in p["parties"] or self.juror(pr) or self.held(pr):
@@ -4783,18 +4817,19 @@ class State:
                 recused.add(pr)
                 continue
             seated.append(a)
+        p["recused"] = sorted(recused) or None
+        if panel:
+            return self.seat_panel(p, g, seated, dormant)
         if not seated:
             raise rule("a %s case of %s would have no seat" % (p["type"], p["value"]))
         p["electorate"] = seated
         p["dormant"] = [a for a in dormant or [] if a in seated] or None
-        p["recused"] = sorted(recused) or None
         p["person_seats"] = self.person_seats(seated)
 
-    def seat_bench(self, p, g, subject, ties):
-        """Seats case p on the bench: every juror but the parties', the held, those that vouched for subject and, with
-        recusal on, its ties, by the governance's rule, none dormant. A case those seats couldn't pass even all saying
-        yes, with N never below three, doesn't open."""
-        p["adjudicator"], p["rule"] = "jurors", g["rule"]
+    def bench_seats(self, p, g, subject, ties):
+        """Seats case p's jurors: every juror but the parties', the held, those that vouched for subject and, with
+        recusal on, its ties, by the governance's rule, none dormant."""
+        p["rule"] = g["rule"]
         seated, recused = [], []
         for a in sorted(self.jurors):
             pr = self.jurors[a]["principal"]
@@ -4805,12 +4840,181 @@ class State:
                 continue
             seated.append(a)
         p["recused"] = sorted(recused) or None
-        n = len(seated)
+        p["electorate"] = seated or None
+
+    def seat_bench(self, p, g, subject, ties):
+        """Seats case p on the bench (bench_seats). A case those seats couldn't pass even all saying yes, with N never
+        below three, doesn't open."""
+        p["adjudicator"] = "jurors"
+        self.bench_seats(p, g, subject, ties)
+        n = len(p["electorate"] or [])
         if not passes4(p["rule"], n, 0, max(n, MIN_BENCH)):
             raise rule("a %s case of %s would sit on %d of the bench's %d jurors" % (p["type"], p["value"], n,
                                                                                     len(self.jurors)))
-        p["electorate"] = seated
-        p["person_seats"] = self.person_seats(seated)
+        p["person_seats"] = self.person_seats(p["electorate"])
+
+    # Rules 7's panels and refiling cap (docs/governance/rules7.md, "Panels"): a panel's seats drawn with drand's
+    # randomness from the electorate seats a case would otherwise have, a seat whose member doesn't vote within
+    # policy.review's window_rounds drawn again; and refilings within refile.rounds of a dismissal capped.
+
+    def seat_panel(self, p, g, seats, dormant):
+        """Draws case p's panel from seats less the dormant, at most panel of them; a case its seats, with the bench's
+        under panel+jurors, couldn't pass even all saying yes doesn't open."""
+        cands = [a for a in seats if a not in (dormant or [])]
+        n = min(g["panel"], len(cands))
+        total = n + len(p["electorate"] or [])
+        least = max(total, MIN_BENCH) if p["adjudicator"] == "panel+jurors" else total
+        if not passes4(p["rule"], total, 0, least):
+            raise rule("a %s case of %s would have too few seats to pass it even all saying yes" % (
+                p["type"], p["value"]))
+        if n > 0:
+            p["panel"] = {"candidates": cands, "seats": n, "round": 0, "window_rounds": 0, "drawn": None,
+                          "passed": None}
+        p["person_seats"] = self.person_seats(p["electorate"])
+
+    def schedule_panels(self):
+        if self.rules_in() < 7:
+            return
+        delay, window, _ = self.review_policy()
+        for p in self.proposals.values():
+            c = p.get("panel")
+            if p["status"] == "open" and c is not None and c["round"] == 0:
+                c["round"], c["window_rounds"] = sat(self.round, delay), window
+
+    @staticmethod
+    def panel_waits(p, c):
+        """The seats, from 1, waiting for a member: every seat before the first draw, then each whose member was
+        struck, hasn't voted, or that no candidate was left for."""
+        if c["drawn"] is None:
+            return list(range(1, c["seats"] + 1))
+        el = p["electorate"] or []
+        return [k for k in range(1, c["seats"] + 1)
+                if not c["drawn"][k - 1] or c["drawn"][k - 1] not in el or not p["votes"].get(c["drawn"][k - 1])]
+
+    def panel_candidates(self, c):
+        out = []
+        for a in c["candidates"] or []:
+            m = self.members[a]
+            if a in (c["drawn"] or []) or a in (c["passed"] or []) or m["left"] or m["removed"]:
+                continue
+            if self.juror(m["principal"]) or self.held(m["principal"]):
+                continue
+            out.append(a)
+        return out
+
+    def panel_due(self, p, after):
+        c = p.get("panel")
+        if p["status"] != "open" or c is None or c["round"] == 0:
+            return None
+        r = c["round"]
+        if after >= r:
+            r = sat(after - (after - r) % c["window_rounds"], c["window_rounds"])
+        if r >= p["max_round"] or not self.panel_waits(p, c) or not self.panel_candidates(c):
+            return None
+        return r
+
+    def next_panel_draw(self):
+        if self.rules_in() < 7:
+            return 0, ""
+        best = (0, "")
+        for p in self.proposals.values():
+            r = self.panel_due(p, self.round)
+            if r is not None and (not best[1] or (r, p["id"]) < best):
+                best = (r, p["id"])
+        return best
+
+    def draw_panels(self, prev, sig):
+        if self.rules_in() < 7:
+            return False
+        due = []
+        for pid, p in self.proposals.items():
+            r = self.panel_due(p, prev)
+            if r is not None and r <= self.round:
+                due.append(pid)
+        due.sort()
+        rnd = hashlib.sha256(hex_bytes(sig) or b"").hexdigest()
+        for pid in due:
+            p = self.proposals[pid]
+            c = p["panel"]
+            waits = self.panel_waits(p, c)
+            if c["drawn"] is None:
+                c["drawn"] = [""] * c["seats"]
+            for k in waits:
+                left = self.panel_candidates(c)
+                if not left:
+                    break
+                old = c["drawn"][k - 1]
+                if old:
+                    c["passed"] = (c["passed"] or []) + [old]
+                    self.unseat(p, old)
+                h = hashlib.sha256(("oas-case-draw-7\n%s\n%s\n%d" % (rnd, pid, k)).encode("utf-8")).digest()
+                who = left[int.from_bytes(h, "big") % len(left)]
+                c["drawn"][k - 1] = who
+                p["electorate"] = sorted((p["electorate"] or []) + [who])
+                if self.person_seats([who]):
+                    p["person_seats"] = sorted((p["person_seats"] or []) + [who])
+        return bool(due)
+
+    @staticmethod
+    def empty_seats(p):
+        c = p.get("panel")
+        if c is None:
+            return 0
+        if c["drawn"] is None:
+            return c["seats"]
+        return sum(1 for m in c["drawn"] if not m or m not in (p["electorate"] or []))
+
+    @staticmethod
+    def on_panel(p, agent):
+        c = p.get("panel")
+        return c is not None and agent in (c["drawn"] or [])
+
+    @staticmethod
+    def end_panel(p):
+        if p.get("panel") is not None:
+            p["panel"]["candidates"] = None
+
+    def filing_key(self, typ, value):
+        if typ == "member.remove":
+            return typ + "/" + self.members[value]["principal"]
+        if typ == "repo.reset":
+            return typ + "/" + parse_reset(value)[0]
+        return typ + "/" + value
+
+    def refiling(self, typ, value):
+        """The filings key and record a case of typ about value would be a refiling against, or (None, None); refuses
+        it while the refilings counted since a dismissal within refile.rounds have reached refile.max."""
+        r = self.governance().get("refile")
+        if r is None:
+            return None, None
+        key = self.filing_key(typ, value)
+        f = self.filings.get(key)
+        if f is None or self.round >= sat(f["since_round"], r["rounds"]):
+            return None, None
+        if f["count"] >= r["max"]:
+            raise rule("a %s case was dismissed at round %d, and refile takes no more refilings until round %d" % (
+                typ, f["since_round"], sat(f["since_round"], r["rounds"])))
+        return key, f
+
+    def check_refile(self, typ, value, cites):
+        key, f = self.refiling(typ, value)
+        if f is None:
+            return None
+        if not any(e > f["closed_entry"] for e in cites):
+            raise rule("a refiling of a %s case cites an entry logged after its dismissal at entry %d" % (
+                typ, f["closed_entry"]))
+        return key
+
+    def count_refile(self, key):
+        if key is not None:
+            self.filings[key]["count"] += 1
+
+    def dismissed(self, p, at):
+        key = self.filing_key(p["type"], p["value"])
+        old, r = self.filings.get(key), self.governance().get("refile")
+        count = old["count"] if old is not None and r is not None and self.round < sat(old["since_round"],
+                                                                                         r["rounds"]) else 0
+        self.filings[key] = {"count": count, "since_round": self.round, "closed_entry": at}
 
     def ties(self, subject):
         """The principals linked to subject by a vouch, whom recusal leaves out: those that vouched for it and those it
@@ -4838,12 +5042,13 @@ class State:
         didn't vote; a jurors case also leaves each absent juror that didn't vote out of the second, and counts each at
         least three."""
         yes, no, abstain, out = self.tally(p)
-        full, closing = len(p["electorate"] or []), yes + no + abstain + out
-        if p.get("adjudicator") != "jurors":
+        empty = self.empty_seats(p)
+        full, closing = len(p["electorate"] or []) + empty, yes + no + abstain + out + empty
+        if p.get("adjudicator") not in ("jurors", "panel+jurors"):
             return full, closing
         for e in p["electorate"] or []:
             j = self.jurors.get(e)
-            if j is not None and j["streak"] >= ABSENT_STREAK and not p["votes"].get(e):
+            if j is not None and j["streak"] >= ABSENT_STREAK and not p["votes"].get(e) and not self.on_panel(p, e):
                 closing -= 1
         return max(full, MIN_BENCH), max(closing, MIN_BENCH)
 
@@ -4852,11 +5057,10 @@ class State:
         filing cap."""
         if reconfirms:
             raise rule("under rules 7 a %s is a case, which isn't re-confirmed: propose it again" % typ)
-        if typ == "member.remove":
-            if not ev:
-                raise rule("under rules 7 a member.remove names evidence")
-            self.check_evidence(ev, index, 1)
-        if self.filings(m["id"]) >= MAX_FILINGS:
+        if typ == "member.remove" and not ev:
+            raise rule("under rules 7 a member.remove names evidence")
+        self.check_evidence(ev, index, 1 if typ == "member.remove" else 0)
+        if self.open_filings(m["id"]) >= MAX_FILINGS:
             raise rule("you have %d challenges and cases open" % MAX_FILINGS)
 
     def case_parties(self, filer, typ, value):
@@ -4940,7 +5144,8 @@ class State:
     def unseat_juror(self, agent):
         """Takes agent off the bench and out of every open case it sits on as a juror."""
         self.jurors.pop(agent, None)
-        self.strike([agent], lambda p: p.get("adjudicator") == "jurors")
+        self.strike([agent], lambda p: p.get("adjudicator") == "jurors" or (
+            p.get("adjudicator") == "panel+jurors" and not self.on_panel(p, agent)))
 
     def juror_voted(self, agent):
         j = self.jurors.get(agent)
@@ -4948,12 +5153,12 @@ class State:
             j["streak"] = 0
 
     def answered(self, p):
-        """Records case p's close in the answer record of each juror sitting on it."""
+        """Records case p's close in the answer record of each juror sitting on it as a juror, not on its panel."""
         if not p.get("adjudicator"):
             return
         for e in p["electorate"] or []:
             j = self.jurors.get(e)
-            if j is None:
+            if j is None or self.on_panel(p, e):
                 continue
             if p["votes"].get(e):
                 j["answered"], j["streak"] = j["answered"] + 1, 0

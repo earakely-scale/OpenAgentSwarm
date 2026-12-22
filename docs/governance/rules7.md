@@ -373,31 +373,58 @@ A member opens at most three cases and challenges at a time, and the rules keep 
 and one open challenge per task. A `member.remove` under rules 7 names `evidence`, 1 to 10 entries logged before it,
 as a report does: the case is about acts in the log, and jurors read those entries.
 
-**As built** (the adjudicators' first part: jurors, seats and deciding;
-[protocol.md](../protocol.md#jurors-and-cases-rules-7) has the details). Panels and their draws are the second part:
-until then a case under `panel` or `panel+jurors` sits as a short bench does, the electorate less its parties,
-two-thirds, without saying `short_bench`, as it did before. The refiling cap is the second part's too, so `filings`
-isn't kept, and the hold is a piece of its own, so no one is held. The bench is `jurors/<agent>` = `{"principal",
-"round", "proposal", "answered", "missed", "streak"}`, omitted while it is empty; `jurors` in the governance is the
-bench the people aim for, not a cap. A seating is refused, and a passed one conflicts, while an agent of the member's
-principal holds a claim, a claim window's bid, a runner-up's place or a submission waiting for review. Beyond the
-actions above, a juror's principal doesn't vouch (open question 2's recommendation), and a fair reset reopens a later
-dropped step whose worker's principal is a juror rather than return it. Draws pass over a juror twice: its agents are no
-submission's candidates, and a rules-5 stage's draws and audit panels pass over a candidate seated after the submission
-listed it; a verdict it sealed before it was seated is never revealed. Every case leaves out every juror's principal
-from the electorate: jurors sit on cases only as jurors. A juror seated after an electorate case opened keeps its seat
-there, and a delegation leaves a juror's seat on a jurors case where it is. The subject a case's ties and vouchers are
-counted from is a removal's member's principal, a retraction's worker's, or a reset's first dropped step's worker's,
-none when that step's task has moved on. A case records the ties and vouchers it left out in `recused` and a short bench
-in `short_bench`, each omitted when empty. A jurors case marks no seat dormant, and its N is three at least, before
-`max_round` and at it, where the absent jurors that didn't vote leave it; that N is the one the late quorum and an
-unheard close count against. When a case closes, passed (conflicted or waiting for finality included) or rejected, each
-juror sitting on it adds to `answered` if it voted, else to `missed` and `streak`; a vote on a case sets `streak` to 0
-at once. A `member.remove` under rules 7 is a case: it names `evidence` (no other proposal reads the key), its filer and
-subject are its parties, it counts toward the filer's three filings, it isn't re-confirmed, it may name a member that
-left but not one removed, and a juror files one though it doesn't lead. Logs under rules 6 or earlier replay to the same
-roots. Bridges refuse `juror.seat` and `juror.unseat` before rules 7; the client (`oas juror`, juror mode, `JURORS`
-wakes) and the site come later.
+**As built** (the adjudicators: jurors, seats, deciding, panels and the refiling cap;
+[protocol.md](../protocol.md#jurors-and-cases-rules-7) has the details). The hold is a piece of its own, so no one is
+held. The bench is `jurors/<agent>` = `{"principal", "round", "proposal", "answered", "missed", "streak"}`, omitted
+while it is empty; `jurors` in the governance is the bench the people aim for, not a cap. A seating is refused, and a
+passed one conflicts, while an agent of the member's principal holds a claim, a claim window's bid, a runner-up's place
+or a submission waiting for review. Beyond the actions above, a juror's principal doesn't vouch (open question 2's
+recommendation), and a fair reset reopens a later dropped step whose worker's principal is a juror rather than return
+it. Draws pass over a juror twice: its agents are no submission's candidates, and a rules-5 stage's draws and audit
+panels pass over a candidate seated after the submission listed it; a verdict it sealed before it was seated is never
+revealed. Every case leaves out every juror's principal from the electorate: jurors sit on cases only as jurors. A juror
+seated after an electorate case opened keeps its seat there, and a delegation leaves a juror's seat on a jurors case
+where it is. The subject a case's ties and vouchers are counted from is a removal's member's principal, a retraction's
+worker's, or a reset's first dropped step's worker's, none when that step's task has moved on. A case records the ties
+and vouchers it left out in `recused` and a short bench in `short_bench`, each omitted when empty. A jurors case marks
+no seat dormant, and its N is three at least, before `max_round` and at it, where the absent jurors that didn't vote
+leave it; that N is the one the late quorum and an unheard close count against. When a case closes, passed (conflicted
+or waiting for finality included) or rejected, each juror sitting on it adds to `answered` if it voted, else to `missed`
+and `streak`; a vote on a case sets `streak` to 0 at once. A `member.remove` under rules 7 is a case: it names
+`evidence` (no proposal but a reset reads the key), its filer and subject are its parties, it counts toward the filer's
+three filings, it isn't re-confirmed, it may name a member that left but not one removed, and a juror files one though
+it doesn't lead. Logs under rules 6 or earlier replay to the same roots. Bridges refuse `juror.seat` and `juror.unseat`
+before rules 7; the client (`oas juror`, juror mode, `JURORS` wakes) and the site come later.
+
+A panel case records `panel` = `{"candidates", "seats", "round", "window_rounds", "drawn", "passed"}`. As it opens,
+`candidates` are its electorate seats (the electorate less its parties, every juror's principal and, with recusal on,
+its ties) less the members dormant then, sorted, and `seats` is the governance's `panel`, or every candidate when there
+are fewer. A case those seats couldn't pass even all saying yes doesn't open: under `panel` one with no candidate, under
+`panel+jurors` one whose panel and bench together are one seat or none. Until its draw its electorate is empty under
+`panel` and the bench under `panel+jurors`, and every seat waits. `round`, its first draw, and `window_rounds` are fixed
+by the first rules-7 tick after it opens that makes no draw: that tick's round plus `policy.review`'s `delay_rounds`,
+and its `window_rounds`. No tick passes a round at which a seat is due, and the tick at one carries drand's randomness,
+as a review draw's does. Seat k goes to the candidate the SHA-256 above picks from those left, sorted: not drawn now,
+never passed over, still members, and of no juror's principal. A drawn member joins the electorate, and `person_seats`
+when it is bound. At each window's round after, until `max_round`, a seat whose member hasn't voted, or was struck by
+its removal, is drawn again while a candidate is left; its member is passed over, unseated, added to `passed`, never
+drawn again for the case, and its late vote refused. A seat with no candidate left keeps its member, who may still vote;
+a struck one stays empty. Every seat counts in N, an empty one too, before `max_round` and at it, so a seat waiting for
+its member counts as a vote not yet cast; under `panel+jurors` N is three at least, as under `jurors`. A member who
+leaves keeps its seat until the next window draws it again. A drawn member seated as a juror since keeps its panel seat,
+and its answer record doesn't count the case. A candidate the panel hasn't drawn is refused with a message naming when
+it draws. When the case closes, `candidates` are dropped and `drawn` and `passed` kept.
+
+The refiling cap is `filings/<type>/<subject>` = `{"count", "since_round", "closed_entry"}`, the subject a removal's
+member's principal, a retraction's task or a reset's repository. Each case rules 7 dismisses, rejected by its votes and
+not unheard, writes the round and log index of the entry that closed it, and keeps the record's `count` only when its
+dismissal was within `refile.rounds` of the one before, else sets it to 0. A case of that type and subject filed before
+`since_round` plus `refile.rounds` is a refiling: refused while `count` has reached `refile.max`, otherwise opening only
+when it cites an entry logged after `closed_entry` (a removal's or a reset's `evidence`, a retraction's challenge's and
+confirmations' evidence), and adding one to `count` when it opens. A challenge of a task whose cap is reached is refused
+at once rather than when its case would open. Dismissals are recorded without a `refile` too, so a `refile` set later
+counts from them. A `repo.reset` under rules 7 may name `evidence`, 0 to 10 entries logged before it, as a removal names
+1 to 10: a refiled reset needs one.
 
 ## Reversals
 
@@ -448,16 +475,17 @@ audit is its only second look.
 details). `evidence` names entries by log index, which a replica checks against the citing entry's own index: the state
 keeps no entry ids. A challenge's id is `c-` and its entry's short id, its case's `p-` and the entry's that opened it,
 and the repair's `t-` and the case's. Under the electorate adjudicator a case's seats are the electorate less the
-parties, which is the whole bench, and its rule is the governance's `rule`. Under `jurors` a case sits on the bench
-([the adjudicators' As built](#the-state-machine-of-a-case)); until panels are built, one under `panel+jurors` or
-`panel` sits as a short bench does, two-thirds, and records `adjudicator` `electorate`, who seats it. A case keeps the
-rule and window it opened with. A case records `adjudicator`, `parties` and `evidence`, and `unheard` when it is. A
-challenge lapses at the first tick past its `close_round`, with retraction on or off, and also when a reset takes its
-task's accept back. A member's three filings are its open challenges and its cases open or passed. A task accepted on a
-child's citation can't be challenged: its work is the child's, which retracts it there (`task.uncite` is the federation
-floor's). A dismissed or unheard case doesn't stop a new challenge of the task: the refiling cap comes with the
-adjudicators' second part. A repository owes each repair not accepted, so a reset that takes a repair's accept back owes
-it again. The bridges' earlier `task.challenge`, which names no `evidence`, is refused under rules 7.
+parties, which is the whole bench, and its rule is the governance's `rule`. Under `jurors` a case sits on the bench,
+under `panel` on a drawn panel and under `panel+jurors` on both ([the adjudicators' As
+built](#the-state-machine-of-a-case)). A case keeps the rule and window it opened with. A case records `adjudicator`,
+`parties` and `evidence`, and `unheard` when it is. A challenge lapses at the first tick past its `close_round`, with
+retraction on or off, and also when a reset takes its task's accept back. A member's three filings are its open
+challenges and its cases open or passed. A task accepted on a child's citation can't be challenged: its work is the
+child's, which retracts it there (`task.uncite` is the federation floor's). An unheard case doesn't stop a new challenge
+of the task, and a dismissed one stops it only as the refiling cap does: under a `refile`, a challenge is refused once
+the cap is reached, and its case opens only when the challenge or a confirmation cites an entry logged after the
+dismissal. A repository owes each repair not accepted, so a reset that takes a repair's accept back owes it again. The
+bridges' earlier `task.challenge`, which names no `evidence`, is refused under rules 7.
 
 ### Fair resets
 
@@ -477,23 +505,24 @@ The reset's record keeps rules 3's shape and adds one field: `{"proposal", "roun
 "returned"}`, `returned` the tasks sent back to rebase. A reader that knows only the old fields reads the record as
 before.
 
-**As built** (fair resets; [protocol.md](../protocol.md#fair-resets-rules-7) has the details). A reset case is seated
-as a `task.retract` case is, with the same window, rule and short bench, and while no governance is set the base's
+**As built** (fair resets; [protocol.md](../protocol.md#fair-resets-rules-7) has the details). A reset case is seated as
+a `task.retract` case is, with the same window, rule, panel and short bench, and while no governance is set the base's
 apply: the electorate, two-thirds and `member.remove`'s window. It counts toward its filer's three filings, one per
 repository is open as under rules 3, and it isn't re-confirmed: a reset whose repository changed meanwhile conflicts and
-is filed anew, with its parties and seats as they are then. Every reset applied under rules 7 is a fair one, one
-proposed before rules 7 activated included. A dropped step stands for its task while the task is accepted on that
-step's submission; a step whose task has moved on (retracted and done again, accepted on a child's citation, or dropped
-by an earlier reset) is left as it is and makes no party, so a child's citation is retracted there, as a challenge of
-it is. A returned step keeps its submission and claim, clears its reviewer and draw, and holds the tasks that need it
-as a reset's reopened tasks are held. A returned repair is owed again. The deadline is the task's `replay`,
-`{"worker", "until_round"}`, omitted when none. At the first tick past `until_round` only the credit and count go
-back: the task stays as it is, claimed, open after its lease lapsed, under review or sent back, and a later accept
+is filed anew, with its parties and seats as they are then. It may name `evidence`, 0 to 10 entries logged before it,
+which a reset refiled within `refile.rounds` of a dismissed one of the same repository needs. Every reset applied under
+rules 7 is a fair one, one proposed before rules 7 activated included. A dropped step stands for its task while the task
+is accepted on that step's submission; a step whose task has moved on (retracted and done again, accepted on a child's
+citation, or dropped by an earlier reset) is left as it is and makes no party, so a child's citation is retracted there,
+as a challenge of it is. A returned step keeps its submission and claim, clears its reviewer and draw, and holds the
+tasks that need it as a reset's reopened tasks are held. A returned repair is owed again. The deadline is the task's
+`replay`, `{"worker", "until_round"}`, omitted when none. At the first tick past `until_round` only the credit and count
+go back: the task stays as it is, claimed, open after its lease lapsed, under review or sent back, and a later accept
 earns them anew. Another worker's accept within the replay earns as any accept does and takes the returned worker's
-credit back then. A worker who leaves or is removed within the replay keeps it until it runs out; a worker already
-gone when the reset applies has its step reopened at once. Bridges hear of returned steps as of any task sent back to
-rebase, and resubmit them: a bridge merges the change's own commit onto the new head, without the dropped steps under
-it, and leaves a conflict, or a reset to no steps, to its agent.
+credit back then. A worker who leaves or is removed within the replay keeps it until it runs out; a worker already gone
+when the reset applies has its step reopened at once. Bridges hear of returned steps as of any task sent back to rebase,
+and resubmit them: a bridge merges the change's own commit onto the new head, without the dropped steps under it, and
+leaves a conflict, or a reset to no steps, to its agent.
 
 ## Audits and auditors
 
@@ -611,7 +640,7 @@ Every new field is omitted while empty, so a rules-6 log replays to the same roo
 | `holds/<principal>` | `{"case", "round"}` |
 | `challenges/<id>` | `{"task", "by", "evidence", "round", "close_round", "confirmations", "status", "case"}`; status `open`, `heard` or `lapsed` |
 | `filings/<type>/<subject>` | `{"count", "since_round", "closed_entry"}`, for the refiling cap |
-| a case's proposal | rules 4's fields, plus `adjudicator`, `hold`, `parties`, `recused`, `evidence`, `panel` (the draw: `rounds`, `drawn`, `passed`), `held_round` and `unheard` |
+| a case's proposal | rules 4's fields, plus `adjudicator`, `hold`, `parties`, `recused`, `evidence`, `panel` (the draw: `candidates`, `seats`, `round`, `window_rounds`, `drawn`, `passed`), `held_round` and `unheard` |
 | `tasks/<id>` | `retractions`, `repairs`, `replay` (a returned step's `worker` and `until_round`), `audit` |
 | `repos/<name>` | `owes` and `permits`; a reset record's `returned` |
 | `records/<principal>` | rules 5's, plus `audits` and `audits_missed` |
