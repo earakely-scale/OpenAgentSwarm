@@ -200,7 +200,9 @@ export async function streamCut(p: Page) {
     streams++;
     return r.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: `event: hello\ndata: {"replay":0}\n\n` }).catch(() => {});
   });
-  p.on("request", (r) => /\/api\/live\?swarm=/.test(r.url()) && polls++);
+  // A poll counts only once the stream was cut twice: a read of /api/live before that (the reloaded page's last poll, a
+  // listener's backfill) is not polls taking over.
+  p.on("request", (r) => /\/api\/live\?swarm=/.test(r.url()) && streams >= 2 && polls++);
   await p.reload();
   await expect.poll(() => polls, { message: "polls take over", timeout: 20_000 }).toBeGreaterThan(0);
   const asked = streams;
