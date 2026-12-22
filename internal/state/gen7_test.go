@@ -800,6 +800,9 @@ func reached7(g *gen) map[string]bool {
 			found["jurors: a juror absent"] = true
 		}
 	}
+	if len(g.st.Filings) > 0 {
+		found["case: a dismissal on file"] = true
+	}
 	for _, c := range g.st.Challenges {
 		found["retract: a challenge "+c.Status] = true
 		if len(c.Confirmations) > 0 {

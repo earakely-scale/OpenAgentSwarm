@@ -605,7 +605,8 @@ func (s *State) electorate4(typ, subject string, minRound uint64) (agents, dorma
 // RemovalSeats is the electorate a member.remove of the member given would get if opened now: its agents and which of
 // them are dormant. A removal seats no unvouched third, as member.remove is vouched-only. It is nil before rules 4 and
 // for a member no member.remove can name. Under rules 7 a removal is a case, and these are the seats seatCase gives it
-// less its filer's principal's, which a filing leaves out too; nil when no seat would pass it.
+// less its filer's principal's, which a filing leaves out too, without a panel's, drawn later; nil when no seat would
+// pass it, and under a panel deciding alone.
 func (s *State) RemovalSeats(member string) (agents, dormant []string) {
 	if s.RulesIn() < 4 {
 		return nil, nil
@@ -1133,6 +1134,7 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 	if err != nil {
 		return "", err
 	}
+	refiled := "" // the filings record a refiled case counts on
 	case7 := (typ == "repo.reset" || typ == "member.remove") && s.RulesIn() >= 7
 	if case7 {
 		if err := s.caseFiling(mem, typ, reconfirms, ev, index); err != nil {
@@ -1170,13 +1172,14 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 		s.touchProposal(old)
 		old.ReconfirmedBy = pid
 	} else if case7 {
+		if refiled, err = s.checkRefile(typ, value, ev); err != nil {
+			return "", err
+		}
 		parties, subject := s.caseParties(mem, typ, value)
 		if err := s.seatCase(p, parties, subject); err != nil {
 			return "", err
 		}
-		if typ == "member.remove" {
-			p.Evidence = ev
-		}
+		p.Evidence = ev
 	} else {
 		w := s.window(window)
 		p.MinRound, p.MaxRound = satAdd(s.Round, w.Min), satAdd(s.Round, w.Max)
@@ -1193,6 +1196,7 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 		return "", errors.New("proposal id collision")
 	}
 	s.insertProposal(p)
+	s.countRefile(refiled)
 	return pid, nil
 }
 
@@ -1221,6 +1225,9 @@ func (s *State) stillVoting(electorate []string) []string {
 func (s *State) whyNotElectorate(p *Proposal, mem *Member) error {
 	if slices.Contains(p.Parties, mem.Principal) {
 		return fmt.Errorf("%s is a party to this case, so it has no seat", mem.Principal)
+	}
+	if err := s.whyNotPanel(p, mem); err != nil {
+		return err
 	}
 	for _, e := range p.Electorate {
 		if m := s.Members[e]; m != nil && m.Principal == mem.Principal {
@@ -1370,7 +1377,8 @@ func (s *State) decide4(p *Proposal) string {
 		return "fail"
 	}
 	yes, no, abstain, _ := p.Tally()
-	rest := len(p.Electorate) - yes - no - abstain // outstanding and dormant: every vote that could still come
+	// Outstanding and dormant seats, and a panel's seats without a member: every vote that could still come.
+	rest := len(p.Electorate) + p.emptySeats() - yes - no - abstain
 	full, closing := s.caseN(p)
 	// With a third (rules 5's vouching), the vouched seats' yes must also meet the quorum of their own N, at each point
 	// as the whole vote's does, so the third adds to a decision but never makes one. Without one these add nothing.
@@ -1440,6 +1448,7 @@ func (s *State) closePass4(at int64) (unbound bool) {
 		switch s.decide4(p) {
 		case "pass":
 			s.touchProposal(p)
+			endPanel(p)
 			s.answered(p)
 			if s.awaitsFinality() {
 				p.Status, p.DecidedAt = "passed", at
@@ -1450,14 +1459,19 @@ func (s *State) closePass4(at int64) (unbound bool) {
 			unbound = unbound || (p.Type == "person.unbind" && p.Status == "applied")
 		case "fail":
 			s.touchProposal(p)
+			endPanel(p)
 			yes, no, abstain, _ := p.Tally()
 			p.Status, p.Result = "rejected", fmt.Sprintf("yes %d, no %d", yes, no)
 			// A case its seats didn't answer is unheard, not dismissed: no side reached Q(N) at max_round.
 			if _, n := s.caseN(p); p.Adjudicator != "" && s.Round >= p.MaxRound && max(yes, no) < Quorum(n) {
 				p.Unheard = true
-				p.Result = fmt.Sprintf("unheard: %d of %d seats voted", yes+no+abstain, len(p.Electorate))
+				p.Result = fmt.Sprintf("unheard: %d of %d seats voted", yes+no+abstain,
+					len(p.Electorate)+p.emptySeats())
 			}
 			s.answered(p)
+			if p.Adjudicator != "" && !p.Unheard {
+				s.dismissed(p, at)
+			}
 		}
 	}
 	return unbound
@@ -1831,8 +1845,9 @@ func (s *State) delegate(mem *Member, act proto.Action) (string, error) {
 func (s *State) seat(principal, agent string) {
 	custodial := s.Members[agent].Custodial
 	for _, p := range s.Proposals { // each proposal's change depends only on itself
-		if p.Rule == "" || (p.Status != "open" && !p.objectable()) || p.Adjudicator == adjJurors {
-			continue // a jurors case seats the juror itself, not its principal's voting agent
+		if p.Rule == "" || (p.Status != "open" && !p.objectable()) || (p.Adjudicator != "" &&
+			p.Adjudicator != adjElectorate) {
+			continue // a jurors or panel case seats the juror or the member drawn, not its principal's voting agent
 		}
 		for i, e := range p.Electorate {
 			if m := s.Members[e]; m != nil && m.Principal == principal && e != agent {
@@ -2102,9 +2117,9 @@ func (s *State) NeedsTick() bool {
 // NextDeadline is the earliest round past the swarm's at which a tick changes something here: a claimed task's lease
 // lapsing, a proposal's window opening or closing, a provisional change becoming final, a review draw or its opening
 // to everyone, a scheduled upgrade's round or lapse, a committee host's term ending, a rules-5 claim window's close or
-// draw, a rules-7 challenge lapsing or a returned step's replay running out; a draw or claim window whose rounds wait
-// for a tick, or a term already over, is due at once. A host ticks then rather than at its next interval. ok is false
-// when nothing waits on the clock.
+// draw, a rules-7 challenge lapsing, a returned step's replay running out or a panel seat drawn; a draw, claim window
+// or panel whose rounds wait for a tick, or a term already over, is due at once. A host ticks then rather than at its
+// next interval. ok is false when nothing waits on the clock.
 func (s *State) NextDeadline() (round uint64, ok bool) {
 	consider := func(r uint64) {
 		if r > s.Round && (!ok || r < round) {
@@ -2139,6 +2154,12 @@ func (s *State) NextDeadline() (round uint64, ok bool) {
 		case "open":
 			consider(p.MinRound)
 			consider(s.ClosesBy(p))
+			if p.Panel != nil && p.Panel.Round == 0 {
+				return s.Round, true
+			}
+			if r, due := s.panelDue(p, s.Round); due {
+				consider(r)
+			}
 		case "provisional":
 			consider(p.MaxRound)
 		}

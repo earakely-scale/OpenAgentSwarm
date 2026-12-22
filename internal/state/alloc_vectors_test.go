@@ -72,13 +72,10 @@ func (v *vw) tickEff(round uint64) (Effect, error) {
 		"root": v.st.Root()})
 }
 
-// nextForced is the earliest round no tick may pass: a review draw's or a claim window's.
+// nextForced is the earliest round no tick may pass: a review draw's, a claim window's or a panel draw's.
 func (v *vw) nextForced() (uint64, bool) {
-	next, task := v.st.NextDraw()
-	if r, w := v.st.NextWindowRound(); w != "" && (task == "" || r < next) {
-		next, task = r, w
-	}
-	return next, task != ""
+	next, what := v.st.NextForced()
+	return next, what != ""
 }
 
 // forced moves the clock to round r, ticking on the way at every review draw and claim window round, as the host does.

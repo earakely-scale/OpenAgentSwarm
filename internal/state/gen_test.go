@@ -1062,12 +1062,9 @@ func (g *gen) randomNeeds() []string {
 }
 
 func (g *gen) randomTick() {
-	// Under rules 4 a tick may not pass a review draw's round, nor under rules 5 a claim window's: mostly tick at it,
-	// sometimes try to pass it.
-	next, _ := g.st.NextDraw()
-	if r, w := g.st.NextWindowRound(); g.cfg.rules >= 5 && w != "" && (next == 0 || r < next) {
-		next = r
-	}
+	// Under rules 4 a tick may not pass a review draw's round, under rules 5 a claim window's, nor under rules 7 a
+	// panel draw's: mostly tick at it, sometimes try to pass it.
+	next, _ := g.st.NextForced()
 	if next > 0 && g.chance(0.7) {
 		_ = g.tick(next - g.st.Round)
 		return

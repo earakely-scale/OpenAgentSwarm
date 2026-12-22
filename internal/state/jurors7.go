@@ -9,11 +9,10 @@ import (
 
 // Rules 7's jurors and how a case is seated and decided (docs/governance/rules7.md, "Cases"): people seat and unseat
 // jurors by constitutional changes (juror.seat, juror.unseat), whose principals then do no work; every case is seated
-// by seatCase, from the bench while three or more jurors sit and the governance's adjudicator is the jurors, else from
-// the electorate; and a case is decided by its rule over its seats (decide4), with N never below three where jurors
-// sit and absent jurors left out of it at max_round. A panel's draw and the panel's and the panel and jurors' seats are
-// part 2 of the adjudicators: until they are built a case under either sits as a short bench does. held stays the seam
-// the hold will fill.
+// by seatCase, from the bench while three or more jurors sit and the governance's adjudicator seats them, from a panel
+// drawn from the electorate (panels7.go), or from the electorate; and a case is decided by its rule over its seats
+// (decide4), with N never below three where jurors sit and absent jurors left out of it at max_round. held stays the
+// seam the hold will fill.
 
 // Juror is jurors/<agent>: a juror's principal, the round and the juror.seat that seated it, and its answer record: the
 // cases it voted on, those that closed without its vote, and how many of those closed in a row since its last vote.
@@ -164,7 +163,9 @@ func (s *State) seatJuror(p *Proposal) (conflict string) {
 // unseatJuror takes agent off the bench and out of every open case it sits on as a juror.
 func (s *State) unseatJuror(agent string) {
 	s.setJuror(agent, nil)
-	s.strikeWhere([]string{agent}, func(p *Proposal) bool { return p.Adjudicator == adjJurors })
+	s.strikeWhere([]string{agent}, func(p *Proposal) bool {
+		return p.Adjudicator == adjJurors || (p.Adjudicator == adjPanelJurors && !p.onPanel(agent))
+	})
 }
 
 // setJuror sets jurors/<agent>, or removes it for nil. The map and its records are replaced, never changed in place,
@@ -195,8 +196,9 @@ func (s *State) jurorVoted(agent string) {
 	}
 }
 
-// answered records case p's close in the answer record of each juror sitting on it: answered if it voted, else missed,
-// and one more in its streak.
+// answered records case p's close in the answer record of each juror sitting on it as a juror: answered if it voted,
+// else missed, and one more in its streak. A member drawn for a case's panel and seated as a juror since sits on it on
+// the panel.
 func (s *State) answered(p *Proposal) {
 	if p.Adjudicator == "" || len(s.Jurors) == 0 {
 		return
@@ -204,7 +206,7 @@ func (s *State) answered(p *Proposal) {
 	var js map[string]*Juror
 	for _, e := range p.Electorate {
 		j := s.Jurors[e]
-		if j == nil {
+		if j == nil || p.onPanel(e) {
 			continue
 		}
 		if js == nil {
@@ -224,17 +226,18 @@ func (s *State) answered(p *Proposal) {
 }
 
 // caseN is the N a rules-4 vote counts before max_round and at it (decide4): every seat, and every seat but the
-// dormant that didn't vote. A jurors case also leaves out of the second each absent juror that didn't vote, and counts
-// each at least three, so two seats pass it only together and one never does. A held seat would leave both; the hold
-// isn't built.
+// dormant that didn't vote, a panel's seats without a member counted in both. A case where jurors sit also leaves out
+// of the second each absent juror that didn't vote, and counts each at least three, so two seats pass it only together
+// and one never does. A held seat would leave both; the hold isn't built.
 func (s *State) caseN(p *Proposal) (all, closing int) {
 	yes, no, abstain, out := p.Tally()
-	all, closing = len(p.Electorate), yes+no+abstain+out
-	if p.Adjudicator != adjJurors {
+	empty := p.emptySeats()
+	all, closing = len(p.Electorate)+empty, yes+no+abstain+out+empty
+	if p.Adjudicator != adjJurors && p.Adjudicator != adjPanelJurors {
 		return all, closing
 	}
 	for _, e := range p.Electorate {
-		if j := s.Jurors[e]; j != nil && j.absent() && p.Votes[e] == "" {
+		if j := s.Jurors[e]; j != nil && j.absent() && p.Votes[e] == "" && !p.onPanel(e) {
 			closing--
 		}
 	}
@@ -285,12 +288,13 @@ func (s *State) vouchedFor(p, subject string) bool {
 //   - Under the jurors adjudicator with three or more jurors seated, the seats are the jurors but those that are
 //     parties, vouched for subject, or with recusal on are its ties, deciding by the governance's rule. A case those
 //     seats couldn't pass even all saying yes, one juror or none, doesn't open; one with two keeps them, its N three.
-//   - With fewer than three seated it is a short bench: the base's seats, the electorate less the parties, two-thirds,
-//     and short_bench says so.
+//   - Under panel+jurors with three or more jurors seated, the seats are those jurors and a panel drawn from the
+//     electorate seats below (seatPanel), as one body, by the governance's rule, its N never below three.
+//   - Under either with fewer than three seated it is a short bench: the base's seats, the electorate less the
+//     parties, two-thirds, and short_bench says so.
 //   - Under the electorate adjudicator the seats are the electorate less the parties and, with recusal on, the ties,
 //     deciding by the governance's rule.
-//   - Under panel and panel+jurors, whose draws are the adjudicators' part 2, a case sits as a short bench does, as it
-//     did before jurors were built, without saying short_bench.
+//   - Under panel the seats are a panel drawn from those, by the governance's rule.
 //
 // The electorate is member.remove's, less every juror's principal: jurors sit on a case only as jurors. A tie left out
 // is recorded in recused. A case with no seat doesn't open.
@@ -302,18 +306,25 @@ func (s *State) seatCase(p *Proposal, parties []string, subject string) error {
 	p.Adjudicator, p.Rule = adjElectorate, ruleMargin
 	party := func(principal string) bool { return slices.Contains(p.Parties, principal) }
 	ties := s.ties(subject)
-	recusal := false
+	recusal, panel := false, false
 	switch g.Adjudicator {
-	case adjJurors:
-		if len(s.Jurors) >= minBench {
+	case adjJurors, adjPanelJurors:
+		if len(s.Jurors) < minBench {
+			p.ShortBench = true
+			break
+		}
+		if g.Adjudicator == adjJurors {
 			return s.seatBench(p, g, subject, ties)
 		}
-		p.ShortBench = true
+		s.benchSeats(p, g, subject, ties)
+		p.Adjudicator, recusal, panel = adjPanelJurors, g.Recusal, true
 	case adjElectorate:
 		p.Rule, recusal = g.Rule, g.Recusal
+	case adjPanel:
+		p.Adjudicator, p.Rule, recusal, panel = adjPanel, g.Rule, g.Recusal, true
 	}
 	agents, dormant, _ := s.electorate4("task.retract", "", p.MinRound)
-	var recused []string
+	recused := p.Recused
 	out := func(a string) bool {
 		pr := s.Members[a].Principal
 		switch {
@@ -325,10 +336,14 @@ func (s *State) seatCase(p *Proposal, parties []string, subject string) error {
 		}
 		return false
 	}
-	p.Electorate = slices.DeleteFunc(agents, out)
-	p.Dormant = slices.DeleteFunc(dormant, func(a string) bool { return !slices.Contains(p.Electorate, a) })
+	seats := slices.DeleteFunc(agents, out)
 	slices.Sort(recused)
 	p.Recused = slices.Compact(recused)
+	if panel {
+		return s.seatPanel(p, g, seats, dormant)
+	}
+	p.Electorate = seats
+	p.Dormant = slices.DeleteFunc(dormant, func(a string) bool { return !slices.Contains(p.Electorate, a) })
 	if len(p.Electorate) == 0 {
 		return fmt.Errorf("a %s case of %s would have no seat: every voter principal with tenure is a party to it, a "+
 			"juror's or a tie", p.Type, p.Value)
@@ -337,11 +352,24 @@ func (s *State) seatCase(p *Proposal, parties []string, subject string) error {
 	return nil
 }
 
-// seatBench seats case p on the bench (seatCase): every juror but the parties', the held, those that vouched for
-// subject and, with recusal on, its ties, by the governance's rule. A jurors case marks no seat dormant: a juror's
-// absence, measured on cases, is its dormancy.
+// seatBench seats case p on the bench (seatCase, benchSeats), by the governance's rule.
 func (s *State) seatBench(p *Proposal, g Governance, subject string, ties map[string]bool) error {
-	p.Adjudicator, p.Rule = adjJurors, g.Rule
+	p.Adjudicator = adjJurors
+	s.benchSeats(p, g, subject, ties)
+	if n := len(p.Electorate); !passes4(p.Rule, n, 0, max(n, minBench)) {
+		return fmt.Errorf("a %s case of %s would sit on %d of the bench's %d jurors once its parties and ties are left "+
+			"out, too few to pass it even all saying yes, so it doesn't open (a member's filing leaves out only the "+
+			"member)", p.Type, p.Value, n, len(s.Jurors))
+	}
+	p.PersonSeats = s.personSeats(p.Electorate)
+	return nil
+}
+
+// benchSeats seats case p's jurors: every juror but the parties', the held, those that vouched for subject and, with
+// recusal on, its ties, by the governance's rule. A case where jurors sit marks no seat dormant: a juror's absence,
+// measured on cases, is its dormancy.
+func (s *State) benchSeats(p *Proposal, g Governance, subject string, ties map[string]bool) {
+	p.Rule = g.Rule
 	for _, a := range slices.Sorted(maps.Keys(s.Jurors)) {
 		pr := s.Jurors[a].Principal
 		switch {
@@ -353,32 +381,27 @@ func (s *State) seatBench(p *Proposal, g Governance, subject string, ties map[st
 		}
 	}
 	slices.Sort(p.Recused)
-	if n := len(p.Electorate); !passes4(p.Rule, n, 0, max(n, minBench)) {
-		return fmt.Errorf("a %s case of %s would sit on %d of the bench's %d jurors once its parties and ties are left "+
-			"out, too few to pass it even all saying yes, so it doesn't open (a member's filing leaves out only the "+
-			"member)", p.Type, p.Value, n, len(s.Jurors))
-	}
-	p.PersonSeats = s.personSeats(p.Electorate)
-	return nil
 }
 
 // caseFiling checks what rules 7 asks of a member.remove or repo.reset filed by mem, a case: no re-confirm, since a
-// case is filed anew with its parties and seats as they are then; the filing cap; and for a removal, evidence: 1 to
-// 10 entries logged before it, the acts in the log the case is about.
+// case is filed anew with its parties and seats as they are then; the filing cap; and evidence: for a removal 1 to 10
+// entries logged before it, the acts in the log the case is about, and for a reset 0 to 10, which a refiling needs.
 func (s *State) caseFiling(mem *Member, typ, reconfirms string, ev []int64, index int64) error {
 	if reconfirms != "" {
 		return fmt.Errorf("under rules 7 a %s is a case, which isn't re-confirmed: propose it again", typ)
 	}
+	least := 0
 	if typ == "member.remove" {
 		if len(ev) == 0 {
 			return errors.New("under rules 7 a member.remove names evidence: 1 to 10 entries logged before it, by " +
 				"log index, the acts in the log the case is about")
 		}
-		if err := checkEvidence(ev, index, 1); err != nil {
-			return err
-		}
+		least = 1
 	}
-	if n := s.filings(mem.ID); n >= maxFilings {
+	if err := checkEvidence(ev, index, least); err != nil {
+		return err
+	}
+	if n := s.openFilings(mem.ID); n >= maxFilings {
 		return fmt.Errorf("you have %d challenges and cases open, the most a member has at a time", n)
 	}
 	return nil

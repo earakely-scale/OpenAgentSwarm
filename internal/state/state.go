@@ -898,15 +898,17 @@ type Proposal struct {
 	PersonSeats    []string              `json:"person_seats,omitempty"`
 	Signed         map[string]SignedVote `json:"signed,omitempty"`
 	ProposerSigned bool                  `json:"proposer_signed,omitempty"`
-	// Under rules 7, a case's (retract7.go, jurors7.go): who seats it, the electorate or the jurors, its parties'
-	// principals, sorted, the entries its filing cites, whether it closed with no side at the quorum, the ties left out
-	// of its seats, sorted, and whether it sits on the base's seats because fewer than three jurors are seated.
-	Adjudicator string   `json:"adjudicator,omitempty"`
-	Parties     []string `json:"parties,omitempty"`
-	Evidence    []int64  `json:"evidence,omitempty"`
-	Unheard     bool     `json:"unheard,omitempty"`
-	Recused     []string `json:"recused,omitempty"`
-	ShortBench  bool     `json:"short_bench,omitempty"`
+	// Under rules 7, a case's (retract7.go, jurors7.go, panels7.go): who seats it, the electorate, a panel, the jurors
+	// or a panel and the jurors, its parties' principals, sorted, the entries its filing cites, whether it closed with
+	// no side at the quorum, the ties left out of its seats, sorted, whether it sits on the base's seats because fewer
+	// than three jurors are seated, and its panel's draw.
+	Adjudicator string     `json:"adjudicator,omitempty"`
+	Parties     []string   `json:"parties,omitempty"`
+	Evidence    []int64    `json:"evidence,omitempty"`
+	Unheard     bool       `json:"unheard,omitempty"`
+	Recused     []string   `json:"recused,omitempty"`
+	ShortBench  bool       `json:"short_bench,omitempty"`
+	Panel       *CasePanel `json:"panel,omitempty"`
 }
 
 // State is the swarm state. Every field is derived from the log.
@@ -968,6 +970,9 @@ type State struct {
 	// Under rules 7, the bench: each juror by its agent (jurors7.go). The map and its records are replaced, never
 	// changed in place.
 	Jurors map[string]*Juror `json:"jurors,omitempty"`
+	// Under rules 7, the refiling cap's record of dismissed cases, by "<type>/<subject>" (panels7.go). The map and its
+	// records are replaced, never changed in place.
+	Filings map[string]*Filing `json:"filings,omitempty"`
 
 	settled   []string          // tasks whose rules-5 verdicts the entry being applied settled; not part of the state
 	requeued  []string          // tasks the entry being applied sent back for a rebase; not part of the state
@@ -1588,6 +1593,9 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	if err := s.checkWindowTick(t.Round); err != nil {
 		return err
 	}
+	if err := s.checkPanelTick(t.Round, t.Sig); err != nil {
+		return err
+	}
 	if s.RulesIn() >= 4 {
 		if _, err := s.VerifyBeacon(t.Round, t.Sig); err != nil {
 			return err
@@ -1597,15 +1605,20 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	if s.Round == 0 && s.CommitteeOn() != nil {
 		s.TermRound = t.Round // the swarm's first tick starts its host's term
 	}
+	prev := s.Round
 	s.Round = t.Round
 	s.HostN, s.HostLast = meta.N, id
 	drew := s.makeDraws(t.Sig)
 	if s.settleWindows(t.Sig) {
 		drew = true
 	}
+	if s.drawPanels(prev, t.Sig) {
+		drew = true
+	}
 	if !drew {
 		s.scheduleDraws()
 		s.scheduleWindows()
+		s.schedulePanels()
 	}
 	if s.RulesIn() >= 5 {
 		s.lapseStages()
@@ -2328,7 +2341,7 @@ func (s *State) propose(index int64, id string, m proto.Message, mem *Member, ac
 			if ps, err = s.personSigOf(act); err != nil {
 				return "", err
 			}
-			if p.Change.Type == "member.remove" { // a removal case names the entries it is about
+			if p.Change.Type == "member.remove" || p.Change.Type == "repo.reset" { // a case names the entries it is about
 				if err := s.read(act, &ev); err != nil {
 					return "", err
 				}
