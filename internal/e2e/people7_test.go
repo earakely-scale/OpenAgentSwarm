@@ -71,6 +71,7 @@ func TestBindingsLoggedAgainAtRules7(t *testing.T) {
 	waitFor(t, "both replicas to hold the bindings", func() bool {
 		return bindingEntries(fb, 0) == 3 && bindingEntries(bob, 0) == 3
 	})
+	held := fb.EntryCount()
 	if st := fb.State(); st.People != nil || st.PersonKeys != nil {
 		t.Fatalf("rules 6 read a binding: %+v, %+v", st.People, st.PersonKeys)
 	}
@@ -81,15 +82,21 @@ func TestBindingsLoggedAgainAtRules7(t *testing.T) {
 	goWait(t, ctx, func(ctx context.Context) { x.Run(ctx) })
 	api := httptest.NewServer(x.Handler())
 	t.Cleanup(api.Close)
-	var read *index.People
-	waitForWithin(t, "the index to read both people", 30*time.Second, func() bool {
-		resp, err := http.Get(api.URL + "/v1/swarms/" + id)
+	get := func(path string, v any) bool {
+		resp, err := http.Get(api.URL + path)
 		if err != nil {
 			return false
 		}
 		defer resp.Body.Close()
+		return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(v) == nil
+	}
+	var read *index.People
+	// Two people show once bob's admission is read, before the recovery key he adds after it: the index's replay must
+	// first have passed every entry the replicas held.
+	waitForWithin(t, "the index to read both people", 30*time.Second, func() bool {
+		var log index.PeopleLog
 		var d index.Detail
-		if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&d) != nil {
+		if !get("/v1/swarms/"+id+"/people", &log) || log.Entries < held || !get("/v1/swarms/"+id, &d) {
 			return false
 		}
 		read = d.People
