@@ -319,21 +319,31 @@ func (s *State) filingKey(typ, value string) string {
 // was within refile.rounds, under a governance with a refile. It refuses the case while the refilings counted since
 // have reached refile.max.
 func (s *State) refiling(typ, value string) (string, *Filing, error) {
-	r := s.governance().Refile
-	if r == nil {
+	if s.governance().Refile == nil {
 		return "", nil, nil
 	}
 	key := s.filingKey(typ, value)
+	f, err := s.refileWindow(typ, key)
+	if f == nil || err != nil {
+		return "", nil, err
+	}
+	return key, f, nil
+}
+
+// refileWindow is filings/<key> while a case of typ about its subject would be a refiling against it, or nil, and the
+// refiling cap's refusal of one while the refilings counted since have reached refile.max.
+func (s *State) refileWindow(typ, key string) (*Filing, error) {
+	r := s.governance().Refile
 	f := s.Filings[key]
-	if f == nil || s.Round >= satAdd(f.SinceRound, r.Rounds) {
-		return "", nil, nil
+	if r == nil || f == nil || s.Round >= satAdd(f.SinceRound, r.Rounds) {
+		return nil, nil
 	}
 	if f.Count >= r.Max {
-		return "", nil, fmt.Errorf("a %s case about %s was dismissed at round %d, and %d refiling(s) within %d rounds "+
+		return f, fmt.Errorf("a %s case about %s was dismissed at round %d, and %d refiling(s) within %d rounds "+
 			"of a dismissal is the most refile allows: one opens again from round %d", typ, strings.TrimPrefix(key,
 			typ+"/"), f.SinceRound, r.Max, r.Rounds, satAdd(f.SinceRound, r.Rounds))
 	}
-	return key, f, nil
+	return f, nil
 }
 
 // checkRefile checks a case of typ about value citing the entries cites against the refiling cap: a refiling opens

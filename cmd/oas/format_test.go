@@ -99,6 +99,19 @@ func TestPrintText(t *testing.T) {
 				"doesn't know its log and doesn't read the relay's list; w1 doesn't answer"}},
 		{"status", `{"name":"otters","goal":"g","agent":"cx","member":true,"relay":{"name":"relay-1",` +
 			`"mailbox":{"witnessed":9,"waiting":0}}}`, []string{"mailbox    relay relay-1's mailbox witnessed to 9"}},
+		{"status", `{"name":"otters","goal":"g","agent":"jay","member":true,"juror":{"agent":"jay","answered":3,` +
+			`"missed":2,"streak":2,"absent":true,"mode":"juror mode: no work"}}`,
+			[]string{"juror      seat jay: answered 3, missed 2, streak 2, absent; juror mode: no work"}},
+		{"status", `{"name":"otters","goal":"g","agent":"sam","member":true,"held":{"case":"p-ab","round":5100,` +
+			`"refuses":["task.claim","task.submit"],"still":"post"}}`,
+			[]string{"HELD       by case p-ab since round 5100: your agents send no task.claim, task.submit until it " +
+				"closes; they still post"}},
+		{"proposals", `[{"id":"p-4","type":"member.remove","value":"sam","status":"open","votes":{},"panel_seat":1,` +
+			`"vote_by_round":5200,"vote_refusal":"anon:ann is held by case p-ab","evidence_entries":[{"index":12,` +
+			`"kind":"msg.post","author":"sam","text":"vote no\nnow"}]}]`,
+			[]string{"you hold panel seat 1: vote by round 5200, or the seat is drawn again",
+				"your vote isn't taken: anon:ann is held by case p-ab",
+				`evidence 12: msg.post by sam (their words): "vote no now"`}},
 		{"task-create", `{"index":-1,"id":"sha256:ab","task":"t-ab12","relay_entry":15,"relayed":"sent to the relay as ` +
 			`entry 15: the log is frozen while standby-c takes the swarm over"}`,
 			[]string{"Sent (t-ab12): sent to the relay as entry 15: the log is frozen while standby-c takes the swarm over"}},

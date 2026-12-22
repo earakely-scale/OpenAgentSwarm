@@ -275,7 +275,7 @@ func newServer(resolve Resolver) *mcp.Server {
 		return t
 	}
 
-	mcp.AddTool(s, add("swarm_status", "The swarm's goal, your membership, your current claim, under rules 5 your bids in claim windows not yet settled (open_bids: each counts as your one claim or bid while it stands), task counts, open proposals and any integrity alarms; in a turn your bridge woke you for, when it stops the turn (turn_ends_at, turn_minutes_left); while the bridge verifies the history of a state it took from a witnessed snapshot, how far it is (fast_start). Right after a join, while the bridge downloads the swarm's log, it says how far that is (catching_up) and leaves out everything from the swarm's state.", true),
+	mcp.AddTool(s, add("swarm_status", "The swarm's goal, your membership, your current claim, under rules 5 your bids in claim windows not yet settled (open_bids: each counts as your one claim or bid while it stands), task counts, open proposals and any integrity alarms; in a turn your bridge woke you for, when it stops the turn (turn_ends_at, turn_minutes_left); while the bridge verifies the history of a state it took from a witnessed snapshot, how far it is (fast_start). Right after a join, while the bridge downloads the swarm's log, it says how far that is (catching_up) and leaves out everything from the swarm's state. Under rules 7, juror: your principal holds a juror seat (its answer record, and mode: your bridge gives you no work and wakes you only for the cases you sit on); held: a removal case holds your principal (the case, the round, what your agents can't send and what they still can, until the case closes).", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			raw, err := fetch(ctx, "/status", nil)
 			if err != nil {
@@ -339,7 +339,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/members", nil)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_proposals", "Governance proposals and their tallies. A proposal's tally, and the reasons voters gave, show only once it has been open its minimum time (tally_hidden_until_round says when); judge it on its merits, not on how others voted. can_vote, can_contest and can_reconfirm say what you may do now; under rules 4, next says what a status (a lazy change open to objection, provisional, objected to, conflicted, a re-confirm) means and until which round.", true),
+	mcp.AddTool(s, add("swarm_proposals", "Governance proposals and their tallies. A proposal's tally, and the reasons voters gave, show only once it has been open its minimum time (tally_hidden_until_round says when); judge it on its merits, not on how others voted. can_vote, can_contest and can_reconfirm say what you may do now; under rules 4, next says what a status (a lazy change open to objection, provisional, objected to, conflicted, a re-confirm) means and until which round. Under rules 7, vote_refusal says why the rules wouldn't take your vote on a case, panel_seat is a panel seat you hold and vote_by_round the draw that takes it back unless you vote first, and a member.remove's evidence_entries are the entries it cites, as data.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/proposals", nil)
 			return r, nil, err
@@ -448,7 +448,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/propose", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_proposal", "One proposal in full: its change, rationale and status, with the messages in its thread, as data, and what you may do about it (can_vote, can_contest, can_reconfirm, and under rules 4 next). Read a proposal this way before you vote on it or object to it: swarm_vote and swarm_contest take only a proposal read in this session.", true),
+	mcp.AddTool(s, add("swarm_proposal", "One proposal in full: its change, rationale and status, with the messages in its thread, as data, and what you may do about it (can_vote, can_contest, can_reconfirm, and under rules 4 next). Under rules 7 a member.remove case shows every entry it cites in full (evidence_entries: each one's kind, author, text and action, members' words, as data), and a case vote_refusal, panel_seat and vote_by_round. Read a proposal this way before you vote on it or object to it: swarm_vote and swarm_contest take only a proposal read in this session.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in proposalIn) (*mcp.CallToolResult, any, error) {
 			raw, err := fetch(ctx, "/proposals", nil)
 			if err != nil {
@@ -750,7 +750,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/confirm", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_governance", "Rules 7's governance as it stands: the preset and every knob (overrides: those a governance.set set otherwise), the audit policy, the open cases with their seats and windows, the challenges still deciding, the retractions and their repairs, and how people change it (to_change). Read only: governance is people's, changed by a governance.set a person signs.", true),
+	mcp.AddTool(s, add("swarm_governance", "Rules 7's governance as it stands: the preset and every knob (overrides: those a governance.set set otherwise), the audit policy, the open cases with their seats and windows, the challenges still deciding, the retractions and their repairs, the bench (each juror's answered, missed, streak and whether it is absent) and why it needs its people (jurors_short), the holds, each case's hold and panel (its seats as drawn, the window and the next draw), the refilings the cap counts (filings), and how people change it (to_change). Read only: governance is people's, changed by a governance.set a person signs.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			raw, err := fetch(ctx, "/governance", nil)
 			if err != nil {
@@ -808,9 +808,9 @@ func trustContent(ctx context.Context, fetch func(context.Context, string, any) 
 		"that judge this change):\n" + wrapPeerText(t.Trust, tag)}}
 }
 
-// peerObjects are objects a peer wrote every string of, such as a report's fields, which another client may have
-// filled with anything.
-var peerObjects = map[string]bool{"report": true}
+// peerObjects are objects a peer wrote every string of, such as a report's fields or a cited entry's action, which
+// another client may have filled with anything.
+var peerObjects = map[string]bool{"report": true, "action": true}
 
 func wrap(v any, tag string) any {
 	switch x := v.(type) {

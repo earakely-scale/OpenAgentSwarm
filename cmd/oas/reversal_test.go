@@ -100,14 +100,26 @@ func TestReversalCommands(t *testing.T) {
 	if !printText(&b, "governance", []byte(`{"rules":7,"chosen":true,"governance":{"preset":"small-trusted",`+
 		`"overrides":["window"],"adjudicator":"electorate","rule":"majority","window":{"min":30,"max":6000},`+
 		`"retract":{"k":2,"confirm_rounds":1200}},"retraction":"2 principals …","cases":[{"id":"p-bb",`+
-		`"type":"task.retract","value":"t-2","status":"open","seats":["di","ed"],"min_round":10,"max_round":20}],`+
+		`"type":"task.retract","value":"t-2","status":"open","seats":["di","ed"],"min_round":10,"max_round":20},`+
+		`{"id":"p-cc","type":"member.remove","value":"sy","status":"open","seats":["di","gu"],"min_round":10,`+
+		`"max_round":900,"hold":2,"held_round":12,"panel":{"seats":2,"drawn":["gu",""],"window_rounds":200,`+
+		`"next_draw_round":300,"candidates":4,"passed":["fe"]}}],`+
 		`"retractions":[{"task":"t-2","case":"p-bb","round":15,"worker":"al","repair":"t-bb","repair_status":"open"}],`+
-		`"to_change":"people sign it"}`)) {
+		`"bench":[{"agent":"jo","principal":"anon:jo","round":5,"proposal":"p-j","answered":3,"missed":2,"streak":2,`+
+		`"absent":true}],"jurors_short":"JURORS: absent: \"jo\"","holds":[{"principal":"anon:sy","case":"p-cc",`+
+		`"member":"sy","round":12}],"filings":[{"type":"member.remove","subject":"anon:sy","count":1,"max":1,`+
+		`"since_round":9,"closed_entry":40,"until_round":209}],"to_change":"people sign it"}`)) {
 		t.Fatal("no text form of the governance")
 	}
 	for _, w := range []string{"preset small-trusted, chosen by governance.set", "set otherwise than the preset: window",
 		"window 30 to 6000 rounds", "case p-bb: task.retract of t-2, open, seats di, ed",
-		"t-2 retracted by p-bb at round 15 (worker al), repair t-bb open", "people sign it."} {
+		"t-2 retracted by p-bb at round 15 (worker al), repair t-bb open",
+		"holds its subject at 2 jurors' yes: since round 12",
+		"panel: gu, (none), window 200 rounds, a seat not voted drawn again at round 300, passed over fe",
+		"juror jo (seated round 5 by p-j): answered 3, missed 2, streak 2, absent", `JURORS: absent: "jo"`,
+		"held: anon:sy by case p-cc (of sy) since round 12",
+		"refilings of member.remove about anon:sy: 1 of 1 since round 9 (entry 40), until round 209",
+		"people sign it."} {
 		if !strings.Contains(b.String(), w) {
 			t.Errorf("missing %q in:\n%s", w, b.String())
 		}

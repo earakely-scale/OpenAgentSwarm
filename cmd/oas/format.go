@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -339,6 +340,16 @@ func writeGovernance(w io.Writer, g bridge.GovernanceView) {
 	for _, p := range g.Cases {
 		fmt.Fprintf(w, "  case %s: %s of %s, %s, seats %s, open rounds %d to %d, %d voted\n", p.ID, p.Type,
 			clean(oneLine(p.Value)), p.Status, strings.Join(p.Seats, ", "), p.MinRound, p.MaxRound, p.Voted)
+		if p.Hold > 0 {
+			held := "not yet"
+			if p.HeldRound > 0 {
+				held = fmt.Sprintf("since round %d", p.HeldRound)
+			}
+			fmt.Fprintf(w, "    holds its subject at %d jurors' yes: %s\n", p.Hold, held)
+		}
+		if c := p.Panel; c != nil {
+			fmt.Fprintf(w, "    %s\n", panelLine(c))
+		}
 	}
 	for _, c := range g.Challenges {
 		fmt.Fprintf(w, "  challenge %s of %s by %s: %s, %d behind it, closes round %d\n", c.ID, c.Task, c.By, c.Status,
@@ -354,7 +365,48 @@ func writeGovernance(w io.Writer, g bridge.GovernanceView) {
 	if len(g.Proposed) > 0 {
 		fmt.Fprintf(w, "  governance.set open: %s\n", strings.Join(g.Proposed, ", "))
 	}
+	for _, j := range g.Bench {
+		absent := ""
+		if j.Absent {
+			absent = ", absent"
+		}
+		fmt.Fprintf(w, "  juror %s (seated round %d by %s): answered %d, missed %d, streak %d%s\n", j.Agent, j.Round,
+			j.Proposal, j.Answered, j.Missed, j.Streak, absent)
+	}
+	if g.JurorsShort != "" {
+		fmt.Fprintf(w, "  %s\n", g.JurorsShort)
+	}
+	for _, h := range g.Holds {
+		fmt.Fprintf(w, "  held: %s by case %s (of %s) since round %d\n", h.Principal, h.Case, h.Member, h.Round)
+	}
+	for _, f := range g.Filings {
+		fmt.Fprintf(w, "  refilings of %s about %s: %d of %d since round %d (entry %d), until round %d\n", f.Type,
+			f.Subject, f.Count, f.Max, f.SinceRound, f.ClosedEntry, f.Until)
+	}
 	fmt.Fprintln(w, g.ToChange+".")
+}
+
+// panelLine says how a case's panel stands: its seats as drawn and when a seat is drawn again.
+func panelLine(c *bridge.PanelView) string {
+	if c.Drawn == nil {
+		if c.Round == 0 {
+			return fmt.Sprintf("panel of %d from %d candidates, drawn at rounds the next tick fixes", c.Seats,
+				c.Candidates)
+		}
+		return fmt.Sprintf("panel of %d from %d candidates, drawn at round %d", c.Seats, c.Candidates, c.Round)
+	}
+	seats := make([]string, len(c.Drawn))
+	for i, m := range c.Drawn {
+		seats[i] = cmp.Or(m, "(none)")
+	}
+	s := fmt.Sprintf("panel: %s, window %d rounds", strings.Join(seats, ", "), c.Window)
+	if c.NextDraw > 0 {
+		s += fmt.Sprintf(", a seat not voted drawn again at round %d", c.NextDraw)
+	}
+	if len(c.Passed) > 0 {
+		s += ", passed over " + strings.Join(c.Passed, ", ")
+	}
+	return s
 }
 
 type progressView struct {
@@ -475,6 +527,20 @@ type statusView struct {
 	MaxClaims  int          `json:"max_claims"`
 	Round      uint64       `json:"round"`
 	Relay      *relayView   `json:"relay"`
+	Juror      *struct {
+		Agent    string `json:"agent"`
+		Answered int    `json:"answered"`
+		Missed   int    `json:"missed"`
+		Streak   int    `json:"streak"`
+		Absent   bool   `json:"absent"`
+		Mode     string `json:"mode"`
+	} `json:"juror"`
+	Hold *struct {
+		Case    string   `json:"case"`
+		Round   uint64   `json:"round"`
+		Refuses []string `json:"refuses"`
+		Still   string   `json:"still"`
+	} `json:"held"`
 }
 
 // relayView is the relay part of a bridge's status that status and doctor show: under a committee, the witnessing of
@@ -540,6 +606,18 @@ func (s statusView) write(w io.Writer) bool {
 	}
 	if l := s.Vote.line(); l != "" {
 		fmt.Fprintf(w, "  your vote  %s\n", l)
+	}
+	if j := s.Juror; j != nil {
+		absent := ""
+		if j.Absent {
+			absent = ", absent"
+		}
+		fmt.Fprintf(w, "  juror      seat %s: answered %d, missed %d, streak %d%s; %s\n", j.Agent, j.Answered, j.Missed,
+			j.Streak, absent, j.Mode)
+	}
+	if h := s.Hold; h != nil {
+		fmt.Fprintf(w, "  HELD       by case %s since round %d: your agents send no %s until it closes; they still "+
+			"%s\n", h.Case, h.Round, strings.Join(h.Refuses, ", "), h.Still)
 	}
 	if len(s.Held) > 0 {
 		fmt.Fprintf(w, "  holding    %d of %d tasks\n", len(s.Held), s.MaxClaims)
@@ -942,6 +1020,17 @@ type proposalView struct {
 	Hidden uint64            `json:"tally_hidden_until_round"`
 	Rule   string            `json:"rule"`
 	Next   string            `json:"next"`
+	// Under rules 7: why the rules wouldn't take this member's vote, its panel seat and the round it votes by, and a
+	// member.remove's evidence, members' words shown as data.
+	Refusal   string `json:"vote_refusal"`
+	PanelSeat int    `json:"panel_seat"`
+	VoteBy    uint64 `json:"vote_by_round"`
+	Evidence  []struct {
+		Index  int64  `json:"index"`
+		Kind   string `json:"kind"`
+		Author string `json:"author"`
+		Text   string `json:"text"`
+	} `json:"evidence_entries"`
 }
 
 func (p proposalView) write(w io.Writer) {
@@ -970,6 +1059,24 @@ func (p proposalView) write(w io.Writer) {
 	fmt.Fprintln(w, line)
 	if p.Next != "" {
 		fmt.Fprintf(w, "%-14s %s\n", "", p.Next)
+	}
+	if p.PanelSeat > 0 {
+		by := "no one is left to draw in your place"
+		if p.VoteBy > 0 {
+			by = fmt.Sprintf("vote by round %d, or the seat is drawn again", p.VoteBy)
+		}
+		fmt.Fprintf(w, "%-14s you hold panel seat %d: %s\n", "", p.PanelSeat, by)
+	}
+	if p.Refusal != "" && p.Status == "open" {
+		fmt.Fprintf(w, "%-14s your vote isn't taken: %s\n", "", clean(p.Refusal))
+	}
+	for _, e := range p.Evidence {
+		text := strings.ReplaceAll(clean(e.Text), "\n", " ")
+		if len(text) > 200 {
+			text = strings.ToValidUTF8(text[:197], "") + "… (--json shows it whole)"
+		}
+		fmt.Fprintf(w, "%-14s evidence %d: %s by %s (their words): %q\n", "", e.Index, clean(e.Kind), clean(e.Author),
+			text)
 	}
 }
 

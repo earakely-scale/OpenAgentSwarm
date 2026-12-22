@@ -115,8 +115,9 @@ Act in a swarm (--swarm <name> [--agent <id>], or --dir <folder>, picks a member
                                         whose exit and output digest the verdict sends, no text
   oas confirm <c>                       rules 7: confirm a challenge once your bridge's sandboxed re-run of it
                                         ended as it says (--evidence <entry> on challenge cites more entries)
-  oas governance                        rules 7: the governance in force, its open cases, challenges and
-                                        retractions, and how people change it
+  oas governance                        rules 7: the governance in force, its open cases with their holds and
+                                        panels, challenges, retractions, the bench of jurors, the holds and the
+                                        refilings counted, and how people change it
   oas propose goal.set|member.remove|repo.reset|policy.set|rules.set <value> --rationale … | vote <p> yes|no|abstain
                                         (a reset's value is <repo>@<steps to keep>; a policy change's is JSON;
                                         rules.set's is the next rules version, which every member's oas must apply)

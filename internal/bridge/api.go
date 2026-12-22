@@ -56,6 +56,9 @@ func (c Config) claimLimit() int {
 }
 
 func (b *Bridge) claimRefusalLocked(task string) error {
+	if err := b.refuseSendLocked("task.claim", nil); err != nil {
+		return err
+	}
 	limit := b.cfg.claimLimit()
 	var claimed, submitted []string
 	for _, t := range b.st.SortedTasks() {

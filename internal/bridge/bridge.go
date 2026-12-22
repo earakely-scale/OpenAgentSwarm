@@ -562,6 +562,10 @@ type Bridge struct {
 	repairTried       map[string]time.Time
 	offeredChallenges map[string]bool
 	trailerFound      map[string]bool
+	// offeredClosing are the cases, by id and max_round, a juror was woken for as they closed, and panelSeats the
+	// panel seats this member holds on open cases, by case: both this bridge's own (jurors7.go).
+	offeredClosing map[string]bool
+	panelSeats     map[string]int
 	// reversals are the rules-7 challenges the log holds, as this bridge reads them (reversals7.go), by id, and
 	// reversalOrder their ids in log order; openCases the task.retract cases they opened that haven't closed, with
 	// their tasks: all derived from the log. confirmAsked are the challenges this member asked to confirm before its
@@ -625,6 +629,8 @@ type note struct {
 	filed time.Time
 	// quiet marks a note that doesn't wake the agent on its own: it reads it with the next wake for something else.
 	quiet bool
+	// bench marks a note about a case this member sits on: in juror mode only these wake the agent (jurors7.go).
+	bench bool
 }
 
 const goalChanged = "goal.changed"
@@ -1016,6 +1022,7 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 // held.
 func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line int64, store bool) error {
 	tenure, goal, relayBefore, handoff := b.st.Tenure, b.st.GoalVersion, b.st.Policy.Relay, b.st.Handoff != nil
+	held := b.holdLocked()
 	if round, ok := tickRoundOf(m); ok && !b.secondhand && e.Index >= b.tenureBase {
 		b.omitAtTickLocked(e.Index, round)
 	}
@@ -1076,6 +1083,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 		b.noteEffect(e.Index, m, eff)
 		b.noteChallengeLocked(e.Index, e.ID, m, eff)
 		b.noteReversalLocked(e.Index, e.ID, m, eff)
+		b.noteJurorsLocked(e.Index, eff, held)
 		if len(b.alarmKeys) > 0 {
 			b.resolveRepairedLocked()
 		}
@@ -1362,6 +1370,9 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 				"(swarm_tasks), since newcomers earn their vote on those", "")
 		}
 	case "msg.post":
+		if b.noteEvidenceLocked(index, eff) {
+			break
+		}
 		if addressed(eff.To, me, b.st.Members[me], b.st.IsVoter(me)) {
 			add("addressed to you", "")
 		} else if t := b.taskForThread(eff.Thread); t != nil && (t.Claimant == me || t.Creator == me) {
@@ -1390,7 +1401,9 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 			add(why, t.ID)
 		}
 	case "proposal.create":
-		if p := b.st.Proposals[eff.Summary]; p != nil && slices.Contains(p.Electorate, me) {
+		if p := b.st.Proposals[eff.Summary]; p != nil && p.Adjudicator != "" && b.st.RulesIn() >= 7 {
+			b.caseFiledLocked(index, p)
+		} else if p != nil && slices.Contains(p.Electorate, me) {
 			what := "proposal " + p.ID + " (" + p.Type + ")"
 			if p.Reconfirms != "" {
 				what = fmt.Sprintf("proposal %s (%s) re-confirms %s, which conflicted when what it changes moved, "+
@@ -1399,12 +1412,6 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 			if !p.TakesVotes() {
 				add(fmt.Sprintf("%s applies at round %d unless someone in its electorate objects with swarm_contest; "+
 					"read it with swarm_proposal", what, p.MinRound), "")
-				break
-			}
-			if p.Adjudicator != "" && p.Type == "repo.reset" {
-				add(fmt.Sprintf("%s, by round %d. It is a case: its parties (its filer and the first dropped step's "+
-					"worker and accepting reviewers) don't sit on it. %s", b.voteNoteLocked(p, "repo.reset case "+p.ID+
-					" ("+p.Value+")"), p.MaxRound, resetRubric), "")
 				break
 			}
 			add(b.voteNoteLocked(p, what), "")
@@ -1783,6 +1790,7 @@ func (b *Bridge) checkpoints(ctx context.Context) {
 		b.storeUnsavedLocked()
 		if !behind && b.frozen == nil {
 			b.checkReportsLocked()
+			b.checkJurorsLocked()
 		}
 		b.mu.Unlock()
 		if behind {
@@ -2389,6 +2397,12 @@ func (b *Bridge) send(ctx context.Context, action map[string]any, text string, t
 			return Result{}, fmt.Errorf("can't catch up with the swarm before sending: %w", err)
 		}
 	}
+	b.mu.Lock()
+	refused = b.refuseSendLocked(kind, action)
+	b.mu.Unlock()
+	if refused != nil {
+		return Result{}, refused
+	}
 	if kind == "task.claim" || kind == "task.submit" {
 		task, _ := action["task"].(string)
 		b.mu.Lock()
@@ -2610,6 +2624,12 @@ func (b *Bridge) Status() map[string]any {
 	}
 	if p, ok := st.Progress(b.cfg.Agent); ok {
 		out["vote"] = p
+	}
+	if j := b.jurorStatusLocked(); j != nil {
+		out["juror"] = j
+	}
+	if h := b.heldStatusLocked(); h != nil {
+		out["held"] = h
 	}
 	if claim != nil {
 		out["my_claim"] = map[string]any{"task": claim.ID, "title": claim.Title, "claim": claim.Claim,
@@ -3131,9 +3151,22 @@ func (b *Bridge) Proposals() []ProposalView {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	out := []ProposalView{}
+	var rd *entryReader
+	defer func() {
+		if rd != nil {
+			rd.close()
+		}
+	}()
 	for _, p := range b.st.Proposals {
 		v := ProposalView{Proposal: deepCopy(p), Next: b.proposalNextLocked(p)}
 		v.CanVote = p.TakesVotes() && slices.Contains(p.Electorate, b.cfg.Agent)
+		if p.Type == "member.remove" && len(p.Evidence) > 0 && b.st.RulesIn() >= 7 {
+			if rd == nil {
+				rd = b.entries.reader(&b.tree)
+			}
+			v.EvidenceEntries = b.evidenceLocked(rd, p.Evidence, -1)
+		}
+		b.caseVoteLocked(p, &v)
 		v.CanContest = p.Rule != "" && b.contestRefusalLocked(p) == nil
 		if until := b.reconfirmUntilLocked(p); until > 0 {
 			v.ReconfirmUntil, v.CanReconfirm = until, b.st.Round <= until
@@ -3163,6 +3196,13 @@ type ProposalView struct {
 	CanReconfirm   bool   `json:"can_reconfirm,omitempty"`
 	ReconfirmUntil uint64 `json:"reconfirm_until_round,omitempty"`
 	Next           string `json:"next,omitempty"`
+	// Under rules 7: why the rules wouldn't take this member's vote on a case now, or on anything while its
+	// principal is held; the panel seat it holds and the round of the draw that takes the seat back unless it votes
+	// first; and a member.remove's evidence, every entry it cites, read back from the log, as data.
+	VoteRefusal     string         `json:"vote_refusal,omitempty"`
+	PanelSeat       int            `json:"panel_seat,omitempty"`
+	VoteBy          uint64         `json:"vote_by_round,omitempty"`
+	EvidenceEntries []EvidenceView `json:"evidence_entries,omitempty"`
 }
 
 // tallyHiddenUntilLocked is the round from which p's tally shows, or 0 if it shows now. Call with b.mu held.

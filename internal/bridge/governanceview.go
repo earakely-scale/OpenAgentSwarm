@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +14,8 @@ import (
 // governance cases open under (its preset, every knob, and the knobs a governance.set set otherwise, in Overrides),
 // whether a governance.set chose it or it is the base, the audit policy, the open cases with their seats and windows,
 // the challenges still deciding, the retractions, the repairs each repository owes, the governance.set proposals open,
-// and how people change it.
+// the bench with each juror's answer record and why it needs its people (JURORS), the holds, the refilings the cap
+// counts, and how people change it.
 type GovernanceView struct {
 	Rules       int                 `json:"rules"`
 	Chosen      bool                `json:"chosen"`
@@ -25,7 +27,60 @@ type GovernanceView struct {
 	Retractions []RetractionView    `json:"retractions"`
 	Owes        map[string][]string `json:"owes,omitempty"`
 	Proposed    []string            `json:"proposed,omitempty"`
+	Bench       []JurorView         `json:"bench,omitempty"`
+	JurorsShort string              `json:"jurors_short,omitempty"`
+	Holds       []HoldView          `json:"holds,omitempty"`
+	Filings     []FilingView        `json:"filings,omitempty"`
 	ToChange    string              `json:"to_change"`
+}
+
+// JurorView is a seated juror: its agent and principal, the round and juror.seat that seated it, the cases it voted on
+// and those that closed without its vote, how many of those in a row since its last vote, and whether that makes it
+// absent.
+type JurorView struct {
+	Agent     string `json:"agent"`
+	Principal string `json:"principal"`
+	Round     uint64 `json:"round"`
+	Proposal  string `json:"proposal"`
+	Answered  int    `json:"answered"`
+	Missed    int    `json:"missed"`
+	Streak    int    `json:"streak"`
+	Absent    bool   `json:"absent,omitempty"`
+}
+
+// HoldView is a held principal: the removal case that holds it, whose subject is Member, and the round it began.
+type HoldView struct {
+	Principal string `json:"principal"`
+	Case      string `json:"case"`
+	Member    string `json:"member,omitempty"`
+	Round     uint64 `json:"round"`
+}
+
+// FilingView is a case type and subject a dismissal made refilings of until Until: the refilings counted against the
+// cap's Max since, the dismissal's round and entry (a refiling cites an entry logged after it), and the cap's refusal
+// of one now, in the rules' words.
+type FilingView struct {
+	Type        string `json:"type"`
+	Subject     string `json:"subject"`
+	Count       int    `json:"count"`
+	Max         int    `json:"max"`
+	SinceRound  uint64 `json:"since_round"`
+	ClosedEntry int64  `json:"closed_entry"`
+	Until       uint64 `json:"until_round"`
+	Refused     string `json:"refused,omitempty"`
+}
+
+// PanelView is a case's panel: its seats, each one's member in seat order ("" for none) once drawn, the round of its
+// first draw and the window after which a seat whose member hasn't voted is drawn again (both 0 until a tick fixes
+// them), the next draw's round (0 for none due), how many candidates it draws from, and the members passed over.
+type PanelView struct {
+	Seats      int      `json:"seats"`
+	Drawn      []string `json:"drawn,omitempty"`
+	Round      uint64   `json:"round,omitempty"`
+	Window     uint64   `json:"window_rounds,omitempty"`
+	NextDraw   uint64   `json:"next_draw_round,omitempty"`
+	Candidates int      `json:"candidates,omitempty"`
+	Passed     []string `json:"passed,omitempty"`
 }
 
 // GovChallenge is a challenge the governance view lists: one open, or heard with its case still deciding.
@@ -113,5 +168,51 @@ func (b *Bridge) Governance() GovernanceView {
 			v.Owes[name] = r.Owes
 		}
 	}
+	b.benchViewLocked(&v)
+	return v
+}
+
+// benchViewLocked adds the bench, the holds and the refilings to v. Call with b.mu held.
+func (b *Bridge) benchViewLocked(v *GovernanceView) {
+	for _, a := range slices.Sorted(maps.Keys(b.st.Jurors)) {
+		j := b.st.Jurors[a]
+		v.Bench = append(v.Bench, JurorView{Agent: a, Principal: j.Principal, Round: j.Round, Proposal: j.Proposal,
+			Answered: j.Answered, Missed: j.Missed, Streak: j.Streak, Absent: j.Absent()})
+	}
+	v.JurorsShort = JurorsShort(b.st)
+	for _, pr := range slices.Sorted(maps.Keys(b.st.Holds)) {
+		h := b.st.Holds[pr]
+		hv := HoldView{Principal: pr, Case: h.Case, Round: h.Round}
+		if p := b.st.Proposals[h.Case]; p != nil {
+			hv.Member = p.Value
+		}
+		v.Holds = append(v.Holds, hv)
+	}
+	r := v.Governance.Refile
+	for _, key := range slices.Sorted(maps.Keys(b.st.Filings)) {
+		until, refused, ok := b.st.Refiling(key)
+		if !ok || r == nil {
+			continue
+		}
+		f := b.st.Filings[key]
+		typ, subject, _ := strings.Cut(key, "/")
+		fv := FilingView{Type: typ, Subject: subject, Count: f.Count, Max: r.Max, SinceRound: f.SinceRound,
+			ClosedEntry: f.ClosedEntry, Until: until}
+		if refused != nil {
+			fv.Refused = refused.Error()
+		}
+		v.Filings = append(v.Filings, fv)
+	}
+}
+
+// panelViewLocked is case p's panel as a PanelView, or nil for a case without one. Call with b.mu held.
+func (b *Bridge) panelViewLocked(p *state.Proposal) *PanelView {
+	c := p.Panel
+	if c == nil {
+		return nil
+	}
+	v := &PanelView{Seats: c.Seats, Drawn: c.Drawn, Round: c.Round, Window: c.Window, Candidates: len(c.Candidates),
+		Passed: c.Passed}
+	v.NextDraw, _ = b.st.PanelDraw(p.ID)
 	return v
 }

@@ -1294,8 +1294,7 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		}
 	}
 	if s.RulesIn() >= 7 && jurorRefuses(act.Kind) && s.juror(mem.Principal) {
-		return eff, fmt.Errorf("%s holds a juror seat, so its agents send no %s: a juror claims, submits, reviews, "+
-			"reveals, audits, challenges, confirms and vouches for nothing", mem.Principal, act.Kind)
+		return eff, jurorError(mem, act.Kind)
 	}
 	if h := s.Holds[mem.Principal]; h != nil && heldRefuses(act.Kind) {
 		return eff, heldError(mem, h, act.Kind)

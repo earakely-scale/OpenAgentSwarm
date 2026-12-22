@@ -49,6 +49,9 @@ func TestAlarmSeverity(t *testing.T) {
 		`HANDOFF: the log froze for s, and relay r answers this bridge but refuses its posts: it refused the last 3 ` +
 			`with "401 Unauthorized the proof checkpoint doesn't verify \"under\" the host key" and took none since`: "warn",
 		`RELAY r served entry 9 with a receipt that doesn't verify`: "fail",
+		// The bench needing its people is for them to fix, whatever a juror's name says.
+		`JURORS: absent: "fork-fraud" (2 cases in a row closed without its vote). The people must seat jurors, or ` +
+			"replace the absent, by a juror.seat their persons sign": "warn",
 		"SANDBOX: a sandboxed run's processes outlived every attempt to end them (a process of a check or prepare " +
 			"step that started at 10:00:00 still ran after 1m0s of stopping and killing), so this bridge starts no " +
 			"check, push or signed-in turn until it restarts: run oas stop, then oas start": "fail",
