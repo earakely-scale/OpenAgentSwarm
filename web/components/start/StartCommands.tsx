@@ -121,7 +121,7 @@ export function StartCommands({ st, set, u, listed, onDone }: Props) {
                   </>
                 }
               >
-                <Script block={serviceBlock(u, false)} name="Copy the service commands" />
+                <Script block={serviceBlock(u, false, st)} name="Copy the service commands" />
               </Line>
               <Line
                 n={next()}
@@ -170,7 +170,7 @@ export function StartCommands({ st, set, u, listed, onDone }: Props) {
           {close && (
             <Group where="Back on your server" line={`Once ${st.name} exists, so no one else founds a swarm on a host you answer for.`}>
               <Line n={next()} title="Close the host to new swarms" note="The same service, with --allow-create=false. Members' bridges reconnect on their own after the restart.">
-                <Script block={serviceBlock(u, true, true)} name="Copy the commands that close the host" />
+                <Script block={serviceBlock(u, true, st, true)} name="Copy the commands that close the host" />
               </Line>
             </Group>
           )}

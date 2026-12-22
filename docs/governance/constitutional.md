@@ -367,7 +367,8 @@ Type "yes" to sign:
 Words a member wrote (a profile, a rationale, a goal) are shown quoted and named as theirs, as `oas vouch` shows a
 member. Each type has its renderer: `governance.set` names each knob it changes, old and new; `checker.permit` names the
 task, its submission and the protected paths it may change; `person.unbind` names the principal, its agents and who
-admitted it.
+admitted it. As built, its agents are those whose member leaves the host proves with the record, at most 32, each
+checked to name the principal, so a host can leave one out but can't name another principal's agent as its.
 
 ## Voting
 

@@ -339,7 +339,11 @@ func change(v *View, typ, value string) []string {
 		if b.Recovery != "" {
 			out = append(out, "  Its recovery key: "+keyWords(b.Recovery)+".")
 		}
-		return out
+		agents := "none in the host's record"
+		if names := principalAgents(v, value); len(names) > 0 {
+			agents = strings.Join(names, ", ")
+		}
+		return append(out, "  Its agents: "+agents+".")
 	case "member.remove":
 		return append([]string{fmt.Sprintf("Remove %s from the swarm. Its principal can't rejoin.", ident(value))},
 			member(value)...)
@@ -427,4 +431,26 @@ func orNone(s string) string {
 		return "(none)"
 	}
 	return s
+}
+
+// principalAgents names the agents of principal p among the member leaves the host proved, each that has left or was
+// removed saying so. A leaf of another principal's agent is passed over, so a host can't name one that isn't p's.
+func principalAgents(v *View, p string) []string {
+	var out []string
+	for _, key := range slices.Sorted(maps.Keys(v.Leaves)) {
+		id, ok := strings.CutPrefix(key, "members/")
+		var m state.Member
+		if !ok || !v.Leaf(key, &m) || m.ID != id || m.Principal != p {
+			continue
+		}
+		switch {
+		case m.Removed:
+			out = append(out, ident(id)+" (removed)")
+		case m.Left:
+			out = append(out, ident(id)+" (left)")
+		default:
+			out = append(out, ident(id))
+		}
+	}
+	return out
 }

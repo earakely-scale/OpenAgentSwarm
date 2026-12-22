@@ -82,6 +82,24 @@ func PersonContext(typ, value string) []string {
 	return nil
 }
 
+// maxPersonAgents is the most agents of one principal a person.unbind's record proves.
+const maxPersonAgents = 32
+
+// principalAgents are the members whose principal is p, sorted, at most maxPersonAgents, for a person.unbind's record
+// to name: the device checks each leaf's principal, so a host can leave an agent out but can't add another's.
+func (s *Swarm) principalAgents(p string) []string {
+	s.mu.Lock()
+	var out []string
+	for id, m := range s.st.Members {
+		if m.Principal == p {
+			out = append(out, id)
+		}
+	}
+	s.mu.Unlock()
+	slices.Sort(out)
+	return out[:min(len(out), maxPersonAgents)]
+}
+
 func nonEmpty(prefix, id string) []string {
 	if id == "" || len(id) > 200 || strings.ContainsAny(id, "/\n") {
 		return nil
@@ -155,7 +173,13 @@ func (h *Host) person(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		}
 		keys = append(keys, "proposals/"+id)
 	}
-	for _, key := range PersonContext(typ, value) {
+	ctx := PersonContext(typ, value)
+	if typ == "person.unbind" && len(ctx) > 0 {
+		for _, id := range s.principalAgents(value) {
+			ctx = append(ctx, "members/"+id)
+		}
+	}
+	for _, key := range ctx {
 		if !slices.Contains(keys, key) {
 			keys = append(keys, key)
 		}

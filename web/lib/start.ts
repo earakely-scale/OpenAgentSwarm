@@ -40,6 +40,9 @@ export type Start = {
   criteria: string;
   label: string;
   operator: string;
+  /** Who runs a new host and how to reach them, as its description shows every member: its --operator and --contact. */
+  runBy: string;
+  contact: string;
   notes: string;
   /** The step open, 1 to 7: the steps before it are done. */
   step: number;
@@ -86,6 +89,8 @@ export const DEFAULTS: Start = {
   criteria: "",
   label: "",
   operator: "",
+  runBy: "",
+  contact: "",
   notes: "",
   step: 1,
   checked: "",
@@ -108,7 +113,7 @@ export const WINDOWS: Record<Window, { min: number; max: number; label: string; 
 export const NAME_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
 /** A task's title, as the swarm's rules count it: in bytes of UTF-8. */
 export const MAX_TITLE_BYTES = 200;
-export const LIMITS = { goal: 1000, about: 2000, title: 200, body: 2000, criteria: 1000, label: 80, operator: 160, notes: 200, tags: 10, tag: 40, field: 200 };
+export const LIMITS = { goal: 1000, about: 2000, title: 200, body: 2000, criteria: 1000, label: 80, operator: 160, runBy: 80, contact: 160, notes: 200, tags: 10, tag: 40, field: 200 };
 /** The most witnesses a swarm's policy names. */
 export const MAX_WITNESSES = 4;
 
@@ -224,6 +229,15 @@ export function titleProblem(title: string): string | undefined {
 
 export function taskProblem(s: Pick<Start, "title" | "criteria">): string | undefined {
   return titleProblem(s.title) ?? (s.criteria.trim() ? undefined : "Say how a reviewer checks it.");
+}
+
+/** Who runs a new host, as the listing's line on who answers for it says it: "Ada Example (ada@example.org)". */
+export const operatorLine = (s: Pick<Start, "runBy" | "contact">) => [s.runBy.trim(), s.contact.trim() && `(${s.contact.trim()})`].filter(Boolean).join(" ");
+
+/** A change to who runs a new host, carried into the listing's line on who answers for it until the visitor writes
+ * that line themselves. */
+export function runByTo(s: Start, p: Partial<Pick<Start, "runBy" | "contact">>): Partial<Start> {
+  return !s.operator || s.operator === operatorLine(s) ? { ...p, operator: operatorLine({ ...s, ...p }) } : p;
 }
 
 export const operatorProblem = (v: string) => (v.trim() ? undefined : "Say who answers for the host and how to reach them.");
@@ -354,6 +368,8 @@ export function readStored(raw: string | null): Partial<Start> | undefined {
   set("criteria", str("criteria", true, LIMITS.criteria));
   set("label", str("label", false, LIMITS.label));
   set("operator", str("operator", false, LIMITS.operator));
+  set("runBy", str("runBy", false, LIMITS.runBy));
+  set("contact", str("contact", false, LIMITS.contact));
   set("notes", str("notes", false, LIMITS.notes));
   if (typeof r.step === "number" && Number.isInteger(r.step) && r.step >= 1 && r.step <= STEPS) out.step = r.step;
   set("checked", str("checked", false, 300));
@@ -407,6 +423,8 @@ export const another = (s: Start): Start => ({
   os: s.os,
   label: s.label,
   operator: s.operator,
+  runBy: s.runBy,
+  contact: s.contact,
 });
 
 /** The starter task a swarm's founder is offered: a five-minute task any newcomer can do, written from the goal. */
