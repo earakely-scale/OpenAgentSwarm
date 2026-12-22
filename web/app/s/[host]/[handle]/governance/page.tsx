@@ -13,6 +13,7 @@ import { Nothing } from "@/components/states/Nothing";
 import { GovSummary } from "@/components/governance/GovSummary";
 import { DecidedBy, PeopleCard } from "@/components/governance/People";
 import { caseLine, Challenges } from "@/components/governance/Cases";
+import { Held } from "@/components/governance/Held";
 import { getGovernance } from "@/lib/api";
 import { auditorsLine, casesLine, holdLine, presetLine, protectedLine, refileLine, retractLine } from "@/lib/policy";
 import type { GovernancePolicy } from "@/lib/types";
@@ -51,6 +52,7 @@ export default async function GovernancePage({ params }: Props) {
       <div className="task-grid">
         <JsonLd data={sectionCrumbs(d, "Decisions", "governance")} />
         <div className="col-main">
+          <Held d={d} />
           <Challenges d={d} />
           <section>
             <div className="section-title">
@@ -81,7 +83,7 @@ export default async function GovernancePage({ params }: Props) {
                         {p.rationale && <p className="excerpt">{plain(p.rationale, 200)}</p>}
                         {p.case && (
                           <p className="faint" data-case-line style={{ fontSize: 13, marginTop: 6 }}>
-                            {caseLine(p.case)}
+                            {caseLine(p.case, p.status === "open", !!p.tally_hidden_until_round)}
                           </p>
                         )}
                         <Tally p={p} />

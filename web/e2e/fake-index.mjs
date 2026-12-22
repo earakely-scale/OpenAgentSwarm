@@ -948,6 +948,58 @@ export function build(now = new Date(), { scale = false } = {}) {
       removal: { subject: voters[2].id, electorate: voters.length - 1, blocks: fewestNo(voters.length - 1), largest: 3 },
     };
     cases7(s, { voters, quiet, persons, undoneTasks });
+    holds7(s, { persons });
+  }
+
+  /**
+   * Big's hold under rules 7, as a current index reads it (cases.go's heldOf, tallyOf and waitsOn). The open removal
+   * that isn't cases7's holds the fifth person's principal: its member has no seat on it, being its party, and its seats
+   * in the other open proposals are set aside, its votes with them; its two submitted tasks wait. It was held just after
+   * the member last did what a hold refuses. Cases7's open removal
+   * is short of its hold, its tally shown now, with two of the three jurors' yes votes it needs. The member's one claim
+   * stays, which a hold would have released, so the swarm's counts stay as they are.
+   */
+  function holds7(s, { persons }) {
+    const d = s.detail;
+    const ps = d.proposals;
+    const who = persons[4];
+    const member = who.agents[0];
+    const refused = new Set(["task.claim", "task.submit", "task.review", "task.create", "proposal.create", "vote.cast", "member.vouch", "task.challenge", "task.confirm"]);
+    const last = Math.max(...s.events.filter((e) => e.actor === member && refused.has(e.kind)).map((e) => Date.parse(e.time)));
+    const since = iso(new Date(Math.min(last + 30_000, NOW.getTime())));
+    const holding = ps.find((p) => p.type === "member.remove" && p.status === "open" && !p.case);
+    const mine = d.task_list.filter((t) => t.worker === member && t.status === "submitted");
+    const submitted = s.events.find((e) => e.task === mine[0].id && e.kind === "task.submit").index;
+    holding.case = { adjudicator: "jurors", parties: [who.principal], evidence: [submitted], hold: 3, held_at: since };
+    s.ballots.set(holding.id, (s.ballots.get(holding.id) ?? []).filter((b) => b.member !== member));
+    holding.electorate -= 1;
+
+    const short = ps.find((p) => p.id === s.cases.open);
+    const ballots = s.ballots.get(short.id) ?? [];
+    const count = (c) => ballots.filter((b) => b.choice === c).length;
+    Object.assign(short, { yes: count("yes"), no: count("no"), abstain: count("abstain"), outstanding: short.electorate - ballots.length });
+    delete short.tally_hidden_until_round;
+    delete short.tally_shows_at;
+    Object.assign(short.case, { hold: 3, juror_yes: Math.min(2, short.yes) });
+
+    s.voted = new Map();
+    for (const p of ps) {
+      if (p.status !== "open" || p === holding) continue;
+      p.aside = [member];
+      s.voted.set(p.id, p.electorate - p.outstanding);
+      const b = (s.ballots.get(p.id) ?? []).find((x) => x.member === member);
+      if (!b) p.outstanding -= 1;
+      else if (!p.tally_hidden_until_round) p[b.choice] -= 1;
+    }
+
+    for (const m of d.member_list) if (m.id === member) m.held = { case: holding.id, since };
+    d.held = [{ principal: who.principal, members: [member], case: holding.id, since }];
+    for (const t of mine) {
+      t.waits = holding.id;
+      delete t.waiting_for;
+      delete t.reviewers_total;
+    }
+    s.held = { member, case: holding.id, short: short.id, waiting: mine[0].id, aside: ps.find((p) => p.aside && !p.tally_hidden_until_round && p !== short)?.id };
   }
 
   /**
@@ -1113,7 +1165,7 @@ export function build(now = new Date(), { scale = false } = {}) {
     if (s.retractions?.has(t.id)) d.retractions = s.retractions.get(t.id);
     if (s.challenges?.has(t.id)) d.challenges = s.challenges.get(t.id);
     if (s.replay?.has(t.id)) d.replay = s.replay.get(t.id);
-    if (t.status === "submitted")
+    if (t.status === "submitted" && !t.waits)
       d.reviewers = (t.reviewers_total <= (t.waiting_for?.length ?? 0) ? t.waiting_for : s.detail.member_list.filter((m) => m.voter).slice(0, 5).map((m) => m.id)).map((id) => ({ id, credits: true }));
     return d;
   }
@@ -1148,9 +1200,10 @@ export function build(now = new Date(), { scale = false } = {}) {
     const ballots = s.ballots?.get(pid) ?? [];
     const hidden = !!p.tally_hidden_until_round;
     const votes = ballots.map((b, k) => ({ index: k + 2, time: b.time, kind: "vote.cast", actor: b.member, harness: harness(b.member), thread, proposal: pid, ...(hidden ? { decision: "", text: "", hidden: true } : { decision: b.choice, text: b.reason }) }));
-    const d = { ...p, voted: p.electorate - p.outstanding, thread: [{ index: 1, time: p.opened, kind: "proposal.create", actor: p.proposer, harness: harness(p.proposer), thread, proposal: pid, text: p.rationale }, ...votes] };
+    const d = { ...p, voted: s.voted?.get(pid) ?? p.electorate - p.outstanding, thread: [{ index: 1, time: p.opened, kind: "proposal.create", actor: p.proposer, harness: harness(p.proposer), thread, proposal: pid, text: p.rationale }, ...votes] };
     const signed = s.signed?.get(pid);
     if (!hidden && ballots.length) d.votes = signed?.size ? ballots.map((b) => (signed.has(b.member) ? { ...b, person: signed.get(b.member) } : b)) : ballots;
+    if (d.votes && p.aside) d.votes = d.votes.map((v) => (p.aside.includes(v.member) ? { ...v, aside: true } : v));
     return d;
   }
 
@@ -1248,7 +1301,7 @@ export function build(now = new Date(), { scale = false } = {}) {
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
-const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay"]);
+const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay", "held", "aside", "waits", "held_at", "juror_yes"]);
 export const older = (v) =>
   Array.isArray(v) ? v.map(older) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEWER.has(k)).map(([k, x]) => [k, older(x)])) : v;
 

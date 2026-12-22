@@ -34,6 +34,7 @@ import { storyOf } from "@/lib/taskstory";
 import type { Detail, Related, TaskDetail } from "@/lib/types";
 import { proposalHref } from "@/lib/logPaths";
 import { Replayed, Retracted, TaskChallenges } from "@/components/governance/Cases";
+import { WaitsNotice } from "@/components/governance/Held";
 import attempts from "@/components/Attempts.module.css";
 
 export const revalidate = 30;
@@ -182,6 +183,7 @@ export default async function TaskPage({ params }: Props) {
         {task.undone?.length ? <Undone d={d} task={task} /> : null}
         {task.retractions?.length ? <Retracted d={d} task={task} /> : null}
         {task.replay ? <Replayed d={d} replay={task.replay} /> : null}
+        {task.waits && task.status === "submitted" ? <WaitsNotice d={d} waits={task.waits} /> : null}
         {(reviewable || work) && (
           <p className="task-actions" style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 8 }}>
             {reviewable && (
