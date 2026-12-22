@@ -92,6 +92,13 @@ func TestRetract7ReadsRefuseAHeldMember(t *testing.T) {
 			t.Fatalf("a held member's getter says %v", err)
 		}
 	}
+	j := w.by["m02"]
+	sameRefusal(t, w.st.CanConfirm(j.id, cid), w.confirm(j, cid))
+	_, err = w.challenge(j, t2, w.st.Tasks[t2].Submission.Entry)
+	sameRefusal(t, w.st.CanChallenge(j.id, t2), err)
+	if err == nil || !strings.Contains(err.Error(), "holds a juror seat") {
+		t.Fatalf("a juror's challenge: %v", err)
+	}
 	w.dismissCase(pid)
 	w.noHolds()
 	sameRefusal(t, w.st.CanConfirm(h.id, cid), nil)

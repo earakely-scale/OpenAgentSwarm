@@ -53,7 +53,7 @@ func (s *State) CanConfirm(member, cid string) error {
 }
 
 // reverser is member when it may send kind, a challenge or a confirmation, at all: rules 7 with retraction on, from a
-// current member whose principal isn't held.
+// current member whose principal holds no juror seat and isn't held, checked in that order as Apply checks them.
 func (s *State) reverser(member, kind string) (*Member, error) {
 	if s.RulesIn() < 7 {
 		return nil, fmt.Errorf("rules %d reads no task.challenge or task.confirm; rules 7 does", s.RulesIn())
@@ -62,8 +62,8 @@ func (s *State) reverser(member, kind string) (*Member, error) {
 	if mem == nil || mem.Left || mem.Removed {
 		return nil, fmt.Errorf("%s isn't a current member", member)
 	}
-	if h := s.Holds[mem.Principal]; h != nil {
-		return nil, heldError(mem, h, kind)
+	if err := s.SendRefusal(member, kind); err != nil {
+		return nil, err
 	}
 	if s.retractOn() == nil {
 		return nil, errors.New("retraction is off: policy.governance's retract.k is 0")
