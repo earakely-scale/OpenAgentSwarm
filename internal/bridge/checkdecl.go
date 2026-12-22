@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
 // CheckFile is where a swarm repository declares the check its reviewers' bridges run on each code submission. The
@@ -103,7 +105,7 @@ func ParseCheckDecl(data []byte) (CheckDecl, error) {
 	globs := func(key string) ([]string, error) {
 		list, err := strs(key)
 		for _, p := range list {
-			if err := checkGlob(p); err != nil {
+			if err := state.CheckPathPattern(p); err != nil {
 				return nil, fmt.Errorf("%s: %s %q: %w", CheckFile, key, p, err)
 			}
 		}
@@ -215,11 +217,11 @@ func checkEnvName(name string) error {
 }
 
 // checkHomeRead says why pattern isn't a path a check may read under the person's home, or nil: a path from the home
-// folder, as checkGlob takes them but with ** only as its last segment (the folder and all it holds), that neither
-// is nor holds nor lies in a credential folder (credentialPaths), and reaches into ~/Library, which holds the
-// person's data and their apps' logins, only to name a cache there: Library/Caches/<name>, its name spelled out.
+// folder, as state.CheckPathPattern takes them but with ** only as its last segment (the folder and all it holds),
+// that neither is nor holds nor lies in a credential folder (credentialPaths), and reaches into ~/Library, which holds
+// the person's data and their apps' logins, only to name a cache there: Library/Caches/<name>, its name spelled out.
 func checkHomeRead(pattern string) error {
-	if err := checkGlob(pattern); err != nil {
+	if err := state.CheckPathPattern(pattern); err != nil {
 		return errors.New("give a path from your home folder, such as .m2/repository or .gradle/caches/**")
 	}
 	pat := strings.Split(strings.ToLower(pattern), "/")
@@ -281,23 +283,6 @@ func startsWith(pat, segs []string) bool {
 	}
 	ok, _ := path.Match(pat[0], segs[0])
 	return ok && startsWith(pat[1:], segs[1:])
-}
-
-// checkGlob says why pattern isn't a protected path, or nil: a path from the repository's root, slash-separated, whose
-// segments may use *, ? and [...], and ** for any number of segments.
-func checkGlob(pattern string) error {
-	if pattern == "" || strings.HasPrefix(pattern, "/") || strings.HasSuffix(pattern, "/") {
-		return errors.New("give a path from the repository's root, such as scripts/check.sh or scripts/**")
-	}
-	for _, seg := range strings.Split(pattern, "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			return errors.New("a path's segments can't be empty, . or ..")
-		}
-		if _, err := path.Match(seg, ""); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Protects reports whether the declaration protects file, a path from the repository's root: a pattern protects the

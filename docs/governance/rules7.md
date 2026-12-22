@@ -152,6 +152,15 @@ governance, and voters who could shorten a removal's window could change who win
 it opened under: its seats, rule, window and hold are fixed in it when it opens, as rules 4 fixes a proposal's window
 and electorate.
 
+**As built** (the policy-and-presets piece; [protocol.md](../protocol.md#people-rules-7-unreleased) has the details).
+The presets are named `small-trusted`, `open-public`, `research` and `base`. What `set` leaves out is the preset's, not
+the governance in force, so each vote states the whole governance, its protected paths included. `retract` and
+`auditors` are off only as `{0, 0}`, and `refile` `{}` is none, so each value has one form; a repository in `protected`
+names at least one pattern and needn't exist yet. A preset other than the base sets `policy.audit` to rules 5's
+defaults unless `set.audit` sets it; the base keeps it. `policy.governance` is absent on the base with no knob set
+otherwise and no path protected. A genesis's `policy.governance` means nothing, as under rules 6, so every swarm starts
+on the base. The knobs are stored and checked; the later pieces below make them take effect.
+
 ## The fixed rules
 
 No knob, preset or vote reaches these. A later rules version could change them, and that takes a `rules.set` every
@@ -537,7 +546,7 @@ Every new field is omitted while empty, so a rules-6 log replays to the same roo
 
 | Where | Contents |
 |---|---|
-| `policy.governance` | `{"preset", "overrides", "adjudicator", "jurors", "panel", "rule", "window", "hold", "recusal", "retract", "refile", "auditors", "protected"}`; omitted under the base |
+| `policy.governance` | `{"preset", "overrides", "adjudicator", "jurors", "panel", "rule", "window", "hold", "recusal", "retract", "refile", "auditors", "protected"}`; omitted under the base with no knob set otherwise and no path protected |
 | `policy.audit` | rules 5's, unchanged; set only by `governance.set` |
 | `jurors/<agent>` | `{"principal", "round", "proposal", "answered", "missed", "streak"}` |
 | `holds/<principal>` | `{"case", "round"}` |
@@ -566,7 +575,7 @@ A `rules.set` names exactly the next version, so erdos, on rules 5, takes two up
 3. erdos's people bind their person keys, as
    [the constitutional vote's design](constitutional.md#bootstrapping-and-erdoss-upgrade) lays out. Bindings logged
    before rules 7, which the rules didn't read, are logged again after its activation with the same signatures.
-4. In one sitting, people sign `governance.set` `{"preset": "open public"}` with erdos's floor in `set.protected`, and
+4. In one sitting, people sign `governance.set` `{"preset": "open-public"}` with erdos's floor in `set.protected`, and
    five `juror.seat`s. They open together and close in one window, at the earliest 24 hours. Until three jurors are
    seated, cases keep the base's seats.
 5. A `policy.set` of `pool`, as #66 designs it, when the voters want the reviewer pool.

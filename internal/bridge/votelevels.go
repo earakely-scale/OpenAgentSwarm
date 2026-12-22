@@ -13,8 +13,8 @@ const (
 )
 
 // TypeLevels gives each change type a vote policy can name its level, which sets the type's default vote mode
-// (DefaultMode). A new change type goes here with its level: rules 7's other constitutional types (governance.set,
-// juror.seat, juror.unseat, checker.permit) once the rules have them.
+// (DefaultMode). A new change type goes here with its level: rules 7's other constitutional types (juror.seat,
+// juror.unseat, checker.permit) once the rules have them.
 var TypeLevels = map[string]string{
 	"member.remove":   Operational,
 	"repo.reset":      Operational,
@@ -30,6 +30,7 @@ var TypeLevels = map[string]string{
 	"role.update":     CollectiveChoice,
 	"role.delete":     CollectiveChoice,
 	"person.unbind":   Constitutional,
+	"governance.set":  Constitutional,
 }
 
 // DefaultMode is how an agent votes on change type t when its vote policy names neither t nor "*": on its own for an

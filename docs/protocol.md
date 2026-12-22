@@ -1062,7 +1062,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `swarm`, `name`, `goal`, `goal_version`, `goal_history` | Identity and the goal with its history |
 | `description`, `tags`, `license`, `terms` | From the genesis; omitted when empty |
 | `join` | `mode`, and `salt` and `key` when set |
-| `policy` | `listed`, `voting`, `min_open_rounds`, `max_open_rounds`, `lease_rounds`, and when set `standbys`, `relay`, `witnesses`, `witness_quorum`, rules 4's `windows`, `tenure_rounds`, `dormancy_rounds`, `sponsor_rounds`, `goal_cooldown_rounds`, `extension_rounds`, `reconfirm_rounds`, `upgrade_lapse_rounds`, `beacon` and `review`, and rules 5's `committee`, `vouching` and `audit`, and rules 6's `federation` |
+| `policy` | `listed`, `voting`, `min_open_rounds`, `max_open_rounds`, `lease_rounds`, and when set `standbys`, `relay`, `witnesses`, `witness_quorum`, rules 4's `windows`, `tenure_rounds`, `dormancy_rounds`, `sponsor_rounds`, `goal_cooldown_rounds`, `extension_rounds`, `reconfirm_rounds`, `upgrade_lapse_rounds`, `beacon` and `review`, and rules 5's `committee`, `vouching` and `audit`, rules 6's `federation`, and rules 7's `governance` ([People (rules 7, unreleased)](#people-rules-7-unreleased)) |
 | `host_key`, `host_n`, `host_last` | The host's key and its tick chain |
 | `founder` | The founder's id |
 | `members` | By id: `id`, `key`, `principal`, `harness`, `profile`, `roles`, `joined_at`, `accepted`, `voter_accepted` (omitted when 0), `sent_back`, `reviews`, `left` and `removed` (omitted when false), `n`, `last`, `last_active_round`; under rules 3 also `credits`, `sponsor`, `voter`, `voter_since_round`, `qualified_at`, `sponsored` and `last_sponsored_round`, and under rules 4 `custodial`, `joined_round`, `rules_support` and `peer_description`, and under rules 5's vouching `vouched`, `vouched_round`, `vouchers`, `vouches_given` and `vouch_forfeit`, each omitted when empty |
@@ -2520,8 +2520,9 @@ onto rules 7 before its later pieces are built. Builds under `go test` apply it,
 `rules.set 7` or `oas create --rules 7`. It does everything rules 6 does, the same way, adds the people behind
 principals to the state, and has them decide constitutional proposals with their signatures
 ([governance/constitutional.md](governance/constitutional.md), "The person key" and "Voting";
-`formal/people/People.tla` models both). `conformance/state7/people/` and `conformance/state7/constitutional/` pin what
-follows.
+`formal/people/People.tla` models both), among them the swarm's governance
+([governance/rules7.md](governance/rules7.md#the-policy-object), "The policy object"). `conformance/state7/people/`,
+`conformance/state7/constitutional/` and `conformance/state7/governance/` pin what follows.
 
 **State.** `people/<principal>` = `{"key", "recovery", "round", "admitted_by"}`: the binding's keys as texts, each
 omitted when empty, the round it last changed, and the principal that admitted its first key (omitted for the root).
@@ -2545,9 +2546,10 @@ the principal's next binding is a first binding again, admitted anew. A member n
 `strike` drops each counted vote the replaced key signed (by `signed`, below) from every open proposal, keeping the
 seat, so the person signs again with the key bound now.
 
-**`person.unbind`** (a change type, `value` a principal with a person key bound) takes a binding away. It is the one
-constitutional type so far: opened by a lead whose principal has a person key bound, with its person's signature, it
-takes no re-confirm (a conflicted one is proposed again) and is decided by the people rule (below). Its precondition
+**`person.unbind`** (a change type, `value` a principal with a person key bound) takes a binding away. It is
+constitutional, as `governance.set` (below) is: opened by a lead whose principal has a person key bound, with its
+person's signature, it takes no re-confirm (a conflicted one is proposed again) and is decided by the people rule
+(below). Its precondition
 leaf is `person/<principal>`, the key bound. Applied, the binding goes and its keys are retired, the votes its key
 signed are struck from every open proposal, and the subject's agents leave the other open constitutional proposals;
 since that changes their seats, the open proposals are decided again in the same entry, until no unbind applies.
@@ -2600,6 +2602,37 @@ same way by a delegation, a leave and a key recovery, since no agent made that v
 or none, keeps rules 4's handling. A `strike` or an unbind that drops such a vote from a seat a custodial agent took,
 on a type custodial principals don't vote on, takes the seat out too, as rules 4 would have at the move. A removal there keeps rules 4's handling too: it is a case the swarm decides about
 the principal, not an act of its agent.
+
+**`governance.set`** (a change type) sets the swarm's governance, a constitutional change opened, signed and decided as
+`person.unbind` is; its precondition leaves are `policy/audit` and `policy/governance`. Its `value` is
+`{"preset", "set"}`, read by exact names. `preset` is `small-trusted`, `open-public`, `research` or `base`, whose knobs
+are rules 7's table's ([the policy object](governance/rules7.md#the-policy-object)): `base` takes the swarm's
+`member.remove` window and its `policy.audit` as they stand, and the others set `policy.audit` to rules 5's defaults.
+`set`, which may be omitted or null, holds the knobs set otherwise, each omitted or null for the preset's:
+`adjudicator` (`electorate`, `panel`, `jurors` or `panel+jurors`), `jurors` (0, or 3 to 15), `panel` (0, or 5 to 15),
+`rule` (`majority` or `two-thirds`), `window` (`{"min", "max"}`, 1 ≤ min ≤ max ≤ 576,000), `hold` (0 to `jurors`),
+`recusal` (a bool), `retract` (`{"k", "confirm_rounds"}`: 0 and 0 for off, else k 1 to 7 within 1,200 to 201,600
+rounds), `refile` (`{"max", "rounds"}`: max 0 to 3 within 28,800 to 2,016,000 rounds, `{}` for none), `audit` (rules
+5's audit policy and its ranges, `{}` for its defaults), `auditors` (`{"permille", "window_rounds"}`: 0 and 0 for off,
+else 1 to 1000 within 1,200 to 201,600 rounds) and `protected` (a repository's name, which needn't exist yet, → 1 to
+64 path patterns of at most 200 bytes, as `.oas/check.toml` takes them). What `set` leaves out is the preset's, never
+the governance in force, so each `governance.set` states all of it, its protected paths included. The result must meet
+rules 7's combinations: `hold` is 0 unless jurors sit (`jurors` or `panel+jurors`), which need `jurors` of at least 3
+while the others need 0; `panel` and `panel+jurors` need `panel` of at least 5 while the others need 0; and `panel`
+alone needs a `refile` with `max` at most 1. Applied, it sets `policy.audit`, absent for rules 5's defaults, and
+`policy.governance` = `{"preset", "overrides", "adjudicator", "jurors", "panel", "rule", "window", "hold", "recusal",
+"retract", "refile", "auditors", "protected"}`: `overrides` the knobs whose value differs from the preset's, in that
+order with `audit` after `refile` and compared with rules 5's defaults filled in, omitted when none; `refile` omitted
+for none and `protected` when empty. On the base with no knob set otherwise and no path protected
+`policy.governance` is absent, as in a swarm that never voted one. The knobs are stored and checked so far: rules 7's
+later pieces, the cases, jurors, holds, retractions, auditors and the checker floor, read them, and until they are
+built every swarm decides as on the base.
+
+**Policy under rules 7.** A `policy.set` refuses `audit`, which only `governance.set` sets, and a `windows` entry for
+`member.remove` or `repo.reset`, the case types; the constitutional types and `task.retract` have no window a policy
+names, and `governance` is no field of it. One opened before rules 7 activated that carries either conflicts when it
+would apply, with that refusal as its result. A genesis's `policy.governance`, a child's taken by `child.create`
+included, means nothing, in any case and of any type, as under rules 6: every swarm starts on the base.
 
 **Bindings logged again.** Since the rules before 7 keep bindings unread, rules 7's state starts with no people. Once
 it activates, the bridge of each principal's first current agent that isn't custodial logs the bindings its log holds

@@ -136,6 +136,8 @@ type Policy struct {
 	BackupRelay *Relay `json:"backup_relay,omitempty"`
 	// Federation is a rules-6 parent's policy for its children (fed6.go).
 	Federation *Federation `json:"federation,omitempty"`
+	// Governance is rules 7's governance, which only a governance.set sets; none on the base (governance7.go).
+	Governance *Governance `json:"governance,omitempty"`
 }
 
 // genesis5 is Genesis as rules 1 to 5 read it, without rules 6's parent and parent_url: those rules don't know them,
@@ -178,6 +180,33 @@ func (p policy5) policy() Policy {
 	q.Audit, q.Committee, q.Vouching, q.Claims, q.NextRelay, q.BackupRelay = p.Audit, p.Committee, p.Vouching,
 		p.Claims, p.NextRelay, p.BackupRelay
 	return q
+}
+
+// policy6 is Policy as a genesis holds it from rules 6 on, without rules 7's governance: every swarm starts on rules
+// 7's base, so a genesis's governance, in any case and of any type, means nothing, as under rules 6.
+type policy6 struct {
+	policy5
+	Federation *Federation `json:"federation,omitempty"`
+}
+
+func (p policy6) policy() Policy {
+	q := p.policy5.policy()
+	q.Federation = p.Federation
+	return q
+}
+
+// decodeGenesis6 reads a genesis on rules 6 or later by exact names (readAction), its policy as policy6.
+func decodeGenesis6(a proto.Action) (Genesis, error) {
+	var g6 struct {
+		genesis5
+		Policy    policy6 `json:"policy"`
+		Parent    string  `json:"parent,omitempty"`
+		ParentURL string  `json:"parent_url,omitempty"`
+	}
+	err := readAction(a, &g6)
+	g := g6.genesis(g6.Policy.policy())
+	g.Parent, g.ParentURL = g6.Parent, g6.ParentURL
+	return g, err
 }
 
 // policy4 is Policy as rules 4 reads it, without rules 5's fields.
@@ -247,9 +276,7 @@ func DecodeGenesis(a proto.Action) (Genesis, error) {
 		if err := exactEntry(a); err != nil {
 			return Genesis{}, err
 		}
-		var g Genesis
-		err := readAction(a, &g)
-		return g, err
+		return decodeGenesis6(a)
 	}
 	if old.Rules == 5 {
 		var g5 struct {
