@@ -13,8 +13,9 @@ import (
 // Rules 7's challenges and task.retract (docs/governance/rules7.md, "Reversals"): a member challenges an accepted task,
 // others confirm, and once retract.k principals stand behind the challenge the rules open a task.retract case, which
 // only its seats decide; a challenge or a confirmation changes no task. Every case is seated from the electorate less
-// the parties, ties and jurors' principals or from the bench (seatCase, jurors7.go), as every rules-7 case is. held
-// is the seam the hold will fill.
+// the parties, ties and jurors' principals, from a panel drawn from it or from the bench (seatCase, jurors7.go), as
+// every rules-7 case is, and a case refiled after a dismissal is capped (panels7.go). held is the seam the hold will
+// fill.
 //
 // Evidence names entries by log index, which a replica checks against the citing entry's own: the state is all a
 // replica holds and keeps no entry's id.
@@ -109,8 +110,11 @@ func (s *State) challenge(index int64, id string, mem *Member, act proto.Action)
 	if err := s.standsBehind(mem, t, nil); err != nil {
 		return t.ID, "", err
 	}
-	if n := s.filings(mem.ID); n >= maxFilings {
+	if n := s.openFilings(mem.ID); n >= maxFilings {
 		return t.ID, "", fmt.Errorf("you have %d challenges and cases open, the most a member has at a time", n)
+	}
+	if _, _, err := s.refiling("task.retract", t.ID); err != nil { // no challenge waits for a case that can't open
+		return t.ID, "", err
 	}
 	cid := ShortID("c-", id)
 	if _, dup := s.Challenges[cid]; dup {
@@ -252,8 +256,8 @@ func (s *State) behind(c *Challenge) []string {
 	return out
 }
 
-// filings counts member's open challenges and the open cases it filed.
-func (s *State) filings(member string) int {
+// openFilings counts member's open challenges and the open cases it filed.
+func (s *State) openFilings(member string) int {
 	n := 0
 	for _, c := range s.Challenges {
 		if c.By == member && c.Status == "open" {
@@ -269,9 +273,14 @@ func (s *State) filings(member string) int {
 }
 
 // openCase opens challenge c's task.retract case at the entry id, index, with the challenger as its filer, seated as
-// seatCase seats a case. A case no seat could pass is refused, and with it the entry.
+// seatCase seats a case. A case no seat could pass is refused, and with it the entry, as is a refiling the cap refuses
+// (checkRefile): the case cites the challenge's entries and its confirmations'.
 func (s *State) openCase(index int64, id string, c *Challenge) (string, error) {
 	t := s.Tasks[c.Task]
+	refiled, err := s.checkRefile("task.retract", t.ID, c.cites())
+	if err != nil {
+		return "", err
+	}
 	p := &Proposal{ID: ShortID("p-", id), Type: "task.retract", Value: t.ID, Proposer: c.By, OpenedAt: s.Round,
 		Votes: map[string]string{}, Status: "open", Pre: s.GoalVersion, Thread: id, OpenedEntry: index,
 		Preconditions: s.preconditions("task.retract", t.ID), Evidence: c.Evidence}
@@ -283,6 +292,7 @@ func (s *State) openCase(index int64, id string, c *Challenge) (string, error) {
 		return "", errors.New("proposal id collision")
 	}
 	s.insertProposal(p)
+	s.countRefile(refiled)
 	return p.ID, nil
 }
 

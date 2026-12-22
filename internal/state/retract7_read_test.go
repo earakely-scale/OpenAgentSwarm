@@ -37,7 +37,7 @@ func TestRetract7ReadsSayWhatTheRulesRefuse(t *testing.T) {
 	sameRefusal(t, w.st.CanChallenge(o[0].id, tid), nil)
 	cid, err := w.challenge(o[0], tid, sub)
 	mustOK(t, err)
-	if n, most := w.st.Filings(o[0].id); n != 1 || most != maxFilings {
+	if n, most := w.st.OpenFilings(o[0].id); n != 1 || most != maxFilings {
 		t.Fatalf("filings %d of %d", n, most)
 	}
 	_, err = w.challenge(o[1], tid, sub)

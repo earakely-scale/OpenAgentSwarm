@@ -3564,6 +3564,10 @@
           "relay": {
             "type": "string",
             "description": "The relay members reach the host through, when the policy names one."
+          },
+          "governance": {
+            "description": "Who decides the swarm's cases and how, under rules 7. Left out for a swarm on the base with nothing set otherwise, and before rules 7.",
+            "$ref": "#/components/schemas/GovernancePolicy"
           }
         },
         "required": [
@@ -3572,6 +3576,179 @@
           "min_open_seconds",
           "max_open_seconds",
           "lease_seconds"
+        ]
+      },
+      "GovernancePolicy": {
+        "type": "object",
+        "description": "Who decides a swarm's cases (removals, retractions of accepted tasks and repository resets) and how, as rules 7's policy.governance holds it: the preset a constitutional vote picked, the knobs it set otherwise, and every knob's value. Durations are in seconds.",
+        "properties": {
+          "preset": {
+            "type": "string",
+            "enum": [
+              "small-trusted",
+              "open-public",
+              "research",
+              "base"
+            ],
+            "description": "The preset the vote picked: small-trusted (a few people's own agents), open-public (a swarm strangers join), research (a bed run to measure) or base (rules 5 as it stands, before a swarm picks one)."
+          },
+          "overrides": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The knobs the vote set otherwise than its preset, by field name, in the rules' order; their values are in the fields beside."
+          },
+          "adjudicator": {
+            "type": "string",
+            "enum": [
+              "electorate",
+              "panel",
+              "jurors",
+              "panel+jurors"
+            ],
+            "description": "Who decides a case: electorate (the voters, as before rules 7), panel (principals drawn for the case), jurors (members seated by a constitutional vote) or panel+jurors (a panel and the jurors as one body)."
+          },
+          "jurors": {
+            "type": "integer",
+            "description": "How many jurors sit on a case; 0 when none do."
+          },
+          "panel": {
+            "type": "integer",
+            "description": "How many principals are drawn for a case's panel; 0 when no panel sits."
+          },
+          "rule": {
+            "type": "string",
+            "enum": [
+              "majority",
+              "two-thirds"
+            ],
+            "description": "How many of a case's seats must vote yes: majority or two-thirds."
+          },
+          "window": {
+            "description": "How long a case stays open.",
+            "$ref": "#/components/schemas/PolicyWindow"
+          },
+          "hold": {
+            "type": "integer",
+            "description": "How many jurors' yes votes on a removal hold its subject, whose agents then can't work, propose or vote until the case is decided; 0 is off."
+          },
+          "recusal": {
+            "type": "boolean",
+            "description": "Whether principals linked to a case's subject by a vouch sit it out."
+          },
+          "retract": {
+            "description": "When a challenge to an accepted task becomes a retraction case.",
+            "$ref": "#/components/schemas/PolicyRetract"
+          },
+          "refile": {
+            "description": "A cap on filing a case again; left out when there is none.",
+            "$ref": "#/components/schemas/PolicyRefile"
+          },
+          "auditors": {
+            "description": "Auditors drawn for accepted tasks.",
+            "$ref": "#/components/schemas/PolicyAuditors"
+          },
+          "protected": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Protected checker paths by repository, as .oas/check.toml writes them: a submission changes one only with a people-signed permit."
+          }
+        },
+        "required": [
+          "preset",
+          "adjudicator",
+          "jurors",
+          "panel",
+          "rule",
+          "window",
+          "hold",
+          "recusal",
+          "retract",
+          "auditors"
+        ]
+      },
+      "PolicyWindow": {
+        "type": "object",
+        "description": "How long a case stays open at least and at most.",
+        "properties": {
+          "min_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long a case stays open at least."
+          },
+          "max_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long a case stays open at most."
+          }
+        },
+        "required": [
+          "min_seconds",
+          "max_seconds"
+        ]
+      },
+      "PolicyRetract": {
+        "type": "object",
+        "description": "When a challenge to an accepted task becomes a retraction case.",
+        "properties": {
+          "k": {
+            "type": "integer",
+            "description": "How many principals must stand behind a challenge, its challenger counted, for it to become a retraction case; 0 is off."
+          },
+          "confirm_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long the others have to confirm it; 0 when retraction is off."
+          }
+        },
+        "required": [
+          "k",
+          "confirm_seconds"
+        ]
+      },
+      "PolicyRefile": {
+        "type": "object",
+        "description": "A cap on filing a case again.",
+        "properties": {
+          "max": {
+            "type": "integer",
+            "description": "The most times a case may be filed again within seconds."
+          },
+          "seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The span max counts within."
+          }
+        },
+        "required": [
+          "max",
+          "seconds"
+        ]
+      },
+      "PolicyAuditors": {
+        "type": "object",
+        "description": "Auditors drawn for accepted tasks.",
+        "properties": {
+          "permille": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Of every thousand accepted tasks, how many get an auditor; 0 is off."
+          },
+          "window_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long an auditor has to answer; 0 when auditors are off."
+          }
+        },
+        "required": [
+          "permille",
+          "window_seconds"
         ]
       },
       "People": {

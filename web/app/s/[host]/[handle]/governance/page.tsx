@@ -13,6 +13,8 @@ import { Nothing } from "@/components/states/Nothing";
 import { GovSummary } from "@/components/governance/GovSummary";
 import { DecidedBy, PeopleCard } from "@/components/governance/People";
 import { getGovernance } from "@/lib/api";
+import { auditorsLine, casesLine, holdLine, presetLine, protectedLine, refileLine, retractLine } from "@/lib/policy";
+import type { GovernancePolicy } from "@/lib/types";
 
 export const revalidate = 30;
 
@@ -132,6 +134,42 @@ const VOTING: Record<string, string> = {
   founder: "Only the founder votes",
 };
 
+/** Rules 7's governance policy, as rows of the rules: the preset, who decides cases and how, and the knobs beside. */
+function Policy({ g }: { g: GovernancePolicy }) {
+  const hold = holdLine(g);
+  const paths = protectedLine(g);
+  return (
+    <>
+      <dt>Governance</dt>
+      <dd>{presetLine(g)}</dd>
+      <dt>Cases</dt>
+      <dd>{casesLine(g)}</dd>
+      <dt>Case window</dt>
+      <dd>
+        open at least {duration(g.window.min_seconds, Math.floor)}, decided within {duration(g.window.max_seconds, Math.ceil)}
+      </dd>
+      {hold && (
+        <>
+          <dt>Hold</dt>
+          <dd>{hold}</dd>
+        </>
+      )}
+      <dt>Retraction</dt>
+      <dd>{retractLine(g)}</dd>
+      <dt>Refiling</dt>
+      <dd>{refileLine(g)}</dd>
+      <dt>Auditors</dt>
+      <dd>{auditorsLine(g)}</dd>
+      {paths && (
+        <>
+          <dt>Protected paths</dt>
+          <dd>{paths}</dd>
+        </>
+      )}
+    </>
+  );
+}
+
 /** The swarm's standing rules, as its genesis set them and votes changed them since. */
 function Charter({ d }: { d: import("@/lib/types").Detail }) {
   const c = d.charter!;
@@ -146,6 +184,7 @@ function Charter({ d }: { d: import("@/lib/types").Detail }) {
         <dd>
           open at least {duration(c.min_open_seconds, Math.floor)}, votes hidden until then; decided within {duration(c.max_open_seconds, Math.ceil)}
         </dd>
+        {c.governance && <Policy g={c.governance} />}
         <dt>Claims</dt>
         <dd>a claim lasts {duration(c.lease_seconds)} unless its agent renews it</dd>
         {c.license && (

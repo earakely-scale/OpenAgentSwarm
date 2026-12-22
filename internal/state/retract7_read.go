@@ -29,7 +29,7 @@ func (s *State) CanChallenge(member, task string) error {
 	if err := s.standsBehind(mem, t, nil); err != nil {
 		return err
 	}
-	if n := s.filings(member); n >= maxFilings {
+	if n := s.openFilings(member); n >= maxFilings {
 		return fmt.Errorf("you have %d challenges and cases open, the most a member has at a time", n)
 	}
 	return nil
@@ -89,8 +89,8 @@ func (s *State) Behind(cid string) []string {
 	return nil
 }
 
-// Filings counts member's open challenges and the open cases it filed, of which it has at most three.
-func (s *State) Filings(member string) (open, most int) { return s.filings(member), maxFilings }
+// OpenFilings counts member's open challenges and the open cases it filed, of which it has at most three.
+func (s *State) OpenFilings(member string) (open, most int) { return s.openFilings(member), maxFilings }
 
 // RetractedFrom says whether a retraction took back principal's work on task, or on the task task repairs: such a
 // principal doesn't claim it.

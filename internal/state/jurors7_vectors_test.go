@@ -83,6 +83,15 @@ func (w *pw) removal(a *actor, subject string) string {
 	return pid
 }
 
+// refiled is removal citing the entry logged last: a refiling within refile.rounds of a dismissal cites one logged
+// after it.
+func (w *pw) refiled(a *actor, subject string) string {
+	w.t.Helper()
+	pid, err := w.fileRemoval(a, subject, w.index-1)
+	mustOK(w.t, err)
+	return pid
+}
+
 // answers fails unless agent's juror record is answered, missed and streak.
 func (w *pw) answers(agent string, answered, missed, streak int) {
 	w.t.Helper()
@@ -377,18 +386,23 @@ func jurorsVectors() []vector {
 			w.electorateIs(none, "m00", "m01", "m02", "m03", "m04") // a case keeps its seats as jurors sit
 		}},
 		{"jurors/the electorate: under the base a case sits on every voter but its parties and the jurors' " +
-			"principals, by two-thirds, and under panel and panel+jurors as a short bench does until panels are " +
-			"built", func(c *vctx) {
-			w := c.jurorWorld(6)
-			w.jurors("m00", "m01", "m02")
-			base := w.removal(w.founder, "m04")
-			w.wantCase(base, adjElectorate, ruleMargin, false)
-			w.electorateIs(base, "m03", "m05")
-			w.govern(gov("research", map[string]any{"rule": ruleMajority}))
-			panel := w.removal(w.by["m03"], "m05")
-			w.wantCase(panel, adjElectorate, ruleMargin, false)
-			w.electorateIs(panel, "founder", "m04")
-		}},
+			"principals, by two-thirds, and under panel+jurors on the bench with a panel drawn from those voters",
+			func(c *vctx) {
+				w := c.jurorWorld(6)
+				w.jurors("m00", "m01", "m02")
+				base := w.removal(w.founder, "m04")
+				w.wantCase(base, adjElectorate, ruleMargin, false)
+				w.electorateIs(base, "m03", "m05")
+				w.govern(gov("research", map[string]any{"rule": ruleMajority}))
+				w.post(w.founder, w.by["m04"]) // a panel is drawn from members who answer, not the dormant
+				panel := w.removal(w.by["m03"], "m05")
+				w.wantCase(panel, adjPanelJurors, ruleMajority, false)
+				w.electorateIs(panel, "m00", "m01", "m02")
+				if c := w.p(panel).Panel; c == nil || c.Seats != 2 || !slices.Equal(c.Candidates, []string{"founder",
+					"m04"}) {
+					w.t.Fatalf("the panel: %+v", c)
+				}
+			}},
 		{"jurors/the bench: with three or more jurors seated a case sits on every juror but the parties', by the " +
 			"governance's rule, with no dormant seat, and keeps its seats as the bench grows", func(c *vctx) {
 			w := c.jurorWorld(7)
@@ -411,7 +425,7 @@ func jurorsVectors() []vector {
 		{"jurors/a bench case one juror or none could sit on doesn't open; one two sit on opens with N three, and " +
 			"passes only both saying yes", func(c *vctx) {
 			w := c.jurorWorld(6)
-			w.govern(gov("small-trusted", nil))
+			w.govern(gov("small-trusted", map[string]any{"refile": map[string]any{}})) // m00's removal filed thrice
 			w.jurors("m00", "m01", "m02")
 			w.wantRefused(w.proposeErr(w.by["m01"], "member.remove", "m00"), "would sit on 1 of the bench's 3 jurors")
 			split := w.removal(w.founder, "m00") // a member's filing leaves out only the member
@@ -449,7 +463,7 @@ func jurorsVectors() []vector {
 			w.tickTo(w.p(off).MinRound)
 			w.want(off, "rejected")
 			w.govern(gov("open-public", nil))
-			on := w.removal(w.by["m04"], "m05")
+			on := w.refiled(w.by["m04"], "m05")
 			w.wantCase(on, adjJurors, ruleMajority, false, "m00", "m01")
 			w.electorateIs(on, "m02", "m03")
 		}},
@@ -529,7 +543,7 @@ func jurorsVectors() []vector {
 			w.want(pid, "open")
 			w.tickTo(p.MaxRound)
 			w.want(pid, "applied")
-			last := w.removal(w.founder, "m05") // m03 and m04 still away
+			last := w.refiled(w.founder, "m05") // m03 and m04 still away
 			mustOK(c.t, w.vote(w.by["m00"], last, "yes"))
 			w.cast(last, "no", w.by["m01"], w.by["m02"])
 			w.tickTo(w.p(last).MaxRound - 1)

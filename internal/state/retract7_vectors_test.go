@@ -312,7 +312,7 @@ func retractVectors() []vector {
 			w.challenged(o[0], ts[3]) // a dismissed case doesn't
 			w.forced(w.st.Challenges[c2].CloseRound + 1)
 			w.wantChallenge(c2, "lapsed")
-			if n := w.st.filings(o[0].id); n != 2 {
+			if n := w.st.openFilings(o[0].id); n != 2 {
 				c.t.Fatalf("%d filings open, want 2", n)
 			}
 		}},
@@ -511,7 +511,7 @@ func retractVectors() []vector {
 				c.t.Fatalf("the task the majority retracted: %+v", t)
 			}
 		}},
-		{"retract/under a jurors or a panel adjudicator, with no juror or panel to sit yet, a case is a short " +
+		{"retract/under a jurors or a panel+jurors adjudicator, with fewer than three jurors seated, a case is a short " +
 			"bench's, two-thirds, whatever the governance's rule", func(c *vctx) {
 			w := c.retractWorld(9, 0)
 			retract := Retract{K: 1, ConfirmRounds: DayRounds}
@@ -523,8 +523,7 @@ func retractVectors() []vector {
 			o := w.outsiders(t1, t2)
 			for _, tid := range []string{t1, t2} {
 				if tid == t2 {
-					w.govern(gov("base", map[string]any{"adjudicator": "panel", "panel": 5, "rule": "majority",
-						"refile": map[string]any{"max": 1, "rounds": DayRounds}, "retract": retract}))
+					w.govern(gov("research", map[string]any{"rule": "majority", "retract": retract}))
 				}
 				pid := w.heard(w.challenged(o[0], tid))
 				if p := w.p(pid); p.Rule != ruleMargin || p.Adjudicator != "electorate" {

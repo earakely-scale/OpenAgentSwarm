@@ -840,3 +840,31 @@ func TestPeopleTallyFollowsTheRulesUnderRules7(t *testing.T) {
 		t.Fatalf("the rules-6 proposal after the move: %+v, before %+v", after, before)
 	}
 }
+
+// A proposal's people show their counts by the replay's own reading of its tally, never by the swarm's view a page was
+// built from, which can trail the replay: one the replay has seen decided shows its votes with its decision.
+func TestPeopleCountsHideByTheReplaysOwnTally(t *testing.T) {
+	st, _ := peopleWorld()
+	a := newPeopleAcc()
+	g := &govReplay{st: st, acc: &govAcc{people: a}}
+	p := &state.Proposal{ID: "p-unbind", Type: "person.unbind", Rule: "people", Value: "anon:0000000000000004",
+		Proposer: "founder", Electorate: []string{"alice", "bob", "founder"}, PersonSeats: []string{"bob", "founder"},
+		Votes: map[string]string{"bob": "yes", "founder": "yes"}, ProposerSigned: true, Status: "open",
+		MinRound: st.Round + 10, Signed: map[string]state.SignedVote{
+			"bob": {Round: st.Round - 1, Key: "fp-bob"}, "founder": {Round: st.Round - 1, Key: "fp-founder"}}}
+	st.Proposals[p.ID] = p
+	a.ruled[p.ID] = true
+	hidden := ProposalPeople{Constitutional: true, ProposedByPerson: true, Seats: 2, CheckedBy: checkedByRules}
+	if got := g.shownPeople(p.ID); got == nil || *got != hidden {
+		t.Fatalf("an open proposal before its min round shows %+v, want %+v", got, hidden)
+	}
+	st.Round, p.Status = p.MinRound, "applied"
+	shown := hidden
+	shown.Yes, shown.DecidedBy = 2, "people"
+	if got := g.shownPeople(p.ID); got == nil || *got != shown {
+		t.Fatalf("the applied proposal shows %+v, want %+v", got, shown)
+	}
+	if got := g.shownPeople("p-none"); got != nil {
+		t.Fatalf("a proposal the replay hasn't read shows %+v", got)
+	}
+}
