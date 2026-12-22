@@ -401,6 +401,14 @@ func (b *Bridge) api() http.Handler {
 		}
 		j(w, out)
 	})
+	mux.HandleFunc("GET /charter", func(w http.ResponseWriter, r *http.Request) {
+		c, err := b.Charter(r.Context())
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, c)
+	})
 	mux.HandleFunc("GET /proposals", func(w http.ResponseWriter, r *http.Request) { j(w, b.Proposals()) })
 	mux.HandleFunc("GET /root", func(w http.ResponseWriter, r *http.Request) {
 		root, n := b.Root()

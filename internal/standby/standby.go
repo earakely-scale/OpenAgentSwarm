@@ -108,6 +108,12 @@ func OpenWitnessed(dir, name, url, drandURL string, tickEvery time.Duration, wit
 // OpenLimited is OpenWitnessed whose host holds the members of the swarms it takes over to limits, as a host does.
 func OpenLimited(dir, name, url, drandURL string, tickEvery time.Duration, witnessURL, witnessVKey string,
 	limits host.Limits) (*Standby, error) {
+	return OpenOperated(dir, name, url, drandURL, tickEvery, witnessURL, witnessVKey, limits, host.Operator{})
+}
+
+// OpenOperated is OpenLimited whose host's description names its operator, as a host's does.
+func OpenOperated(dir, name, url, drandURL string, tickEvery time.Duration, witnessURL, witnessVKey string,
+	limits host.Limits, op host.Operator) (*Standby, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "swarms"), 0o700); err != nil {
 		return nil, err
 	}
@@ -140,7 +146,7 @@ func OpenLimited(dir, name, url, drandURL string, tickEvery time.Duration, witne
 	}
 	h, err := host.New(host.Config{Dir: filepath.Join(dir, "host"), Name: name, URL: strings.TrimSuffix(url, "/"),
 		Key: key, DrandURL: drandURL, AllowCreate: false, TickEvery: tickEvery, WitnessURL: witnessURL,
-		WitnessVKey: witnessVKey, HoldLoaded: true, Limits: limits})
+		WitnessVKey: witnessVKey, HoldLoaded: true, Limits: limits, Operator: op})
 	if err != nil {
 		return nil, err
 	}
