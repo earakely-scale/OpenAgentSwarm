@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -141,8 +142,8 @@ func TestGovernanceFromALog(t *testing.T) {
 	var swarm Detail
 	get("/v1/swarms/"+r.id, &swarm)
 	if i := slices.IndexFunc(swarm.Repositories, func(x Repo) bool { return x.Name == "lib" }); i < 0 ||
-		len(swarm.Repositories[i].ResetVotes) != 1 || swarm.Repositories[i].ResetVotes[0] != (ResetVote{Proposal: reset,
-		At: task.Undone[0].At, Kept: 0, Dropped: 1}) {
+		!reflect.DeepEqual(swarm.Repositories[i].ResetVotes, []ResetVote{{Proposal: reset, At: task.Undone[0].At, Kept: 0,
+			Dropped: 1}}) {
 		t.Errorf("the repository's resets: %+v", swarm.Repositories)
 	}
 	rationale := fmt.Sprintf("Step 1 of lib (task %s, head %s) was retracted: challenge %s by founder was confirmed "+

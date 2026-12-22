@@ -533,6 +533,8 @@ type Detail struct {
 	Charter *Charter `json:"charter,omitempty"`
 	// People are the principals whose person key the log binds, as the index checked them (people.go).
 	People *People `json:"people,omitempty"`
+	// Challenges are rules 7's challenges of accepted tasks, newest first, at most MaxChallenges (cases.go).
+	Challenges []Challenge `json:"challenges,omitempty"`
 }
 
 // Charter is a swarm's standing rules, for someone deciding whether to join.
@@ -683,6 +685,9 @@ type Task struct {
 	// WaitingFor names the first members who may review its waiting submission, ReviewersTotal how many may.
 	WaitingFor     []string `json:"waiting_for,omitempty"`
 	ReviewersTotal int      `json:"reviewers_total,omitempty"`
+	// Under rules 7: how many times a case retracted it, and for a repair task the task whose retraction it repairs.
+	Retracted int    `json:"retracted,omitempty"`
+	Repairs   string `json:"repairs,omitempty"`
 }
 
 // Proposal is one governance proposal with its tally.
@@ -706,6 +711,8 @@ type Proposal struct {
 	TallyShowsAt     string `json:"tally_shows_at,omitempty"`
 	// People is what its people did, once the index has read it (people.go).
 	People *ProposalPeople `json:"people,omitempty"`
+	// Case is what rules 7 adds to a removal, a retraction or a reset: who seats it and who it is about (cases.go).
+	Case *Case `json:"case,omitempty"`
 }
 
 // tallyHiddenUntil is the round from which p's tally shows, or 0 if it shows now: the bridges' rule.
@@ -724,6 +731,8 @@ type Repo struct {
 	Resets     int         `json:"resets,omitempty"`
 	ResetVotes []ResetVote `json:"reset_votes,omitempty"`
 	Commits    []Commit    `json:"commits"`
+	// Owes are the repair tasks rules-7 retractions opened that aren't accepted yet.
+	Owes []string `json:"owes,omitempty"`
 }
 
 // MaxResetVotes bounds the resets a repository lists, the latest kept.
@@ -735,6 +744,8 @@ type ResetVote struct {
 	At       string `json:"at,omitempty"`
 	Kept     int    `json:"kept"`
 	Dropped  int    `json:"dropped"`
+	// Returned are the dropped steps' tasks a rules-7 fair reset sent back to their workers to rebase.
+	Returned []string `json:"returned,omitempty"`
 }
 
 // Commit is a commit on a repository's logged head, credited from its trailers and the task it closed.
@@ -1146,12 +1157,14 @@ func (t snap) detail(now uint64) Detail {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	heard := heardBy(st)
 	for _, id := range ids {
 		p := st.Proposals[id]
 		yes, no, abst, out := p.Tally()
 		v := Proposal{ID: p.ID, Type: p.Type, Value: clip(p.Value, 500), Status: p.Status, Yes: yes, No: no,
 			Abstain: abst, Outstanding: out, Proposer: p.Proposer, Rationale: clipWords(p.Rationale, 500),
-			Opened: roundTime(p.OpenedAt), Electorate: len(p.Electorate), Result: clip(p.Result, 300)}
+			Opened: roundTime(p.OpenedAt), Electorate: len(p.Electorate), Result: clip(p.Result, 300),
+			Case: caseOf(p, heard)}
 		if until := tallyHiddenUntil(st, p); until > 0 {
 			v.Yes, v.No, v.Abstain, v.TallyHiddenUntil, v.TallyShowsAt = 0, 0, 0, until, roundTime(until)
 		}
@@ -1165,13 +1178,14 @@ func (t snap) detail(now uint64) Detail {
 	for _, n := range names {
 		r := st.Repos[n]
 		rp := Repo{Name: r.Name, Head: r.Head, Steps: len(r.Steps), Resets: len(r.Resets),
-			Commits: append([]Commit{}, t.commits[n]...)}
+			Commits: append([]Commit{}, t.commits[n]...), Owes: slices.Clone(r.Owes)}
 		for _, rs := range r.Resets[max(0, len(r.Resets)-MaxResetVotes):] {
 			rp.ResetVotes = append(rp.ResetVotes, ResetVote{Proposal: rs.Proposal, At: roundTime(rs.Round), Kept: rs.Kept,
-				Dropped: len(rs.Dropped)})
+				Dropped: len(rs.Dropped), Returned: slices.Clone(rs.Returned)})
 		}
 		d.Repositories = append(d.Repositories, rp)
 	}
+	d.Challenges = challengesOf(st, "", MaxChallenges)
 	status := t.b.Status()
 	d.Integrity.Entries = st.Entries
 	if cp, ok := status["checkpoint"].(map[string]any); ok {

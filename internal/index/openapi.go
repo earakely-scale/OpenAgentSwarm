@@ -286,6 +286,8 @@ var rfc3339 = map[string]bool{
 	"StepLife.at": true, "StepLife.dropped": true, "SearchHit.time": true, "Step.at": true, "MemberLife.joined": true, "StandbyCheck.checked": true,
 	"HostStatus.read": true, "Reversal.at": true, "DroppedStep.accepted_at": true, "ReopenedTask.accepted_at": true,
 	"Removal.opened": true, "Removal.closed": true, "Removal.cited_at": true, "Person.since": true, "BindingChange.at": true,
+	"Challenge.opened": true, "Challenge.closes": true, "ChallengeConfirmation.at": true, "CasePanel.drawn_at": true,
+	"Retraction.at": true, "Replay.until": true,
 }
 
 var enums = map[string][]string{
@@ -325,6 +327,8 @@ var enums = map[string][]string{
 	"GovernancePolicy.preset":      {"small-trusted", "open-public", "research", "base"},
 	"GovernancePolicy.adjudicator": {"electorate", "panel", "jurors", "panel+jurors"},
 	"GovernancePolicy.rule":        {"majority", "two-thirds"},
+	"Challenge.status":             {"open", "heard", "lapsed"},
+	"Case.adjudicator":             {"electorate", "panel", "jurors", "panel+jurors"},
 }
 
 func buildSpec() *object {
@@ -668,6 +672,13 @@ var typeDocs = map[string]string{
 	"PolicyRetract":    "When a challenge to an accepted task becomes a retraction case.",
 	"PolicyRefile":     "A cap on filing a case again.",
 	"PolicyAuditors":   "Auditors drawn for accepted tasks.",
+
+	"Challenge":             "A rules-7 challenge of an accepted task: who says its work is wrong, the entries they cite, the members confirming it, and what became of it.",
+	"ChallengeConfirmation": "One member's task.confirm of a challenge.",
+	"Case":                  "What rules 7 adds to a proposal that is a case: a member's removal, a task's retraction or a repository's reset, which only the seats the swarm's governance gives it decide.",
+	"CasePanel":             "A case's panel: seats drawn with drand's randomness from the members who would otherwise sit, a seat whose member doesn't vote in time drawn again.",
+	"Retraction":            "An applied retraction of a task: the case, and the accepted submission it took back.",
+	"Replay":                "A step a rules-7 fair reset sent back to its worker to rebase.",
 }
 
 // A field's description, keyed by its type and its JSON name.
@@ -1494,4 +1505,52 @@ var fieldDocs = map[string]string{
 	"PolicyRefile.seconds":          "The span max counts within.",
 	"PolicyAuditors.permille":       "Of every thousand accepted tasks, how many get an auditor; 0 is off.",
 	"PolicyAuditors.window_seconds": "How long an auditor has to answer; 0 when auditors are off.",
+
+	"Detail.challenges":      "Under rules 7, its challenges of accepted tasks, newest first, the latest 100: a member says an accepted task's work is wrong, others confirm, and once the governance's retract.k principals stand behind it a retraction case opens.",
+	"Task.retracted":         "Under rules 7, how many times a case retracted it.",
+	"Task.repairs":           "Under rules 7, for a repair task a retraction opened, the task whose retraction it repairs.",
+	"Proposal.case":          "Under rules 7, for a removal, a retraction or a reset: who seats it, its parties and the entries its filing cites; left out for any other proposal.",
+	"Repo.owes":              "Under rules 7, the repair tasks retractions opened on it that aren't accepted yet; while one is owed, the task it repairs can't be challenged again.",
+	"ResetVote.returned":     "Under rules 7, the tasks of the dropped steps it sent back to their workers to rebase, each worker's credit standing meanwhile.",
+	"TaskDetail.retractions": "Under rules 7, each case that retracted it, oldest first: an applied retraction reopens the task and takes back its worker's credit.",
+	"TaskDetail.challenges":  "Under rules 7, its challenges, newest first, the latest 100.",
+	"TaskDetail.replay":      "Under rules 7, while a fair reset has sent it back to its worker to rebase: that worker and until when its credit stands.",
+
+	"Challenge.id":            "Its id: c- and the first ten hex digits of its entry's digest.",
+	"Challenge.task":          "The accepted task it challenges.",
+	"Challenge.by":            "The member that challenged it.",
+	"Challenge.evidence":      "The log indexes of the entries it cites, 1 to 10, each logged before it: typically the challenger's post naming the head, the file and lines, and a command with its log.",
+	"Challenge.opened":        "When it was logged.",
+	"Challenge.closes":        "When its window to confirm it ends; an open challenge lapses after.",
+	"Challenge.confirmations": "Each member's confirmation, in the order logged.",
+	"Challenge.behind":        "How many principals stand behind it: its challenger's and each confirmer's. Its case opens once that reaches the governance's retract.k.",
+	"Challenge.status":        "open while it takes confirmations, heard once its case opened, or lapsed: its window ended short of retract.k, or its task's accept was taken back otherwise.",
+	"Challenge.case":          "The task.retract case it opened, once heard.",
+
+	"ChallengeConfirmation.by":       "The member that confirmed it; it counts for that member's principal.",
+	"ChallengeConfirmation.evidence": "The log indexes of the entries it cites, 0 to 10.",
+	"ChallengeConfirmation.at":       "When it was logged.",
+
+	"Case.adjudicator": "Who seats it: electorate (the swarm's voters), panel (members drawn from them), jurors, or panel+jurors.",
+	"Case.parties":     "Its parties' principals, sorted, none of which has a seat on it: for a retraction those behind the challenge, the task's worker's and each accepting reviewer's.",
+	"Case.evidence":    "The log indexes of the entries its filing cites.",
+	"Case.challenge":   "For a retraction, the challenge that opened it.",
+	"Case.unheard":     "Whether it closed with no side at its quorum: its seats didn't answer.",
+	"Case.recused":     "The members tied to its parties that were left out of its seats, sorted.",
+	"Case.short_bench": "Whether it sits on the base's seats and decides by two-thirds, since fewer than three jurors are seated.",
+	"Case.panel":       "Its panel, under the panel and panel+jurors adjudicators.",
+
+	"CasePanel.seats":          "How many seats it has.",
+	"CasePanel.drawn":          "Each seat's member, in seat order; empty for a seat no candidate was left for.",
+	"CasePanel.passed":         "The members drawn and passed over for not voting in time, in that order.",
+	"CasePanel.drawn_at":       "When its seats were first drawn.",
+	"CasePanel.redraw_seconds": "How long a seat's member has to vote before the seat is drawn again.",
+
+	"Retraction.case":       "The task.retract case that retracted it.",
+	"Retraction.at":         "When it applied.",
+	"Retraction.worker":     "The worker whose accepted submission it took back; that worker's principal can't claim the task again.",
+	"Retraction.submission": "The log index of the submission it took back.",
+
+	"Replay.worker": "The worker, whose credit and accepted count for the task stand meanwhile.",
+	"Replay.until":  "Until when: an accept by then replaces the old one, and after it they go back.",
 }
