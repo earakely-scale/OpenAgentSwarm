@@ -2,21 +2,26 @@ package state
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"testing"
 )
 
 // TestRemovalSeatsMatchesOpened checks, over random logs on rules 4 to 7, that every member.remove a log opens gets
-// the electorate RemovalSeats gave for its member just before, and no third.
+// the electorate RemovalSeats gave for its member just before, and no third. Under the race detector it stops at four
+// removals per rules version: the jobs without it replay every log.
 func TestRemovalSeatsMatchesOpened(t *testing.T) {
 	type seated struct{ agents, dormant []string }
-	logs := 40
-	if testing.Short() {
+	logs, enough := envInt("OAS_PROPERTY_SEATS", 40), 0
+	switch {
+	case raceEnabled && os.Getenv("OAS_PROPERTY_SEATS") == "":
+		enough = 4
+	case testing.Short():
 		logs = 8
 	}
 	for rules := 4; rules <= RulesVersion; rules++ {
 		cases, dormant := 0, 0
-		for seed := uint64(1); seed <= uint64(logs); seed++ {
+		for seed := uint64(1); seed <= uint64(logs) && (enough == 0 || cases < enough); seed++ {
 			g := newGen4(seed, rules)
 			seen := map[string]bool{}
 			for id := range g.st.Proposals {
@@ -57,8 +62,12 @@ func TestRemovalSeatsMatchesOpened(t *testing.T) {
 				}
 			}
 		}
-		if cases < logs {
-			t.Fatalf("rules %d: only %d member.remove proposals opened in %d logs", rules, cases, logs)
+		want := logs
+		if enough > 0 {
+			want = enough
+		}
+		if cases < want {
+			t.Fatalf("rules %d: only %d member.remove proposals opened, want %d", rules, cases, want)
 		}
 		t.Logf("rules %d: %d removals opened, %d with dormant seats", rules, cases, dormant)
 	}
