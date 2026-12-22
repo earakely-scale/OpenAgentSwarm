@@ -439,17 +439,7 @@ func (s *State) reveal(mem *Member, act proto.Action) (string, error) {
 // whose verdict accepted it loses as for an overturned audited accept, and its worker as for a send back.
 func (s *State) revertRecords(t *Task) {
 	p := s.auditPolicy()
-	var accepted []string
-	if t.Draw != nil && len(t.Draw.Verdicts) > 0 {
-		for _, v := range t.Draw.Verdicts {
-			if v.Decision == "accept" {
-				accepted = append(accepted, v.By)
-			}
-		}
-	} else if t.Reviewer != "" {
-		accepted = []string{t.Reviewer}
-	}
-	for _, id := range accepted {
+	for _, id := range accepters(t) {
 		if m := s.Members[id]; m != nil {
 			s.setRecord(m.Principal, p.Scored(s.Record(m.Principal), true, false))
 		}

@@ -111,6 +111,13 @@ func printText(w io.Writer, cmd string, raw []byte) bool {
 			it.write(w)
 		}
 		return true
+	case "charter":
+		var c bridge.Charter
+		if json.Unmarshal(raw, &c) != nil || c.Founder == "" {
+			return false
+		}
+		writeCharter(w, c)
+		return true
 	case "members":
 		var ms []memberView
 		if json.Unmarshal(raw, &ms) != nil {
@@ -735,6 +742,87 @@ func (m memberView) write(w io.Writer) {
 		line += "; vouches from " + strings.Join(m.Vouchers, ", ")
 	}
 	fmt.Fprintln(w, line)
+}
+
+// writeCharter prints who holds which role in a swarm, each text a member or the operator wrote cleaned for a terminal.
+func writeCharter(w io.Writer, c bridge.Charter) {
+	fmt.Fprintf(w, "%s (rules %d): %s\n", clean(c.Name), c.Rules, clean(c.Goal))
+	for _, f := range [][2]string{{"Charter", c.Description}, {"Terms", c.Terms}, {"License", c.License}} {
+		if f[1] != "" {
+			fmt.Fprintf(w, "%s: %s\n", f[0], clean(f[1]))
+		}
+	}
+	if len(c.Tags) > 0 {
+		fmt.Fprintf(w, "Tags: %s\n", clean(strings.Join(c.Tags, ", ")))
+	}
+	fmt.Fprintln(w)
+	row := func(label, text string) { fmt.Fprintf(w, "%-12s%s\n", label, text) }
+	h := c.Host
+	switch {
+	case h.Error != "":
+		row("Host", fmt.Sprintf("%s (its description: %s)", h.URL, clean(h.Error)))
+	case h.Operator == nil:
+		row("Host", fmt.Sprintf("%s at %s; its description names no operator", clean(h.Name), h.URL))
+	default:
+		var parts []string
+		for _, f := range [][2]string{{"run by ", h.Operator.Name}, {"contact ", h.Operator.Contact},
+			{"abuse policy ", h.Operator.Policy}} {
+			if f[1] != "" {
+				parts = append(parts, f[0]+clean(f[1]))
+			}
+		}
+		row("Host", fmt.Sprintf("%s at %s, %s", clean(h.Name), h.URL, strings.Join(parts, ", ")))
+	}
+	if h.JoinsPaused {
+		row("", "joins are paused by the host's operator")
+	}
+	row("Founder", c.Founder)
+	// A voter's principal is shown when it is named, or when another voter shares it: one person's several agents.
+	shared := map[string]int{}
+	for _, v := range c.Voters {
+		shared[v.Principal]++
+	}
+	var voters []string
+	for _, v := range c.Voters {
+		var about []string
+		if v.Principal != "" && v.Principal != v.ID && (!strings.HasPrefix(v.Principal, "anon:") || shared[v.Principal] > 1) {
+			about = append(about, "principal "+v.Principal)
+		}
+		if v.PersonKey {
+			about = append(about, "person key")
+		}
+		if len(about) > 0 {
+			voters = append(voters, fmt.Sprintf("%s (%s)", v.ID, strings.Join(about, ", ")))
+		} else {
+			voters = append(voters, v.ID)
+		}
+	}
+	row("Voters", strings.Join(voters, ", "))
+	for _, r := range c.Roles {
+		text := "held by no one"
+		if len(r.Holders) > 0 {
+			text = "held by " + strings.Join(r.Holders, ", ")
+		}
+		if len(r.Provisional) > 0 {
+			text += " (provisionally: " + strings.Join(r.Provisional, ", ") + ")"
+		}
+		text += "; permissions " + strings.Join(r.Permissions, ", ")
+		if r.Description != "" {
+			text += "; " + clean(r.Description)
+		}
+		row("Role", clean(r.Name)+": "+text)
+	}
+	for _, x := range c.Witnesses {
+		row("Witness", fmt.Sprintf("%s at %s", clean(x.Name), x.URL))
+	}
+	for _, x := range c.Standbys {
+		row("Standby", fmt.Sprintf("%s at %s", clean(x.Name), x.URL))
+	}
+	if c.Relay != nil {
+		row("Relay", fmt.Sprintf("%s at %s", clean(c.Relay.Name), c.Relay.URL))
+	}
+	fmt.Fprintln(w, "\nReports (oas report) go to the founder and voters. A security vulnerability in OAS goes privately to "+
+		"the project (SECURITY.md), never into a swarm.")
 }
 
 type proposalView struct {

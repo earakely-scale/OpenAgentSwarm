@@ -94,6 +94,10 @@ func newGen4(seed uint64, rules int) *gen {
 }
 
 func (g *gen) randomStep4(a *gActor) {
+	if g.st.retractOn() != nil && g.chance(0.12) { // only once retraction is on, so the logs before it are as they were
+		g.randomChallenge(a)
+		return
+	}
 	if g.cfg.rules >= 7 && g.chance(0.3) {
 		g.randomPeople(a)
 		return
