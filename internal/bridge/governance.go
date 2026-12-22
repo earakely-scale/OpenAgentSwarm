@@ -25,8 +25,8 @@ func CheckProposal(rules int, typ, reconfirms string) error {
 		return fmt.Errorf("%s is a rules-4 change type, and this swarm runs rules %d (a rules.set proposal moves it "+
 			"on)", typ, rules)
 	}
-	if typ == "person.unbind" && rules < 7 {
-		return fmt.Errorf("person.unbind is a rules-7 change type, and this swarm runs rules %d", rules)
+	if (typ == "person.unbind" || typ == "governance.set") && rules < 7 {
+		return fmt.Errorf("%s is a rules-7 change type, and this swarm runs rules %d", typ, rules)
 	}
 	return nil
 }

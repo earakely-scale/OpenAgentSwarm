@@ -36,10 +36,10 @@ HEX64 = re.compile(r"^[0-9a-f]{64}\Z")
 RESERVED = {"system", "user", "owner", "admin", "host", "anthropic", "openai", "google", "claude", "codex", "gemini"}
 SPACE = set("\t\n\v\f\r \x85\xa0     　") | {chr(c) for c in range(0x2000, 0x200b)}
 MARGIN = {"member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind",
-          "child.adopt", "parent.set", "person.unbind"}
+          "child.adopt", "parent.set", "person.unbind", "governance.set"}
 
 # Rules 7's constitutional change types, which only people decide; each opens for a day and closes within a week.
-CONSTITUTIONAL = {"person.unbind"}
+CONSTITUTIONAL = {"person.unbind", "governance.set"}
 # Rules 7's people rule (constitutional.md, "Voting"): its dormancy and late-quorum extension are fixed by the rules'
 # text, and a person signature counts for a day after the round it names.
 PEOPLE = "people"
@@ -135,6 +135,18 @@ POLICY5 = extend(POLICY4, committee=ptr(COMMITTEE), vouching=ptr(VOUCHING), audi
                  next_relay=ptr(RELAY), backup_relay=ptr(RELAY))
 FEDERATION = struct(settle_rounds=UINT, anchor_standbys=ptr(INT), pending_anchors=INT, max_children=INT)
 POLICY6 = extend(POLICY5, federation=ptr(FEDERATION))
+# Rules 7's governance.set value (rules7.md, "The policy object"): a preset, and the knobs it sets otherwise.
+RETRACT = struct(k=INT, confirm_rounds=UINT)
+REFILE = struct(max=INT, rounds=UINT)
+AUDITORS = struct(permille=UINT, window_rounds=UINT)
+GOV_KNOBS = struct(adjudicator=ptr(STR), jurors=ptr(INT), panel=ptr(INT), rule=ptr(STR), window=ptr(WINDOW),
+                   hold=ptr(INT), recusal=ptr(BOOL), retract=ptr(RETRACT), refile=ptr(REFILE), audit=ptr(AUDIT),
+                   auditors=ptr(AUDITORS), protected=mapof(listof(STR)))
+GOV_SET = struct(preset=STR, set=ptr(GOV_KNOBS))
+ADJUDICATORS = ("electorate", "panel", "jurors", "panel+jurors")
+# The knobs in the table's order, which policy.governance's overrides keep.
+KNOBS = ("adjudicator", "jurors", "panel", "rule", "window", "hold", "recusal", "retract", "refile", "audit",
+         "auditors")
 GENESIS = struct(oas=STR, name=STR, goal=STR, description=STR, tags=listof(STR), license=STR, terms=STR, rules=INT,
                  join=struct(mode=STR, salt=STR, key=STR), policy=POLICY, host_key=STR, harness=STR, profile=PROFILE)
 GENESIS4 = extend(GENESIS, policy=POLICY4)
@@ -644,6 +656,131 @@ def check_audit(a):
                    "at most max weight at most 10000")
 
 
+def check_governance(g, protected):
+    """Rules 7's ranges of each knob, then its combinations."""
+    if g["adjudicator"] not in ADJUDICATORS:
+        raise rule("adjudicator %r" % g["adjudicator"])
+    if g["jurors"] != 0 and not 3 <= g["jurors"] <= 15:
+        raise rule("jurors is 0, or 3 to 15")
+    if g["panel"] != 0 and not 5 <= g["panel"] <= 15:
+        raise rule("panel is 0, or 5 to 15")
+    if g["rule"] not in (MAJORITY, TWO_THIRDS):
+        raise rule("rule %r" % g["rule"])
+    w = g["window"]
+    if w["min"] == 0 or w["min"] > w["max"] or w["max"] > MAX_WINDOW:
+        raise rule("window: 1 <= min <= max <= %d rounds" % MAX_WINDOW)
+    r = g["retract"]
+    if not 0 <= r["k"] <= 7 or (r["k"] == 0) != (r["confirm_rounds"] == 0) or \
+            (r["k"] > 0 and not HOUR <= r["confirm_rounds"] <= WEEK):
+        raise rule("retract: k 0 (off, with confirm_rounds 0) to 7, with confirm_rounds %d to %d" % (HOUR, WEEK))
+    f = g["refile"]
+    if f is not None and (not 0 <= f["max"] <= 3 or not DAY <= f["rounds"] <= MAX_DURATION):
+        raise rule("refile: max 0 to 3, rounds %d to %d" % (DAY, MAX_DURATION))
+    a = g["auditors"]
+    if a["permille"] > 1000 or (a["permille"] == 0) != (a["window_rounds"] == 0) or \
+            (a["permille"] > 0 and not HOUR <= a["window_rounds"] <= WEEK):
+        raise rule("auditors: permille 0 (off, with window_rounds 0) to 1000, with window_rounds %d to %d" %
+                   (HOUR, WEEK))
+    for repo in sorted(protected):
+        check_protected(repo, protected[repo])
+    jurors_sit = g["adjudicator"] in ("jurors", "panel+jurors")
+    panel_sits = g["adjudicator"] in ("panel", "panel+jurors")
+    if g["hold"] != 0 and not jurors_sit:
+        raise rule("hold is 0 unless jurors sit")
+    if not 0 <= g["hold"] <= g["jurors"]:
+        raise rule("hold is 0 to jurors, %d" % g["jurors"])
+    if jurors_sit and g["jurors"] < 3:
+        raise rule("%s needs jurors of at least 3" % g["adjudicator"])
+    if not jurors_sit and g["jurors"] != 0:
+        raise rule("%s needs jurors 0" % g["adjudicator"])
+    if panel_sits and g["panel"] < 5:
+        raise rule("%s needs panel of at least 5" % g["adjudicator"])
+    if not panel_sits and g["panel"] != 0:
+        raise rule("%s needs panel 0" % g["adjudicator"])
+    if g["adjudicator"] == "panel" and (g["refile"] is None or g["refile"]["max"] > 1):
+        raise rule("a panel deciding alone needs a refile with max at most 1")
+
+
+def check_protected(repo, paths):
+    """One repository's protected paths: its name, and 1 to 64 patterns of at most 200 bytes, as .oas/check.toml takes
+    them."""
+    if not HANDLE.match(repo):
+        raise rule("protected: %r isn't a repository's name" % repo)
+    if not 1 <= len(paths) <= 64:
+        raise rule("protected: %s names 1 to 64 paths" % repo)
+    for p in paths:
+        if nbytes(p) > 200:
+            raise rule("protected: %s: a path is at most 200 bytes" % repo)
+        if not p or p.startswith("/") or p.endswith("/"):
+            raise rule("protected: %s %r: give a path from the repository's root" % (repo, p))
+        for seg in p.split("/"):
+            if seg in ("", ".", ".."):
+                raise rule("protected: %s %r: a path's segments can't be empty, . or .." % (repo, p))
+            if not pattern_ok(seg):
+                raise rule("protected: %s %r: syntax error in pattern" % (repo, p))
+
+
+def pattern_ok(pattern):
+    """Whether Go's path.Match takes pattern: each chunk between stars outside a class, as scanChunk cuts them, well
+    formed as matchChunk reads it."""
+    while pattern:
+        pattern = pattern.lstrip("*")
+        i, inrange = 0, False
+        while i < len(pattern):
+            c = pattern[i]
+            if c == "\\" and i + 1 < len(pattern):
+                i += 1
+            elif c == "[":
+                inrange = True
+            elif c == "]":
+                inrange = False
+            elif c == "*" and not inrange:
+                break
+            i += 1
+        if not _chunk_ok(pattern[:i]):
+            return False
+        pattern = pattern[i:]
+    return True
+
+
+def _chunk_ok(chunk):
+    i = 0
+    while i < len(chunk):
+        c = chunk[i]
+        if c == "[":
+            i += 1
+            if i < len(chunk) and chunk[i] == "^":
+                i += 1
+            ranges = 0
+            while not (i < len(chunk) and chunk[i] == "]" and ranges > 0):
+                i = _esc(chunk, i)
+                if i is not None and chunk[i] == "-":
+                    i = _esc(chunk, i + 1)
+                if i is None:
+                    return False
+                ranges += 1
+            i += 1
+        elif c == "\\":
+            if i + 1 >= len(chunk):
+                return False
+            i += 2
+        else:
+            i += 1
+    return True
+
+
+def _esc(chunk, i):
+    """Go's getEsc: the index past one class character at i, or None where it refuses the pattern."""
+    if i >= len(chunk) or chunk[i] in "-]":
+        return None
+    if chunk[i] == "\\":
+        i += 1
+        if i >= len(chunk):
+            return None
+    i += 1
+    return i if i < len(chunk) else None
+
+
 def quorum(n):
     """Q(N): the smallest q with 4q^2 >= 9N, capped at a bare majority; Q(0) is 1."""
     if n <= 0:
@@ -971,6 +1108,8 @@ class State:
         f = p.get("federation")
         if f is not None:
             out["federation"] = {k: v for k, v in f.items() if v or (k == "anchor_standbys" and v is not None)}
+        if p.get("governance") is not None:
+            out["governance"] = p["governance"]
         return out
 
     @staticmethod
@@ -2857,6 +2996,8 @@ class State:
                 if c.get("committee") is not None:
                     com = c["committee"] if any(c["committee"].values()) else None
                 check_committee(com, c["standbys"] if c["standbys"] is not None else self.policy["standbys"])
+            if self.policy7_conflict(c):
+                raise rule(self.policy7_conflict(c))
             if c["witnesses"] is not None or c["witness_quorum"] is not None:
                 ws = c["witnesses"] if c["witnesses"] is not None else self.policy["witnesses"] or []
                 q = c["witness_quorum"] if c["witness_quorum"] is not None else self.policy["witness_quorum"]
@@ -2884,6 +3025,9 @@ class State:
             return self.check_change6(typ, value)
         if typ == "person.unbind" and self.rules_in() >= 7:
             return self.check_unbind(value)
+        if typ == "governance.set" and self.rules_in() >= 7:
+            self.resolve_governance(value)
+            return PEOPLE, typ, ""
         raise rule("change type %r is not supported" % typ)
 
     @staticmethod
@@ -2964,6 +3108,8 @@ class State:
             return [self.child_leaf(typ, value)]
         if typ == "person.unbind":
             return ["person/" + value]
+        if typ == "governance.set":
+            return ["policy/audit", "policy/governance"]
         return []
 
     def leaf_value(self, key):
@@ -3301,6 +3447,8 @@ class State:
         elif typ == "member.remove":
             if value in self.members:
                 self.ban(self.members[value]["principal"])
+        elif typ == "policy.set" and self.policy7_conflict(self.parse_policy4(value)):
+            conflict = self.policy7_conflict(self.parse_policy4(value))  # opened before rules 7 activated
         elif typ == "policy.set":
             c = self.parse_policy4(value)
             was_on, relay_before = self.committee_on() is not None, self.policy["relay"]
@@ -3369,6 +3517,8 @@ class State:
             conflict = self.apply_change6(p)
         elif typ == "person.unbind":
             self.unbind(value)
+        elif typ == "governance.set":
+            self.policy["governance"], self.policy["audit"] = self.resolve_governance(value)
         if conflict:
             p["status"], p["result"], p["conflicted_round"] = "conflicted", conflict, self.round
         elif p["rule"] == LAZY and self.round < p["max_round"]:
@@ -4159,6 +4309,74 @@ class State:
                     p["signed"].pop(e, None)
                     if p["rule"] != PEOPLE and m["custodial"] and p["type"] in MARGIN:
                         self.unseat(p, e)
+
+    def policy7_conflict(self, c):
+        """What rules 7 keeps from a policy.set, "" when it keeps nothing: the audit policy, which only governance.set
+        sets, and the case types' windows."""
+        if self.rules_in() < 7:
+            return ""
+        if c.get("audit") is not None:
+            return "under rules 7 only a governance.set sets the audit policy"
+        for k in sorted(c["windows"] or {}):
+            if k in ("member.remove", "repo.reset"):
+                return "under rules 7 a policy.set sets no window of %s, a case type" % k
+        return ""
+
+    def preset(self, name):
+        """A preset's knobs, and the audit policy it sets; the base's window and audit policy are the swarm's own."""
+        week, off = {"max": 1, "rounds": WEEK}, {"permille": 0, "window_rounds": 0}
+        if name == "small-trusted":
+            return dict(adjudicator="jurors", jurors=3, panel=0, rule=MAJORITY, window={"min": 200, "max": DAY}, hold=1,
+                        recusal=False, retract={"k": 1, "confirm_rounds": DAY}, refile=week, auditors=off), None
+        if name == "open-public":
+            return dict(adjudicator="jurors", jurors=5, panel=0, rule=MAJORITY, window={"min": HOUR, "max": 2 * DAY},
+                        hold=2, recusal=True, retract={"k": 2, "confirm_rounds": 2 * DAY}, refile=week,
+                        auditors={"permille": 100, "window_rounds": 3 * DAY}), None
+        if name == "research":
+            return dict(adjudicator="panel+jurors", jurors=3, panel=7, rule=TWO_THIRDS, window={"min": 200, "max": DAY},
+                        hold=2, recusal=True, retract={"k": 3, "confirm_rounds": DAY}, refile=week,
+                        auditors={"permille": 200, "window_rounds": DAY}), None
+        if name == "base":
+            mn, mx = self.window("member.remove")
+            return dict(adjudicator="electorate", jurors=0, panel=0, rule=TWO_THIRDS, window={"min": mn, "max": mx},
+                        hold=0, recusal=False, retract={"k": 0, "confirm_rounds": 0}, refile=None,
+                        auditors=off), self.policy.get("audit")
+        return None, None
+
+    def resolve_governance(self, value):
+        """A governance.set value resolved: its preset's knobs with those it sets otherwise, checked. Returns
+        policy.governance, None on the base with nothing set otherwise and no protected paths, and policy.audit."""
+        try:
+            v = read_value(value, GOV_SET)
+        except Refused:
+            raise rule('a governance.set value is {"preset", "set"}')
+        name = person.text(v["preset"])
+        g, audit = self.preset(name)
+        if g is None:
+            raise rule("no preset %r" % name)
+        pre, pre_audit, k = dict(g), audit, v["set"] or {}
+        for key in ("adjudicator", "jurors", "panel", "rule", "window", "hold", "recusal", "retract", "auditors"):
+            if k.get(key) is not None:
+                g[key] = person.text(k[key]) if key in ("adjudicator", "rule") else k[key]
+        if k.get("refile") is not None:
+            g["refile"] = k["refile"] if any(k["refile"].values()) else None
+        if k.get("audit") is not None:
+            check_audit(k["audit"])
+            audit = k["audit"] if any(k["audit"].values()) else None
+        protected = {person.text(r): [person.text(x) for x in ps or []] for r, ps in (k.get("protected") or {}).items()}
+        check_governance(g, protected)
+        overrides = [o for o in KNOBS if (audit_values(audit) != audit_values(pre_audit) if o == "audit"
+                                          else g[o] != pre[o])]
+        if name == "base" and not overrides and not protected:
+            return None, audit
+        out = dict(preset=name, **{o: g[o] for o in KNOBS if o not in ("audit", "refile")})
+        if overrides:
+            out["overrides"] = overrides
+        if g["refile"] is not None:
+            out["refile"] = g["refile"]
+        if protected:
+            out["protected"] = protected
+        return out, audit
 
     def check_unbind(self, value):
         b = self.people.get(value)

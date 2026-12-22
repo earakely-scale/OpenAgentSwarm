@@ -29,6 +29,7 @@ func TestEachTypeHasItsLevelsDefault(t *testing.T) {
 		"role.update":     "ask",
 		"role.delete":     "ask",
 		"person.unbind":   "ask",
+		"governance.set":  "ask",
 		"juror.seat":      "ask", // a type this oas doesn't know yet
 	}
 	for typ := range TypeLevels {

@@ -360,7 +360,7 @@ func change(v *View, typ, value string) []string {
 		var c struct {
 			Genesis proto.Message `json:"genesis"`
 		}
-		var g state.Genesis
+		var g struct{ Name, Goal string }
 		if !readJSON(&c) {
 			return nil
 		}

@@ -140,3 +140,23 @@ func golden(t *testing.T, name, got string) {
 		t.Errorf("%s: an escape reached the terminal", name)
 	}
 }
+
+// TestRenderChildGenesisAsTheRulesReadIt checks that a child genesis is read as the rules read it: from rules 6 on a
+// genesis's policy.governance means nothing, in any type, so a child.create naming one still says what it creates.
+func TestRenderChildGenesisAsTheRulesReadIt(t *testing.T) {
+	m, err := proto.NewMessage("", map[string]any{"oas": "swarm.genesis", "name": "lemmas", "goal": "Prove the lemmas",
+		"rules": 6, "join": map[string]any{"mode": "open"}, "host_key": "", "profile": map[string]any{},
+		"policy": map[string]any{"listed": false, "voting": "", "min_open_rounds": 0, "max_open_rounds": 0,
+			"lease_rounds": 0, "governance": 5}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := testView()
+	v.Proposal = &state.Proposal{ID: "p-3f9c0a17b2", Type: "child.create",
+		Value: string(leaf(map[string]any{"genesis": m})), Proposer: "founder", OpenedAt: 5100000, MinRound: 5128800,
+		MaxRound: 5301600, Status: "open"}
+	if got := Render(v, Act{Principal: "anon:1a2b3c4d5e6f7a8b", Choice: "yes"}); !strings.Contains(got,
+		`Create the child swarm "lemmas"`) {
+		t.Fatalf("the child.create line is missing:\n%s", got)
+	}
+}

@@ -572,7 +572,7 @@ func (s *State) dormantFor(m *Member, d uint64) bool {
 func excludesCustodial(typ string) bool {
 	switch typ {
 	case "member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind",
-		"child.adopt", "parent.set", "person.unbind":
+		"child.adopt", "parent.set", "person.unbind", "governance.set":
 		return true
 	}
 	return false
@@ -861,6 +861,9 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		if err := s.checkPolicy5(c.policyChange5); err != nil {
 			return "", "", "", err
 		}
+		if err := s.checkPolicy7(c); err != nil {
+			return "", "", "", err
+		}
 		if c.Witnesses != nil || c.WitnessQuorum != nil {
 			ws, q := s.Policy.Witnesses, s.Policy.WitnessQuorum
 			if c.Witnesses != nil {
@@ -926,6 +929,11 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		if s.RulesIn() >= 7 {
 			return s.checkUnbind(value)
 		}
+	case "governance.set":
+		if s.RulesIn() >= 7 {
+			_, _, err := s.resolveGovernance(value)
+			return rulePeople, typ, "", err
+		}
 	}
 	return "", "", "", fmt.Errorf("change type %q is not supported", typ)
 }
@@ -981,6 +989,8 @@ func (s *State) leaves(typ, value string) []string {
 		return []string{childLeaf(typ, value)}
 	case "person.unbind":
 		return []string{"person/" + value}
+	case "governance.set":
+		return []string{"policy/audit", "policy/governance"}
 	}
 	return nil
 }
@@ -1468,6 +1478,10 @@ func (s *State) applyProposal4(p *Proposal) {
 		}
 	case "policy.set":
 		c, _ := s.parsePolicy(p.Value)
+		if err := s.checkPolicy7(c); err != nil { // opened before rules 7 activated
+			conflict = err.Error()
+			break
+		}
 		wasOn, relay := s.CommitteeOn() != nil, s.Policy.Relay
 		s.setPolicy(c.PolicyChange)
 		s.setGov(c.GovChange)
@@ -1539,6 +1553,8 @@ func (s *State) applyProposal4(p *Proposal) {
 		conflict = s.applyChange6(p)
 	case "person.unbind":
 		s.unbind(p.Value)
+	case "governance.set":
+		s.setGovernance(p.Value)
 	}
 	switch {
 	case conflict != "":

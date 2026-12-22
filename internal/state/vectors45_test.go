@@ -19,12 +19,12 @@ import (
 )
 
 // The rules-4, rules-5 and rules-6 state vectors in conformance/state4/, state5/ and state6/, and rules 7's people in
-// state7/people/ and constitutional voting in state7/constitutional/ (docs/conformance.md): random logs of each
-// version, and the logs the hand-written vectors in this package drive, recorded entry by entry as they run. A file's
-// "applies" is the newest rules the replica that wrote it applies, and "default_beacon" the drand key it verifies
-// ticks under when a swarm's policy names no beacon: the test chain's, as every test here does (beacon4_test.go).
-// TestStateVectors45Current writes them and fails if the files differ; TestStateVectors45 replays them from their
-// bytes.
+// state7/people/, constitutional voting in state7/constitutional/ and governance in state7/governance/
+// (docs/conformance.md): random logs of each version, and the logs the hand-written vectors in this package drive,
+// recorded entry by entry as they run. A file's "applies" is the newest rules the replica that wrote it applies, and
+// "default_beacon" the drand key it verifies ticks under when a swarm's policy names no beacon: the test chain's, as
+// every test here does (beacon4_test.go). TestStateVectors45Current writes them and fails if the files differ;
+// TestStateVectors45 replays them from their bytes.
 
 // vectorSeeds4 and vectorSeeds5 are the random logs written as state vectors (randomLog4(seed, logLength45) and
 // randomLogRules(seed, logLength45, 5)), picked so that together they reach every situation reached4 (reached5, and a
@@ -33,18 +33,18 @@ import (
 // 400 seeds: a child created, conflicted, rejected, still open and passed, active, forked and retired, a retirement
 // rejected, a rebind open, a task delegated and cited, anchors settled, after an exit too, a live swarm adopted and an
 // adoption refused, a parent.set applied and refused, and the federation policy set by vote. vectorSeeds7
-// (randomLogRules(seed, logLength45, 7), written to state7/people/) reach every people situation reached7 reports of
-// the first 400 seeds: the root, admissions, each kind of change of binding and strike, keys reused, a recovery key
-// alone, keys retired, members joining and rotating to person keys, person.unbind open, passed, applied, rejected and
-// conflicted, with a dormant seat and with a quorum, and person-signed votes and proposals of other types taken and
-// refused: fresh, a day old, stale, early, over another choice, at the round of the signed vote they replace, and
-// unsigned over a signed vote, and a signed vote on another type moved by a delegation and a leave and kept by a key
-// recovery.
+// (randomLogRules(seed, logLength45, 7), written to state7/people/) reach every people and governance situation
+// reached7 reports of the first 400 seeds: the root, admissions, each kind of change of binding and strike, keys
+// reused, a recovery key alone, keys retired, members joining and rotating to person keys, person.unbind open, passed,
+// applied, rejected and conflicted, with a dormant seat and with a quorum, governance.set open, passed, applied and
+// rejected, each preset in policy.governance, and person-signed votes and proposals of other types taken and refused:
+// fresh, a day old, stale, early, over another choice, replacing a signed vote, and unsigned over a signed vote, and a
+// signed vote on another type moved by a delegation and a leave and kept by a key recovery.
 var (
 	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
 	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
 	vectorSeeds6 = []uint64{4, 8, 13, 20, 26, 71, 134, 299}
-	vectorSeeds7 = []uint64{23, 49, 99, 130, 216, 220, 248, 329, 395}
+	vectorSeeds7 = []uint64{1, 2, 6, 23, 74, 76, 183, 239, 265, 377}
 )
 
 const logLength45 = 240
@@ -60,7 +60,7 @@ type vectorGroup struct {
 }
 
 // groupDirs are the groups written in a folder of their own under state<rules>/, by name: rules 7's pieces.
-var groupDirs = map[string]string{"people": "people", "constitutional": "constitutional"}
+var groupDirs = map[string]string{"people": "people", "constitutional": "constitutional", "governance": "governance"}
 
 // file is where the group is written, under the conformance root.
 func (g vectorGroup) file() string {
@@ -153,6 +153,9 @@ func vectorGroups() []vectorGroup {
 			"votes, its window and replacements, the people rule with its dormant seats, late quorum and N = 0, " +
 			"withheld votes, and the removals, delegations, leaves, recoveries, strikes and unbinds that reach a " +
 			"counted vote or don't"},
+		{"governance", 7, governanceVectors, "rules 7's policy object: governance.set's presets, overrides, ranges " +
+			"and combinations, policy.governance and policy.audit as it stores them, and the policy.set fields it " +
+			"takes over"},
 	}
 }
 
@@ -450,7 +453,7 @@ func TestStateVectors45Current(t *testing.T) {
 		t.Logf("not written: %s: %s", s.name, s.why)
 	}
 	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6", "state7/people",
-		"state7/constitutional"); err != nil {
+		"state7/constitutional", "state7/governance"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -489,7 +492,8 @@ func replayVectors45(t *testing.T, name string, entries []stateEntry) *State {
 
 func TestStateVectors45(t *testing.T) {
 	var paths []string
-	for _, dir := range []string{"state4", "state5", "state6", "state7/people", "state7/constitutional"} {
+	for _, dir := range []string{"state4", "state5", "state6", "state7/people", "state7/constitutional",
+		"state7/governance"} {
 		p, err := filepath.Glob(filepath.Join(vectorRoot, dir, "*.json"))
 		if err != nil || len(p) == 0 {
 			t.Fatalf("no state vectors under %s/%s (%v)", vectorRoot, dir, err)

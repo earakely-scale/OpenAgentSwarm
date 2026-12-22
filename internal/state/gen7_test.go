@@ -21,9 +21,9 @@ type genPeople struct {
 // randomLog7 is randomLog6 for a swarm born on rules 7, whose principals also bind person keys: the root, admissions
 // by bound principals and by others, rotations by the key and by the recovery key, recovery keys added and changed,
 // keys removed, bindings emptied and strikes, with keys bound before, members' keys and signatures missing or by keys
-// no one asked; person.unbind proposed and voted on with person signatures; person-signed votes and proposals of every
-// type, fresh, stale, early, over another choice, by another key or replacing a signed vote at its round; long idle
-// spells, so seats are dormant at opening; and members joining or rotating to person keys.
+// no one asked; person.unbind and governance.set proposed and voted on with person signatures; person-signed votes and
+// proposals of every type, fresh, stale, early, over another choice, by another key or replacing a signed vote at its
+// round; long idle spells, so seats are dormant at opening; and members joining or rotating to person keys.
 func randomLog7(seed uint64, n int) *gen { return randomLogRules(seed, n, 7) }
 
 // mint is a new person key, an ssh-ed25519 key or one time in five a security key's.
@@ -49,7 +49,7 @@ func (g *gen) mint() persontest.Signer {
 
 // randomPeople sends one of rules 7's people actions, valid or not.
 func (g *gen) randomPeople(a *gActor) {
-	switch k := g.r.IntN(17); {
+	switch k := g.r.IntN(18); {
 	case k < 6:
 		if vs := g.voters(); len(vs) > 0 && g.chance(0.6) {
 			a = pick(g, vs) // so that more of the bound can admit, open an unbind and sit in it
@@ -69,7 +69,7 @@ func (g *gen) randomPeople(a *gActor) {
 	case k == 8:
 		g.agreeingVote()
 	case k < 11:
-		g.closeUnbind()
+		g.closeConstitutional()
 	case k < 13:
 		g.randomSignedVote()
 	case k == 13:
@@ -80,6 +80,8 @@ func (g *gen) randomPeople(a *gActor) {
 			g.reached["person: idle past the people rule's dormancy"] = true
 			g.randomUnbind(a)
 		}
+	case k == 15:
+		g.randomGovernance(a)
 	default:
 		g.randomPersonMemberKey()
 	}
@@ -108,12 +110,13 @@ func (g *gen) personSig(principal string, st person.Statement) any {
 	return ps
 }
 
-// closeUnbind has most of an open person.unbind's seats vote with their person's signature, mostly yes, and moves
-// the clock to its min_round, whose day a log's ticks don't reach on their own, or now and then to its max_round.
-func (g *gen) closeUnbind() {
+// closeConstitutional has most of an open constitutional proposal's seats vote with their person's signature, mostly
+// yes, and moves the clock to its min_round, whose day a log's ticks don't reach on their own, or now and then to its
+// max_round.
+func (g *gen) closeConstitutional() {
 	var open, seated []*Proposal
 	for _, id := range sortedKeys(g.st.Proposals) {
-		if p := g.st.Proposals[id]; p.Status == "open" && p.Type == "person.unbind" {
+		if p := g.st.Proposals[id]; p.Status == "open" && constitutional(p.Type) {
 			open = append(open, p)
 			if len(p.Electorate) > 0 {
 				seated = append(seated, p)
@@ -251,8 +254,8 @@ func (g *gen) randomBind(a *gActor) {
 	}
 }
 
-// randomUnbind proposes person.unbind, mostly of a bound principal by a voter whose principal has a person key.
-func (g *gen) randomUnbind(a *gActor) {
+// lead is mostly a voter whose principal has a person key, which a constitutional proposal needs, else a.
+func (g *gen) lead(a *gActor) *gActor {
 	var leads []*gActor
 	for _, v := range g.voters() {
 		if b := g.st.People[g.st.Members[v.id].Principal]; b != nil && b.Key != "" {
@@ -260,8 +263,14 @@ func (g *gen) randomUnbind(a *gActor) {
 		}
 	}
 	if len(leads) > 0 && g.chance(0.85) {
-		a = pick(g, leads)
+		return pick(g, leads)
 	}
+	return a
+}
+
+// randomUnbind proposes person.unbind, mostly of a bound principal by a voter whose principal has a person key.
+func (g *gen) randomUnbind(a *gActor) {
+	a = g.lead(a)
 	q := "anon:0000000000000000"
 	if bound := sortedKeys(g.st.People); len(bound) > 0 && g.chance(0.9) {
 		q = pick(g, bound)
@@ -282,6 +291,46 @@ func (g *gen) randomUnbind(a *gActor) {
 	}
 	if g.send(a, act, "") == nil {
 		g.reached["person.unbind opened"] = true
+	}
+}
+
+// randomGovernance proposes governance.set, mostly by a voter whose principal has a person key: a preset, and now
+// and then a knob set otherwise, mostly within its range and the combinations, else past it or breaking one.
+func (g *gen) randomGovernance(a *gActor) {
+	a = g.lead(a)
+	set := map[string]any{}
+	switch g.r.IntN(9) {
+	case 0:
+		set["jurors"] = pick(g, []int{0, 3, 5, 15, 16})
+	case 1:
+		set["hold"] = g.r.IntN(4)
+	case 2:
+		set["window"] = pick(g, []Window{{Min: 1, Max: 1}, {Min: HourRounds, Max: DayRounds},
+			{Min: DayRounds, Max: HourRounds}, {Min: 1, Max: 576001}})
+	case 3:
+		set["retract"] = Retract{K: g.r.IntN(9), ConfirmRounds: pick(g, []uint64{0, 1200, DayRounds, 201601})}
+	case 4:
+		set["audit"] = pick(g, []any{map[string]any{}, AuditPolicy{Rate: 500}, AuditPolicy{Rate: 1001}})
+	case 5:
+		set["protected"] = map[string][]string{pick(g, []string{"main", "Main"}): {pick(g, []string{"scripts/**",
+			".oas/check.toml", "a[", "/x"})}}
+	case 6:
+		set["adjudicator"] = pick(g, []string{adjElectorate, adjPanel, adjJurors, adjPanelJurors})
+	case 7:
+		set["auditors"] = Auditors{Permille: pick(g, []uint64{0, 100, 1001}), WindowRounds: pick(g, []uint64{0, 1200})}
+	}
+	value := jsonOf(map[string]any{"preset": pick(g, []string{presetSmallTrusted, presetOpenPublic, presetResearch,
+		presetBase, "open public"}), "set": set})
+	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "governance.set",
+		"value": value}, "rationale": "our governance"}
+	if m := g.st.Members[a.id]; m != nil {
+		st := g.st.ProposalSigStatement(m.Principal, "governance.set", value, "our governance", g.st.Round)
+		if ps := g.personSig(m.Principal, st); ps != nil {
+			act["person_sig"] = ps
+		}
+	}
+	if g.send(a, act, "") == nil {
+		g.reached["governance.set opened"] = true
 	}
 }
 
@@ -486,7 +535,7 @@ func rotateProof(g *gen, a *gActor, key ed25519.PrivateKey) string {
 func reached7(g *gen) map[string]bool {
 	found := reached6(g)
 	for k := range g.reached {
-		if strings.HasPrefix(k, "binding: ") || strings.Contains(k, "person") {
+		if strings.HasPrefix(k, "binding: ") || strings.Contains(k, "person") || strings.HasPrefix(k, "governance") {
 			found[k] = true
 		}
 	}
@@ -496,14 +545,17 @@ func reached7(g *gen) map[string]bool {
 			found["a recovery key alone"] = true
 		}
 	}
+	if gov := g.st.Policy.Governance; gov != nil {
+		found["governance: "+gov.Preset+" in policy.governance"] = true
+	}
 	for _, k := range g.st.PersonKeys {
 		if k.Retired != nil {
 			found["person key retired"] = true
 		}
 	}
 	for _, p := range g.st.Proposals {
-		if p.Type == "person.unbind" {
-			found["person.unbind "+p.Status] = true
+		if constitutional(p.Type) {
+			found[p.Type+" "+p.Status] = true
 		}
 		if p.Rule == rulePeople && len(p.Dormant) > 0 {
 			found["person.unbind with a dormant seat"] = true
