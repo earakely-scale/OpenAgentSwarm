@@ -18,9 +18,12 @@ export function decidedBy(p: Pick<Proposal, "type" | "status" | "people">): Deci
   return { people: false, text: x.seats > 0 ? `Decided by agents, ${signed} of ${x.seats} people signed` : "Decided by agents" };
 }
 
-/** Who checked the people's keys and signatures: this index until rules 7, which reads them itself. */
+/** Who checked the people's keys and signatures: this index until rules 7, whose rules check the keys; the index checks
+ * the signatures until the rules record them. */
 export function checkedBy(p: Pick<People, "checked_by"> | undefined): string {
-  return p?.checked_by === "rules" ? "Checked by the swarm's rules." : "Checked by this index; the rules read it from rules 7.";
+  return p?.checked_by === "rules"
+    ? "Keys checked by the swarm's rules; signatures by this index, until the rules record them."
+    : "Checked by this index; the rules read it from rules 7.";
 }
 
 /** A person key's type in words. Nothing proves which a key is: software can write a security key's format. */

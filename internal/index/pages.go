@@ -57,6 +57,15 @@ type TaskDetail struct {
 	// Reviewers are the members who may review the waiting submission now, by the swarm's own rule; those whose accept
 	// would count toward the worker's vote come first.
 	Reviewers []Reviewer `json:"reviewers,omitempty"`
+	// Undone is each voted reset that took the task's accepted change back out of its repository, oldest first.
+	Undone []Undo `json:"undone,omitempty"`
+}
+
+// Undo is a voted reset that dropped a task's accepted change.
+type Undo struct {
+	Proposal string `json:"proposal"`
+	At       string `json:"at,omitempty"`
+	Head     string `json:"head"`
 }
 
 // Reviewer is a member who may review a task's waiting submission.
@@ -185,6 +194,13 @@ func (x *Index) Task(id, task string) (TaskDetail, bool) {
 	d.Related = related(st, tk, d.Thread)
 	d.Reviewers, _ = reviewers(st, tk)
 	if r := st.Repos[tk.Repo]; r != nil {
+		for _, rs := range r.Resets {
+			for _, s := range rs.Dropped {
+				if s.Task == tk.ID {
+					d.Undone = append(d.Undone, Undo{Proposal: rs.Proposal, At: roundTime(rs.Round), Head: s.Head})
+				}
+			}
+		}
 		d.Change = taskChange(r, tk)
 		ctx, cancel := context.WithTimeout(context.Background(), CodeTimeout)
 		defer cancel()

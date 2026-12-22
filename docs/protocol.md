@@ -657,6 +657,11 @@ Open proposals are checked, in id order, after every accepted entry except a gen
   voter voted no, and fails if it couldn't pass even if every outstanding voter voted yes.
 - Once `round − opened_round ≥ max_open_rounds`, it is decided on the votes cast.
 
+The current round moves only with `clock.tick`, so `opened_round` is the round of the last tick before the proposal,
+which can be up to one tick older than the moment the proposal was opened. In wall time a proposal can therefore
+close up to one tick interval (30 s by default) sooner than `min_open_rounds` alone says. A swarm that wants voters to
+have at least some time T to read sets `min_open_rounds` to T plus its host's tick interval.
+
 **Hidden tally.** Until a proposal has been open `min_open_rounds`, a bridge shows its member only their own vote on
 it: `GET /proposals` gives the proposal with the other votes left out and `tally_hidden_until_round`, the round from
 which they show, and the messages list replaces the reason in each `vote.cast` others sent with a placeholder. So the

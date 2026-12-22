@@ -25,8 +25,20 @@ import (
 // Until rules 7 the rules count every vote as an agent's. A seat's vote here is the one the rules counted, the latest
 // from its agent, and it is person-signed only when that vote carries a person signature that checks.
 
-// checkedByIndex is what People says checked them: the index, until it reads them from rules 7's state.
-const checkedByIndex = "index"
+// checkedByIndex and checkedByRules are what People says checked them: the index before rules 7, which reads no
+// person key, and the swarm's rules once it runs rules 7, whose bindings the index then follows.
+const (
+	checkedByIndex = "index"
+	checkedByRules = "rules"
+)
+
+// checkedBy is who checks the people of a swarm on st's rules.
+func checkedBy(st *state.State) string {
+	if st.RulesIn() >= 7 {
+		return checkedByRules
+	}
+	return checkedByIndex
+}
 
 // personSigRounds is a statement's day: a person signature counts only while the swarm's round is at least the round it
 // names and at most a day of rounds past it, so an old one can't be brought back.
@@ -195,6 +207,21 @@ func (a *peopleAcc) note(st *state.State, index int64, id, kind, author string, 
 	case "vote.cast":
 		a.voted(st, index, author, act)
 	}
+	a.follow(st)
+}
+
+// follow keeps the bindings the index counts to the rules' own under rules 7. A binding the rules ended ends here too:
+// by person.unbind, by its principal's removal, or by the move onto rules 7, which starts with no key bound. So the
+// next binding is read against the binding the rules hold.
+func (a *peopleAcc) follow(st *state.State) {
+	if st.RulesIn() < 7 {
+		return
+	}
+	for p := range a.bound {
+		if st.People[p] == nil {
+			delete(a.bound, p)
+		}
+	}
 }
 
 // binding counts a principal.person_key as rules 7 will (constitutional.md, "Binding" and "Admission and the root"):
@@ -202,11 +229,12 @@ func (a *peopleAcc) note(st *state.State, index int64, id, kind, author string, 
 // binding the index counted last; a first binding the founder's principal's root while the swarm has bound no key, or
 // admitted by another principal whose key is bound and who would sit in a policy.set; binding anew no key the swarm
 // ever bound, to any principal, and no member's key; and striking only when it replaces a key. One the index doesn't
-// count changes nothing here.
+// count changes nothing here. Under rules 7 the rules make those checks and refuse a binding that fails one, so every
+// binding they took counts.
 func (a *peopleAcc) binding(st *state.State, index int64, author string, raw json.RawMessage) {
 	act, err := person.DecodeAction(raw)
 	m := st.Members[author]
-	if err != nil || m == nil || m.Left || m.Removed || m.Custodial {
+	if err != nil || m == nil {
 		return
 	}
 	p := m.Principal
@@ -214,6 +242,23 @@ func (a *peopleAcc) binding(st *state.State, index int64, author string, raw jso
 	var prev person.Binding
 	if cur != nil {
 		prev = person.Binding{Key: cur.key, Recovery: cur.recovery}
+	}
+	if st.RulesIn() >= 7 {
+		admitterFP := ""
+		if b := a.bound[act.AdmittedBy]; prev.Empty() && b != nil {
+			admitterFP = b.fp
+		}
+		var fresh []person.Key
+		for _, text := range []string{act.Key, act.Recovery} {
+			if k, err := person.ParseKey(text); err == nil && text != prev.Key && text != prev.Recovery {
+				fresh = append(fresh, k)
+			}
+		}
+		a.count(st, index, author, p, cur, act, admitterFP, fresh)
+		return
+	}
+	if m.Left || m.Removed || m.Custodial {
+		return
 	}
 	if act.Strike && (prev.Key == "" || act.Key == prev.Key) {
 		return
@@ -248,12 +293,25 @@ func (a *peopleAcc) binding(st *state.State, index int64, author string, raw jso
 		}
 		fresh = append(fresh, k)
 	}
+	a.count(st, index, author, p, cur, act, admitterFP, fresh)
+}
 
+// count records a binding the index counts: p's binding goes from cur's, or none, to act's, binding the keys in fresh
+// anew. A key bound before keeps the entry that first bound it, as under rules 7 a key a rules-6 entry bound and
+// the swarm bound again.
+func (a *peopleAcc) count(st *state.State, index int64, author, p string, cur *binding, act person.Action,
+	admitterFP string, fresh []person.Key) {
+	var prev person.Binding
+	if cur != nil {
+		prev = person.Binding{Key: cur.key, Recovery: cur.recovery}
+	}
 	if prev.Empty() && act.AdmittedBy == "" {
 		a.root = p
 	}
 	for _, k := range fresh {
-		a.keys[k.Fingerprint()] = boundKey{principal: p, text: k.String(), entry: index}
+		if _, ever := a.keys[k.Fingerprint()]; !ever {
+			a.keys[k.Fingerprint()] = boundKey{principal: p, text: k.String(), entry: index}
+		}
 	}
 	if cur != nil && cur.fp != "" && cur.key != act.Key {
 		// A replaced key signs nothing more that counts, so its list is needed only for this binding's strike.
@@ -492,7 +550,10 @@ func fingerprint(text string) string {
 // which ends with it. Call with g.mu held.
 func (g *govReplay) people() *People {
 	st, a := g.st, g.acc.people
-	v := &People{CheckedBy: checkedByIndex, Root: a.root, Persons: []Person{}, Reading: g.behind}
+	v := &People{CheckedBy: checkedBy(st), Root: a.root, Persons: []Person{}, Reading: g.behind}
+	if b := a.bound[a.root]; v.CheckedBy == checkedByRules && (b == nil || b.admittedBy != "") {
+		v.Root = "" // under rules 7 the root is the bound principal no one admitted: none until it binds again
+	}
 	agents, live := map[string][]*state.Member{}, map[string]bool{}
 	for _, m := range st.Members {
 		live[m.Principal] = live[m.Principal] || !m.Removed
@@ -541,7 +602,7 @@ func (g *govReplay) votePerson(pid, member, choice string) *VotePerson {
 // the replay has read. A vote's waits for its proposal's tally to show, as the vote does. Call with g.mu held.
 func (g *govReplay) peopleLog(swarm string) PeopleLog {
 	st, a := g.st, g.acc.people
-	v := PeopleLog{Swarm: swarm, CheckedBy: checkedByIndex, Entries: g.next, Reading: g.behind,
+	v := PeopleLog{Swarm: swarm, CheckedBy: checkedBy(st), Entries: g.next, Reading: g.behind,
 		Bindings: []BindingChange{}, Signatures: []PersonSignature{}}
 	for _, c := range a.changes {
 		v.Bindings = append(v.Bindings, bindingView(st.SwarmID, c))

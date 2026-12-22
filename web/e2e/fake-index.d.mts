@@ -64,6 +64,8 @@ export type FakeSwarm = {
   decided?: { people: string; agents: string };
   /** On PEOPLE.swarm, the agents one person answers for, the first a voter's. */
   answeredFor?: string[];
+  /** On big, a task whose accepted change a reset vote took back out. */
+  undoneTask?: string;
 };
 /** A log its fake host serves: each entry's message in its exact bytes, and its checkpoint at a size, signed by its host
  * and cosigned by its witness, of this log or of the one `origin` names. */

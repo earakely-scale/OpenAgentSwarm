@@ -497,7 +497,9 @@ func TestStateVectors45(t *testing.T) {
 		paths = append(paths, p...)
 	}
 	sort.Strings(paths)
-	if testing.Short() { // the random logs are most of the bytes; the full run and the Python checker replay them
+	// The random logs are most of the bytes: CI's conformance step replays them without -race, as does the Python
+	// checker.
+	if testing.Short() || raceEnabled {
 		paths = slices.DeleteFunc(paths, func(p string) bool { return strings.HasPrefix(filepath.Base(p), "seed-") })
 	}
 	logs, entries, refused := 0, 0, map[string]int{}
