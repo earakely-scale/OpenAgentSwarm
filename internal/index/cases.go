@@ -1,8 +1,10 @@
 package index
 
 import (
+	"cmp"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -10,7 +12,9 @@ import (
 
 // Rules 7's challenges, cases and retractions as the swarm's state holds them (docs/protocol.md, "Challenges and
 // task.retract (rules 7)" and "Jurors and cases (rules 7)"): a member challenges an accepted task, principals confirm,
-// and at the governance's retract.k a task.retract case opens, which only its seats decide.
+// and at the governance's retract.k a task.retract case opens, which only its seats decide. A removal on the bench holds
+// its subject's principal once its jurors' yes votes reach its hold ("The hold (rules 7)"): until the case closes, its
+// agents act no more, its work waits and its seats are set aside.
 
 // MaxChallenges bounds the challenges a swarm view lists, the newest kept.
 const MaxChallenges = 100
@@ -47,6 +51,11 @@ type Case struct {
 	Recused     []string   `json:"recused,omitempty"`
 	ShortBench  bool       `json:"short_bench,omitempty"`
 	Panel       *CasePanel `json:"panel,omitempty"`
+	// Hold is how many of its jurors' yes votes hold its subject's principal, for a removal on the bench; HeldAt is when
+	// they did, the hold standing until the case closes; JurorYes, while it is open and they haven't, how many it has.
+	Hold     int    `json:"hold,omitempty"`
+	HeldAt   string `json:"held_at,omitempty"`
+	JurorYes int    `json:"juror_yes,omitempty"`
 }
 
 // CasePanel is a case's panel.
@@ -56,6 +65,21 @@ type CasePanel struct {
 	Passed        []string `json:"passed,omitempty"`
 	DrawnAt       string   `json:"drawn_at,omitempty"`
 	RedrawSeconds uint64   `json:"redraw_seconds,omitempty"`
+}
+
+// HeldBy is a rules-7 hold on a member's principal: the removal case that holds it, and since when.
+type HeldBy struct {
+	Case  string `json:"case"`
+	Since string `json:"since,omitempty"`
+}
+
+// Held is a principal a rules-7 hold holds, with its members in the swarm. While held its agents claim, submit, review,
+// file, vouch and vote no more, its work waits, and its seats count nowhere.
+type Held struct {
+	Principal string   `json:"principal"`
+	Members   []string `json:"members,omitempty"`
+	Case      string   `json:"case"`
+	Since     string   `json:"since,omitempty"`
 }
 
 // Retraction is an applied retraction of a task.
@@ -128,17 +152,81 @@ func heardBy(st *state.State) map[string]string {
 }
 
 // caseOf is proposal p's case, or nil when it isn't one.
-func caseOf(p *state.Proposal, heard map[string]string) *Case {
+func caseOf(st *state.State, p *state.Proposal, heard map[string]string) *Case {
 	if p.Adjudicator == "" {
 		return nil
 	}
 	c := &Case{Adjudicator: p.Adjudicator, Parties: slices.Clone(p.Parties), Evidence: slices.Clone(p.Evidence),
-		Challenge: heard[p.ID], Unheard: p.Unheard, Recused: slices.Clone(p.Recused), ShortBench: p.ShortBench}
+		Challenge: heard[p.ID], Unheard: p.Unheard, Recused: slices.Clone(p.Recused), ShortBench: p.ShortBench,
+		Hold: p.Hold, HeldAt: roundTime(p.HeldRound)}
+	if p.Hold > 0 && p.HeldRound == 0 && p.Status == "open" {
+		c.JurorYes = st.JurorYes(p)
+	}
 	if pn := p.Panel; pn != nil {
 		c.Panel = &CasePanel{Seats: pn.Seats, Drawn: slices.Clone(pn.Drawn), Passed: slices.Clone(pn.Passed),
 			DrawnAt: roundTime(pn.Round), RedrawSeconds: pn.Window * proto.DrandPeriod}
 	}
 	return c
+}
+
+// heldBy is the rules-7 hold on member's principal, if one holds it.
+func heldBy(st *state.State, member string) *HeldBy {
+	if len(st.Holds) == 0 {
+		return nil
+	}
+	if h := st.Holds[principalOf(st, member)]; h != nil {
+		return &HeldBy{Case: h.Case, Since: roundTime(h.Round)}
+	}
+	return nil
+}
+
+// heldOf are st's held principals, the earliest held first, each with its members in the swarm.
+func heldOf(st *state.State) []Held {
+	if len(st.Holds) == 0 {
+		return nil
+	}
+	members := map[string][]string{}
+	for _, m := range st.Members {
+		if !m.Left && !m.Removed && st.Holds[m.Principal] != nil {
+			members[m.Principal] = append(members[m.Principal], m.ID)
+		}
+	}
+	out := make([]Held, 0, len(st.Holds))
+	for pr, h := range st.Holds {
+		ms := members[pr]
+		slices.Sort(ms)
+		out = append(out, Held{Principal: pr, Members: ms, Case: h.Case, Since: roundTime(h.Round)})
+	}
+	slices.SortFunc(out, func(a, b Held) int {
+		if ra, rb := st.Holds[a.Principal].Round, st.Holds[b.Principal].Round; ra != rb {
+			return cmp.Compare(ra, rb)
+		}
+		return strings.Compare(a.Principal, b.Principal)
+	})
+	return out
+}
+
+// tallyOf is p's tally, over the seats no rules-7 hold sets aside while it is open, and the seats it sets aside.
+func tallyOf(st *state.State, p *state.Proposal) (yes, no, abstain, outstanding int, aside []string) {
+	if p.Status == "open" {
+		if aside = st.Aside(p); len(aside) > 0 {
+			yes, no, abstain, outstanding = st.Counted(p)
+			return yes, no, abstain, outstanding, aside
+		}
+	}
+	yes, no, abstain, outstanding = p.Tally()
+	return yes, no, abstain, outstanding, nil
+}
+
+// waitsOn is the case whose hold on task tk's worker's principal its submission waits for, if it waits.
+func waitsOn(st *state.State, tk *state.Task) string {
+	if len(st.Holds) == 0 || tk.Status != "submitted" || tk.Submission == nil {
+		return ""
+	}
+	if h := st.Holds[principalOf(st, tk.Submission.By)]; h != nil {
+		return h.Case
+	}
+	return ""
 }
 
 // retractionsOf are task tk's applied retractions, oldest first.

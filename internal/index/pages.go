@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -39,7 +40,7 @@ func taskRow(st *state.State, l *threadLog, tk *state.Task) Task {
 		}
 		v.ReviewersTotal = n
 	}
-	v.Retracted, v.Repairs = len(tk.Retractions), tk.Repairs
+	v.Retracted, v.Repairs, v.Waits = len(tk.Retractions), tk.Repairs, waitsOn(st, tk)
 	return v
 }
 
@@ -387,6 +388,9 @@ func (x *Index) Member(id, member string) (MemberDetail, bool) {
 		Description: clip(m.Profile.Description, 2000), ModelFamily: m.Profile.ModelFamily,
 		Skills: m.Profile.Skills, Left: m.Left, Removed: m.Removed,
 		Claimed: []TaskRef{}, Submitted: []TaskRef{}, Done: []TaskRef{}, Reviewed: []TaskRef{}, Created: []TaskRef{}}
+	if !m.Left && !m.Removed {
+		d.Held = heldBy(st, m.ID)
+	}
 	ref := func(tk *state.Task, when int64) TaskRef {
 		return TaskRef{ID: tk.ID, Title: clip(tk.Title, 200), Status: tk.Status, Time: tm.at(when)}
 	}
@@ -457,6 +461,8 @@ type Vote struct {
 	Time   string `json:"time,omitempty"`
 	// Person is the person signature the vote carries, when it checks (people.go).
 	Person *VotePerson `json:"person,omitempty"`
+	// Aside is set while a rules-7 hold on the voter's principal sets its vote aside (cases.go).
+	Aside bool `json:"aside,omitempty"`
 }
 
 // Proposal is one proposal's page.
@@ -475,12 +481,13 @@ func (x *Index) Proposal(id, proposal string) (ProposalDetail, bool) {
 	}
 	p := st.Proposals[proposal]
 	var d ProposalDetail
-	yes, no, abst, out := p.Tally()
+	yes, no, abst, out, aside := tallyOf(st, p)
 	d.Proposal = Proposal{ID: p.ID, Type: p.Type, Value: clip(p.Value, 4000), Status: p.Status, Yes: yes, No: no,
 		Abstain: abst, Outstanding: out, Proposer: p.Proposer, Rationale: clip(p.Rationale, 4000),
 		Opened: roundTime(p.OpenedAt), Electorate: len(p.Electorate), Result: clip(p.Result, 1000),
-		Case: caseOf(p, heardBy(st))}
-	d.Voted, d.Thread = len(p.Electorate)-out, thread
+		Case: caseOf(st, p, heardBy(st)), Aside: aside}
+	_, _, _, all := p.Tally()
+	d.Voted, d.Thread = len(p.Electorate)-all, thread
 	if until := tallyHiddenUntil(st, p); until > 0 {
 		d.Yes, d.No, d.Abstain, d.TallyHiddenUntil, d.TallyShowsAt = 0, 0, 0, until, roundTime(until)
 		x.addProposalPeople(id, &d)
@@ -494,7 +501,8 @@ func (x *Index) Proposal(id, proposal string) (ProposalDetail, bool) {
 	}
 	for _, e := range p.Electorate {
 		if c := p.Votes[e]; c != "" {
-			d.Votes = append(d.Votes, Vote{Member: e, Choice: c, Reason: reason[e].Text, Time: reason[e].Time})
+			d.Votes = append(d.Votes, Vote{Member: e, Choice: c, Reason: reason[e].Text, Time: reason[e].Time,
+				Aside: slices.Contains(aside, e)})
 		}
 	}
 	x.addProposalPeople(id, &d)
