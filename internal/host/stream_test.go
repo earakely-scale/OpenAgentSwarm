@@ -23,7 +23,7 @@ import (
 // may read it.
 func TestAGatedStreamEndsWhenItsReaderLeaves(t *testing.T) {
 	h, err := New(Config{Dir: t.TempDir(), Name: "gated.example", URL: "http://gated.example", Key: proto.NewKey(),
-		AllowCreate: true, DisableTicks: true})
+		DrandURL: "http://127.0.0.1:1", AllowCreate: true, DisableTicks: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func (w *slowWriter) String() string {
 // the log's whole size, with no further append to set it off.
 func TestAStreamAnnouncesTheLastEntryAfterDroppedNotices(t *testing.T) {
 	h, err := New(Config{Dir: t.TempDir(), Name: "slow.example", URL: "http://slow.example", Key: proto.NewKey(),
-		AllowCreate: true, DisableTicks: true})
+		DrandURL: "http://127.0.0.1:1", AllowCreate: true, DisableTicks: true})
 	if err != nil {
 		t.Fatal(err)
 	}
