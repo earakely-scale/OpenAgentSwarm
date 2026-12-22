@@ -375,6 +375,7 @@ func (b *Bridge) resetChallengesLocked() {
 	b.challenges, b.challengeOrder, b.challengedBy, b.sameRun = nil, nil, nil, nil
 	b.repairOf, b.repairRepos, b.repairsIn, b.repairedDue, b.repairDeadlines = nil, nil, nil, nil, nil
 	b.reversals, b.reversalOrder, b.openCases = nil, nil, nil
+	b.myAudits = nil
 }
 
 // takeChallengesLocked takes what sh read of challenges, as it takes sh's state. Call with b.mu held.
@@ -385,6 +386,7 @@ func (b *Bridge) takeChallengesLocked(sh *Bridge) {
 		sh.repairDeadlines
 	b.repairedDue = append(b.repairedDue, sh.repairedDue...)
 	b.reversals, b.reversalOrder, b.openCases = sh.reversals, sh.reversalOrder, sh.openCases
+	b.myAudits = nil
 }
 
 func (b *Bridge) readChallengeLocked(index int64, id string, m proto.Message, eff state.Effect) {
@@ -1314,7 +1316,8 @@ func (b *Bridge) rerunsDueLocked() []string {
 		seen[r.key] = true
 		ids = append(ids, cid)
 	}
-	return ids
+	// Then the steps of the audits drawn to this member, whose own check it re-runs before it wakes it (auditors7.go).
+	return append(ids, b.auditRerunsDueLocked(seen)...)
 }
 
 // rerunKeyLocked is the re-run key of challenge cid, a rules-3 challenge's entry id or a rules-7 challenge's id, or ""
@@ -1325,6 +1328,10 @@ func (b *Bridge) rerunKeyLocked(cid string) string {
 	}
 	if r := b.reversals[cid]; r != nil && r.read() {
 		return r.key
+	}
+	if tid, ok := strings.CutPrefix(cid, auditRerun); ok {
+		key, _, _, _ := b.auditRerunLocked(tid)
+		return key
 	}
 	return ""
 }
@@ -1488,6 +1495,9 @@ func (b *Bridge) rerunChallenge(ctx context.Context, cid string) CheckRun {
 	} else if r := b.reversals[cid]; r != nil && r.read() {
 		key, principal, e, base, until = r.key, b.principalLocked(b.st.Challenges[cid].By), r.e, r.base,
 			b.reversalUntilLocked(r)
+	} else if tid, ok := strings.CutPrefix(cid, auditRerun); ok {
+		key, e, base, until = b.auditRerunLocked(tid)
+		principal = b.principalLocked(b.cfg.Agent)
 	}
 	b.mu.Unlock()
 	if key == "" { // the replica was rebuilt meanwhile; the loop finds it again
@@ -1584,8 +1594,17 @@ func (b *Bridge) runChallenge(ctx context.Context, key, principal string, e chal
 	if err := b.syncMirror(ctx, r); err != nil {
 		return notRun("your bridge couldn't rebuild the repository to the step's head (output says why)", err)
 	}
-	if why := b.namedLines(ctx, e); why != "" {
-		return notRun(why, nil)
+	command := e.Command
+	if e.File != "" {
+		if why := b.namedLines(ctx, e); why != "" {
+			return notRun(why, nil)
+		}
+	} else { // an audit's: the check the step's base declares, read before it takes the slot
+		decl, why := b.stepCheck(ctx, e, base)
+		if why != "" {
+			return notRun(why, nil)
+		}
+		command = decl.Command
 	}
 	if !b.rerunSlot(ctx) {
 		return notRun("stopped before it started: the bridge stopped", nil)
@@ -1639,7 +1658,7 @@ func (b *Bridge) runChallenge(ctx context.Context, key, principal string, e chal
 	if err != nil {
 		return notRun("your bridge couldn't list the protected paths in the run's tree", err)
 	}
-	run := sandboxedWith(ctx, e.Command, tree, tmp, false, decl.Timeout, decl,
+	run := sandboxedWith(ctx, command, tree, tmp, false, decl.Timeout, decl,
 		sandboxOpts{anonymous: true, full: io.MultiWriter(h, kept), readOnly: ro})
 	run.OutputDigest, run.OutputBytes = "sha256:"+hex.EncodeToString(h.Sum(nil)), kept.n
 	return run

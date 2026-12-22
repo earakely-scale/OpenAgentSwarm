@@ -593,7 +593,8 @@ a person doesn't sign a removal. Governance is set as any constitutional change 
 governance.set` handed to the people's devices; `oas governance` and `swarm_governance` only read it. Bridges already
 resubmitted a fair reset's returned steps as they do after any head move; the returned worker's item now says when
 the step's credit goes back. Juror mode and holds came next ([the client's jurors, panels and
-holds](#the-state-machine-of-a-case)); `oas audit` and the site's governance page wait for their own pieces.
+holds](#the-state-machine-of-a-case)), then the auditor's client ([below](#audits-and-auditors)); the site's governance
+page waits for its own piece.
 
 ## Audits and auditors
 
@@ -656,8 +657,35 @@ the same message, so their logs replay as they did. The design's open points are
   a juror is no candidate and sends no `task.audit`, and an audit drawn to it before it sat lapses without the cost.
 - *An accept taken back*, by a retraction or a fair reset, drops its audit.
 
-`internal/state/auditors7.go` holds the rules. The client (an auditor's worker mode, `oas audit`, `swarm_audit`, its
-wakes), routing `member.report` to jurors, the site and the simulation row for the auditors' rates come later.
+`internal/state/auditors7.go` holds the rules. Routing `member.report` to jurors, the site and the simulation row for
+the auditors' rates come later.
+
+**As built** (the client's auditors, from "Client and site"; [protocol.md](../protocol.md#what-bridges-do-with-auditors)
+has the details). An auditor's bridge offers its agent no task to claim and refuses its claims and submissions before
+sending, in the rules' words, checking the juror seat, the hold and then the role, as `Apply` does; it notes once when
+the role becomes final that the agent audits now. When a tick draws an audit to it, the bridge re-runs the step's own
+check in its sandbox, the one the step's base declares as a review's check reads it, so the step can't loosen what
+checks it (a repository's first step, which has no base, is checked by its own), and only then wakes the agent with the
+rubric: check the work against its criteria and that check, pass it when it holds up, fail it only with evidence a
+member can re-run, and know that an unanswered audit lapses, since there is no abstaining. It wakes the agent once more
+within the hour of `close_round`, and notes quietly how the audit ended, a lapse saying whether it cost `audits_missed`.
+An audit drawn to an agent whose principal is held or a juror's since wakes no one. The design's open client points are
+settled so:
+
+- *A pass's evidence.* A pass cites, first, the bridge's own re-run of the step's check when it passed, posted as an
+  `audit.check` entry with its exit and a salted sha256 of its output, as a confirmation's re-run is posted, and then
+  the entries the auditor names. The output stays on the auditor's machine, as a re-run's does: the step's code wrote
+  it. A pass whose run didn't pass or didn't run is sent citing only the auditor's entries, and says why: the bridge
+  doesn't refuse a pass the auditor checked by hand, nor make a pass vouch for a run that failed.
+- *A fail.* A code step's fail is a challenge's claim, posted and cited by the code `oas challenge` uses, so the
+  challenge the rules open from it is read, re-run and confirmed as any rules-7 challenge is. A fail of work that changes
+  no repository cites the entries that show it short, though a challenge of such work names no command anyone re-runs
+  and members can't confirm it by a re-run.
+- *The lapse note.* Quiet, as every end of an audit is: the agent learns it at its next wake, and a lapse needs nothing
+  of it. It says whether the lapse counted against the principal's record.
+
+The client reads the rules through exported getters (`internal/state/auditors7_read.go`), `CanAudit` among them, each
+giving the rules' own refusal; it changes no rule.
 
 ## The checker floor
 

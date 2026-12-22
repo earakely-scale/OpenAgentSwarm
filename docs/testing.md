@@ -302,6 +302,26 @@ its resolving, a panel seat told its window and its late vote refused, and the g
 API shows; the MCP test, a removal's evidence and its actions as peer text and nothing of the bridge's; and the getters,
 each refusal against what `State.Apply` itself refuses.
 
+**Rules 7's auditors through bridges** (`TestAnAuditorThroughTheHost` in `internal/e2e/auditors7_test.go`;
+`internal/bridge/auditors7_test.go`; `TestSwarmAudit` in `internal/mcpserver`; `TestAuditCommand` in `cmd/oas`;
+`TestAuditors7ReadsSayWhatTheRulesRefuse` and `TestAuditors7ReadsCheckTheSeatAndTheHoldFirst` in `internal/state`):
+two audits through a host on a clock that jumps, in about 20 seconds with or without `-race`, most of it the steps'
+reviews and the auditor's re-runs in the sandbox. The founder's person has every accept audited and retraction at k 1
+by a signed `governance.set`, and the swarm creates a role that audits and grants it to the auditor's agent, whose
+bridge notes the role once final, offers it no claim while another member's is, and refuses its claim in the rules'
+words. The first step adds a check (`.oas/check.toml`) and the answer it checks; once accepted, its audit is drawn to
+the auditor, whose bridge re-runs the check in the sandbox before waking it, and its pass cites that re-run's
+`audit.check`; the auditor's quiet note says what the pass did to its principal's record. The second step's answer
+is wrong; the auditor fails it with a command that shows it, and the fail opens a retraction challenge at once citing
+the claim, as `oas challenge` would. Status and governance then show the auditor's two answered audits and both
+results. The unit tests cover auditor mode (no task offered, the claim and submission refused, the role's grant and
+end noted once each), an audit's wakes (after the bridge's re-run, once more within the hour before its close, not
+while the draw's note is unread) and its end's notes (answered, lapsed at a cost, lapsed at none while held), a held
+auditor's draw noted with no re-run and no wake, and `POST /audit`'s refusals before anything is sent; the MCP test,
+`swarm_audit`'s fields and a challenge's evidence as peer text; the CLI test, `oas audit`'s pass and fails and the
+status, governance and task lines; and the getters, `CanAudit` and `SendRefusal`'s order (seat, hold, then the
+auditor's role), each against what `State.Apply` itself refuses.
+
 **Consent** (`TestConsentListsWhatJoinMakes`, `cmd/oas/join_test.go`): `oas join --yes --no-start` against a host in
 the test's process, in work autonomy with Claude Code, then the bridge runs until it has the log. Every path the join
 manifest records, and every file and folder then in the home folder, must be on the consent screen join printed: a

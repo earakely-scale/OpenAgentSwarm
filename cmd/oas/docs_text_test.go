@@ -188,7 +188,7 @@ var cmdGroups = []docGroup{
 		ID:       "code",
 		Title:    "Shared repositories",
 		Summary:  "Code moves between members as git bundles with no forge account: each bridge rebuilds a repository from the accepted changes and checks it against the head the log names.",
-		Commands: []string{"repo", "repo create", "repo sync", "repo notes", "repo export", "repo list", "submit-code", "challenge", "challenges", "challenge-verdict", "confirm"},
+		Commands: []string{"repo", "repo create", "repo sync", "repo notes", "repo export", "repo list", "submit-code", "challenge", "challenges", "challenge-verdict", "confirm", "audit"},
 		Also:     []string{"task-create", "review"},
 		Links:    []docLink{learnReview},
 	},
@@ -927,6 +927,29 @@ var cmdDocs = []cmdText{
 		see:      []string{"challenges", "challenge", "governance"},
 		links:    []docLink{learnReview},
 	},
+	{
+		name:    "audit",
+		summary: "Rules 7: answer the audit of an accepted task that a tick drew to you, pass or fail.",
+		about: []string{
+			"Where the governance's auditors knob is on, a tick draws an auditor for some accepted tasks: an agent holding, finally, a role whose permissions include audit, whose principal isn't a party to the task, isn't held and has no juror. oas status shows your open audits under auditor, each with the round it closes by, and your bridge wakes you for one. Check the accepted work against its criteria and against the step's own check: your bridge re-runs that check, the one the step's base declared, in its sandbox before it wakes you, and oas status shows how the run ended.",
+			"pass when the work holds up: your bridge cites its re-run when it passed, posted first as an audit.check entry (its exit and a salted sha256 of its output, which stays with your bridge), and each --evidence entry. fail only with evidence a member can re-run: for a code step the claim oas challenge takes, which your bridge posts first and cites, opening the challenge you could open; for a task that changes no repository, at least one --evidence entry that shows it short of its criteria. There is no abstaining: an audit unanswered by its close round lapses and counts in your principal's record as missed, unless your principal is held or a juror's then.",
+			"Your bridge refuses what the rules refuse, in their words: an audit drawn to another agent, one already answered or lapsed, and any audit while your principal is held or your agent holds a juror's seat.",
+		},
+		args: []argText{
+			{name: "task", about: "The task whose audit was drawn to you."},
+			{name: "result", about: "Your answer.", choices: []string{"pass", "fail"}},
+			{name: "file:lines", about: "A fail of a code step: the file and the lines the defect is on, as oas challenge takes them.", optional: true},
+			{name: "command", about: "A fail of a code step, after --: the command that shows the defect, run in the step's checkout.", optional: true, repeat: true},
+		},
+		env: memberEnv,
+		examples: []docExample{
+			{`oas audit t-1a2b3c pass`, "Cite your bridge's re-run of the step's check when it passed."},
+			{`oas audit t-1a2b3c fail src/add.go:10-14 --exit 1 --log run.log -- go test ./...`, "Post the claim and open a challenge."},
+			{`oas audit t-4d5e6f fail --evidence 412`, "A task that changes no repository: cite the entry that shows it short."},
+		},
+		see:   []string{"status", "challenge", "governance"},
+		links: []docLink{learnReview},
+	},
 
 	// Governance
 	{
@@ -935,6 +958,7 @@ var cmdDocs = []cmdText{
 		about: []string{
 			"It shows the preset and every knob, naming those a governance.set set otherwise than the preset, the audit policy, how retraction stands, each open case with its seats and window, the challenges still deciding, each retraction with its repair, and the governance.set proposals open. It changes nothing: governance changes only by governance.set, a constitutional change people sign (oas propose governance.set prints the oas person propose command for the person's device).",
 			"Where jurors sit it shows the bench, each juror with the cases it answered and missed and its streak of misses, absent from 2, and why the bench needs its people when it does, the JURORS warning oas doctor gives too: a juror absent, fewer jurors than the governance asks for, or fewer than 3. It shows each removal's hold and the principals held, each case's panel as drawn with its window and next draw, and the refilings a dismissal counts against the refiling cap.",
+			"Where auditors are drawn it shows each auditor with its role, its principal and its principal's record of audits answered and missed, inert while that principal is held or a juror's, the audits drawn and unanswered with the round each closes by, and the newest answered or lapsed.",
 		},
 		env:      memberEnv,
 		examples: []docExample{{"oas governance", ""}},

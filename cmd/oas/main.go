@@ -115,9 +115,13 @@ Act in a swarm (--swarm <name> [--agent <id>], or --dir <folder>, picks a member
                                         whose exit and output digest the verdict sends, no text
   oas confirm <c>                       rules 7: confirm a challenge once your bridge's sandboxed re-run of it
                                         ended as it says (--evidence <entry> on challenge cites more entries)
+  oas audit <t> pass | fail [<file>:<a>-<b> --exit N --log <f> -- <command…>] [--evidence <entry>]
+                                        rules 7: answer an audit drawn to you (oas status shows it): pass cites
+                                        your bridge's re-run of the step's check when it passed; a code step's
+                                        fail posts its claim first, as oas challenge does, and opens a challenge
   oas governance                        rules 7: the governance in force, its open cases with their holds and
-                                        panels, challenges, retractions, the bench of jurors, the holds and the
-                                        refilings counted, and how people change it
+                                        panels, challenges, retractions, the bench of jurors, the holds, the
+                                        refilings counted, the auditors and their audits, and how people change it
   oas propose goal.set|member.remove|repo.reset|policy.set|rules.set <value> --rationale … | vote <p> yes|no|abstain
                                         (a reset's value is <repo>@<steps to keep>; a policy change's is JSON;
                                         rules.set's is the next rules version, which every member's oas must apply)
@@ -2376,7 +2380,7 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"leave": true,
 	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
 	"rotate-key": true, "vouch": true, "report": true, "challenge": true, "challenges": true, "challenge-verdict": true,
-	"confirm": true, "governance": true,
+	"confirm": true, "governance": true, "audit": true,
 	"task-delegate": true, "anchor-material": true, "anchor": true, "cite": true, "reference": true, "fork": true,
 	"adopt": true, "key-material": true}
 
@@ -2394,8 +2398,8 @@ var commandFlags = map[string][]string{
 	"sponsor": {"note"}, "leave": {"purge"}, "fetch": nil, "fetch-submission": nil, "share": nil, "vote-policy": nil,
 	"ack-goal": nil, "delegate": nil, "rotate-key": {"member", "out"}, "vouch": nil, "report": nil,
 	"challenge": {"evidence", "exit", "head", "log"}, "challenges": {"limit"}, "challenge-verdict": nil, "confirm": nil,
-	"governance": nil, "task-delegate": nil, "anchor-material": nil, "anchor": nil, "cite": nil, "reference": nil,
-	"fork": nil, "adopt": {"rationale"}, "key-material": nil}
+	"audit": {"evidence", "exit", "head", "log"}, "governance": nil, "task-delegate": nil, "anchor-material": nil,
+	"anchor": nil, "cite": nil, "reference": nil, "fork": nil, "adopt": {"rationale"}, "key-material": nil}
 
 // globalFlags are the flags every member command takes: those that pick the membership, and --json.
 var globalFlags = []string{"swarm", "agent", "dir", "json"}
@@ -2534,11 +2538,19 @@ func orEmpty(prefix, v string) string {
 	return prefix + v
 }
 
-// challengeArgs reads oas challenge's arguments: the task, the file and line range as <file>:<first>-<last> (or one
-// line), and the command after --, with the exit status and the log, whose path the bridge takes absolute.
-func challengeArgs(pos, command []string, exit int, logPath, head string) (bridge.ChallengeIn, error) {
-	const use = "usage: oas challenge <task> <file>:<first>-<last> --exit <status> --log <file> [--head <commit>] " +
-		"-- <command> [args…]"
+// challengeUse is oas challenge's usage.
+const challengeUse = "usage: oas challenge <task> <file>:<first>-<last> --exit <status> --log <file> " +
+	"[--head <commit>] -- <command> [args…]"
+
+// auditUse is oas audit's usage.
+const auditUse = "usage: oas audit <task> pass [--evidence <entry>…] | oas audit <task> fail --evidence <entry>… " +
+	"(a task that changes no repository) | oas audit <task> fail <file>:<first>-<last> --exit <status> --log <file> " +
+	"[--head <commit>] [--evidence <entry>…] -- <command> [args…]"
+
+// challengeArgs reads a claim's arguments, oas challenge's and a failed code audit's, with use as its usage: the
+// task, the file and line range as <file>:<first>-<last> (or one line), and the command after --, with the exit
+// status and the log, whose path the bridge takes absolute.
+func challengeArgs(use string, pos, command []string, exit int, logPath, head string) (bridge.ChallengeIn, error) {
 	if len(pos) != 2 || len(command) == 0 || exit < 0 || logPath == "" {
 		return bridge.ChallengeIn{}, errors.New(use)
 	}
@@ -2562,6 +2574,25 @@ func challengeArgs(pos, command []string, exit int, logPath, head string) (bridg
 	}
 	return bridge.ChallengeIn{Task: pos[0], Head: head, File: file, Lines: []int{a, b}, Command: command,
 		Exit: &exit, Log: abs}, nil
+}
+
+// auditArgs reads oas audit's arguments: the task and pass or fail, and for a fail of a code step the claim oas
+// challenge takes after its task.
+func auditArgs(pos, command []string, exit int, logPath, head string) (bridge.AuditIn, error) {
+	if len(pos) < 2 || pos[1] != "pass" && pos[1] != "fail" {
+		return bridge.AuditIn{}, errors.New(auditUse)
+	}
+	in := bridge.AuditIn{Result: pos[1]}
+	in.Task = pos[0]
+	if len(pos) == 2 && len(command) == 0 && exit < 0 && logPath == "" && head == "" {
+		return in, nil
+	}
+	if pos[1] == "pass" || len(pos) != 3 {
+		return bridge.AuditIn{}, errors.New(auditUse)
+	}
+	claim, err := challengeArgs(auditUse, []string{pos[0], pos[2]}, command, exit, logPath, head)
+	in.ChallengeIn = claim
+	return in, err
 }
 
 func runMember(cmd string, args []string) error {
@@ -2612,18 +2643,19 @@ func runMember(cmd string, args []string) error {
 	recoverFor := fs.String("member", "", "rotate-key: recover this other agent of your principal's key instead")
 	keyOut := fs.String("out", "", "rotate-key --member: a new file for the recovered key, when that agent's "+
 		"membership isn't on this machine")
-	exitFlag := fs.Int("exit", -1, "challenge: the exit status your run of the command ended with")
-	logFlag := fs.String("log", "", "challenge: a file in the workspace holding your run's output")
-	headFlag := fs.String("head", "", "challenge: the step's head commit, if the task has several steps")
+	exitFlag := fs.Int("exit", -1, "challenge, audit fail: the exit status your run of the command ended with")
+	logFlag := fs.String("log", "", "challenge, audit fail: a file in the workspace holding your run's output")
+	headFlag := fs.String("head", "", "challenge, audit fail: the step's head commit, if the task has several steps")
 	var evidence multi
-	fs.Var(&evidence, "evidence", "challenge, propose member.remove: under rules 7, a log entry it cites, by index or "+
-		"id (repeatable)")
+	fs.Var(&evidence, "evidence", "challenge, audit, propose member.remove: under rules 7, a log entry it cites, by "+
+		"index or id (repeatable)")
 	// Flags may come before or after positional arguments.
 	var pos []string
 	fs.Usage = func() { memberUsage(fs, cmd, pos) }
-	// A challenge's command follows --, and is the command's own: none of it is a flag of oas.
+	// A claim's command, a challenge's or a failed audit's, follows --, and is the command's own: none of it is a
+	// flag of oas.
 	var command []string
-	if i := slices.Index(args, "--"); cmd == "challenge" && i >= 0 {
+	if i := slices.Index(args, "--"); (cmd == "challenge" || cmd == "audit") && i >= 0 {
 		args, command = args[:i], args[i+1:]
 	}
 	rest := args
@@ -2975,7 +3007,7 @@ func runMember(cmd string, args []string) error {
 	case "sponsor":
 		err = c.Call(ctx, "/sponsor", map[string]any{"member": arg(0), "note": *note}, &out)
 	case "challenge":
-		in, cerr := challengeArgs(pos, command, *exitFlag, *logFlag, *headFlag)
+		in, cerr := challengeArgs(challengeUse, pos, command, *exitFlag, *logFlag, *headFlag)
 		if cerr != nil {
 			return cerr
 		}
@@ -2993,6 +3025,13 @@ func runMember(cmd string, args []string) error {
 			return errors.New("usage: oas confirm <challenge>")
 		}
 		err = c.Call(ctx, "/confirm", map[string]any{"challenge": arg(0)}, &out)
+	case "audit":
+		in, aerr := auditArgs(pos, command, *exitFlag, *logFlag, *headFlag)
+		if aerr != nil {
+			return aerr
+		}
+		in.Evidence = evidence
+		err = c.Call(ctx, "/audit", in, &out)
 	case "governance":
 		err = c.Call(ctx, "/governance", nil, &out)
 	case "report":

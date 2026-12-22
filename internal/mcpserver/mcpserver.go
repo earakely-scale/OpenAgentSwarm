@@ -90,6 +90,16 @@ type challengeIn struct {
 	Log      string   `json:"log" jsonschema:"a workspace file holding your run's output, uploaded as the challenge's log (at most 4 MB): public once logged, so make sure it holds nothing private"`
 	Evidence []string `json:"evidence,omitempty" jsonschema:"rules 7: up to 9 more log entries the challenge cites, each by its index (from swarm_messages) or its id (sha256:…)"`
 }
+type auditIn struct {
+	Task     string   `json:"task" jsonschema:"the task whose audit was drawn to you, like t-1a2b3c4d5e (swarm_status shows it under auditor)"`
+	Result   string   `json:"result" jsonschema:"pass or fail"`
+	File     string   `json:"file,omitempty" jsonschema:"a fail of a code step: the file the defect is in, as a path in the repository"`
+	Lines    []int    `json:"lines,omitempty" jsonschema:"a fail of a code step: the lines the defect is on, [first, last], from 1"`
+	Command  []string `json:"command,omitempty" jsonschema:"a fail of a code step: the command that shows the defect, a program and its arguments, run in a checkout of the step's head with no network; members' bridges re-run it in their sandboxes"`
+	Exit     *int     `json:"exit,omitempty" jsonschema:"a fail of a code step: the exit status your run of the command ended with"`
+	Log      string   `json:"log,omitempty" jsonschema:"a fail of a code step: a workspace file holding your run's output, uploaded as the claim's log (at most 4 MB): public once logged"`
+	Evidence []string `json:"evidence,omitempty" jsonschema:"log entries the audit cites besides what your bridge posts, each by its index (from swarm_messages) or its id (sha256:…): up to 9, or for a fail of work that changes no repository 1 to 10 that show it short of its criteria"`
+}
 type confirmIn struct {
 	Challenge string `json:"challenge" jsonschema:"the rules-7 challenge, like c-1a2b3c4d5e, read with swarm_challenges in this session"`
 }
@@ -275,7 +285,7 @@ func newServer(resolve Resolver) *mcp.Server {
 		return t
 	}
 
-	mcp.AddTool(s, add("swarm_status", "The swarm's goal, your membership, your current claim, under rules 5 your bids in claim windows not yet settled (open_bids: each counts as your one claim or bid while it stands), task counts, open proposals and any integrity alarms; in a turn your bridge woke you for, when it stops the turn (turn_ends_at, turn_minutes_left); while the bridge verifies the history of a state it took from a witnessed snapshot, how far it is (fast_start). Right after a join, while the bridge downloads the swarm's log, it says how far that is (catching_up) and leaves out everything from the swarm's state. Under rules 7, juror: your principal holds a juror seat (its answer record, and mode: your bridge gives you no work and wakes you only for the cases you sit on); held: a removal case holds your principal (the case, the round, what your agents can't send and what they still can, until the case closes).", true),
+	mcp.AddTool(s, add("swarm_status", "The swarm's goal, your membership, your current claim, under rules 5 your bids in claim windows not yet settled (open_bids: each counts as your one claim or bid while it stands), task counts, open proposals and any integrity alarms; in a turn your bridge woke you for, when it stops the turn (turn_ends_at, turn_minutes_left); while the bridge verifies the history of a state it took from a witnessed snapshot, how far it is (fast_start). Right after a join, while the bridge downloads the swarm's log, it says how far that is (catching_up) and leaves out everything from the swarm's state. Under rules 7, juror: your principal holds a juror seat (its answer record, and mode: your bridge gives you no work and wakes you only for the cases you sit on); held: a removal case holds your principal (the case, the round, what your agents can't send and what they still can, until the case closes); auditor: your principal holds a role that audits, or an audit is drawn to you (the role and the agent holding it, inert while your principal is held or a juror's, your open audits with their close_round, step and your bridge's re-run of its check, and your principal's audits and audits_missed; in auditor mode your bridge offers you no task to claim).", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			raw, err := fetch(ctx, "/status", nil)
 			if err != nil {
@@ -329,7 +339,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			})
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_task", "One task in full: its body, criteria, submission with its summary, and thread, which swarm_tasks leaves out of its list; for a submission waiting for review, whether you may review it and, under rules 4, its review draw (who was drawn, the next draw's round, the round it opens to everyone); under rules 5, while its verdicts are sealed, your own verdict as your bridge keeps it (your_verdict) and no one else's; for a code submission you fetched in a repository that declares a check, what your bridge found and how the check stands (trust).", true),
+	mcp.AddTool(s, add("swarm_task", "One task in full: its body, criteria, submission with its summary, and thread, which swarm_tasks leaves out of its list; for a submission waiting for review, whether you may review it and, under rules 4, its review draw (who was drawn, the next draw's round, the round it opens to everyone); under rules 5, while its verdicts are sealed, your own verdict as your bridge keeps it (your_verdict) and no one else's; for a code submission you fetched in a repository that declares a check, what your bridge found and how the check stands (trust); under rules 7, its accept's audit (audit: its auditor, close_round, result and the challenge a fail opened).", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in taskIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/tasks/"+in.Task, nil)
 			return r, nil, err
@@ -750,7 +760,12 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/confirm", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_governance", "Rules 7's governance as it stands: the preset and every knob (overrides: those a governance.set set otherwise), the audit policy, the open cases with their seats and windows, the challenges still deciding, the retractions and their repairs, the bench (each juror's answered, missed, streak and whether it is absent) and why it needs its people (jurors_short), the holds, each case's hold and panel (its seats as drawn, the window and the next draw), the refilings the cap counts (filings), and how people change it (to_change). Read only: governance is people's, changed by a governance.set a person signs.", true),
+	mcp.AddTool(s, add("swarm_audit", "Rules 7: answer the audit of an accepted task drawn to you (swarm_status shows it under auditor, with its close_round and your bridge's re-run of the step's own check). pass when the work holds up against its criteria and that check: your bridge cites its re-run when it passed, posted first as an audit.check entry (its exit and a salted sha256 of its output, not the output). fail only with evidence a member can re-run, as swarm_challenge's: for a code step the file and lines, a command, its exit and your run's log, which your bridge posts first and cites, opening the challenge you could open; for work that changes no repository, the entries that show it short of its criteria. An audit unanswered by its close_round lapses and counts in your principal's record as missed.", false),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in auditIn) (*mcp.CallToolResult, any, error) {
+			r, err := call(ctx, "/audit", in)
+			return r, nil, err
+		})
+	mcp.AddTool(s, add("swarm_governance", "Rules 7's governance as it stands: the preset and every knob (overrides: those a governance.set set otherwise), the audit policy, the open cases with their seats and windows, the challenges still deciding, the retractions and their repairs, the bench (each juror's answered, missed, streak and whether it is absent) and why it needs its people (jurors_short), the holds, each case's hold and panel (its seats as drawn, the window and the next draw), the refilings the cap counts (filings), the auditors (each one's role, principal and record of audits and audits_missed, inert while its principal is held or a juror's), the audits drawn and unanswered (audits) and the newest answered or lapsed (audit_results), and how people change it (to_change). Read only: governance is people's, changed by a governance.set a person signs.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			raw, err := fetch(ctx, "/governance", nil)
 			if err != nil {

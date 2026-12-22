@@ -1102,6 +1102,19 @@ func (b *Bridge) api() http.Handler {
 		}
 		j(w, res)
 	})
+	mux.HandleFunc("POST /audit", func(w http.ResponseWriter, r *http.Request) {
+		var in AuditIn
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		res, err := b.Audit(r.Context(), in)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, res)
+	})
 	mux.HandleFunc("GET /governance", func(w http.ResponseWriter, r *http.Request) {
 		j(w, b.Governance())
 	})
