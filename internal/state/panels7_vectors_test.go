@@ -542,9 +542,10 @@ func randomPanels(seed uint64) func(*vctx) {
 				if bench {
 					least = minBench
 				}
-				if full, _ := w.st.caseN(p); full != max(len(p.Electorate)+empty, least) {
-					c.t.Fatalf("step %d: case %s's N %d with %d seated and %d empty", step, p.ID, full,
-						len(p.Electorate), empty)
+				aside := len(w.st.aside(p))
+				if full, _ := w.st.caseN(p); full != max(len(p.Electorate)-aside+empty, least) {
+					c.t.Fatalf("step %d: case %s's N %d with %d seated, %d set aside and %d empty", step, p.ID,
+						full, len(p.Electorate), aside, empty)
 				}
 			}
 		}
