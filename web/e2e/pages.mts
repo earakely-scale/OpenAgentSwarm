@@ -1971,6 +1971,9 @@ async function onesShare(p: Tab) {
 async function olderByKeyboard(p: Tab) {
   let fetched = 0;
   let fail = false;
+  // Held still, as a reader can hold it: the 20-second poll reads big's entries through the same route, so it could
+  // count as a press's fetch, or fail in its place, and once the host answers it clears what a failed press said.
+  await p.evaluate(() => document.documentElement.setAttribute("data-still", ""));
   await p.route(/\/api\/host\/[^/]+\/big\/entries\?/, async (route) => {
     fetched++;
     await new Promise((r) => setTimeout(r, 150));
