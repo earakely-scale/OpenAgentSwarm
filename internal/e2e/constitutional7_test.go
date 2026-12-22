@@ -2,6 +2,10 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +13,7 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/index"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person/persontest"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -169,5 +174,38 @@ func TestConstitutionalVoteThroughTheHost(t *testing.T) {
 	}
 	if signed != 4 {
 		t.Fatalf("%d person-signed entries logged, want the proposal and three votes", signed)
+	}
+
+	// An index following the swarm tallies the unbind from its state: its two person seats, their signed yes votes, its
+	// proposer's signature and the people rule's decision, each counted vote with the signature the state holds, which
+	// the index read in its entry.
+	x := index.New(filepath.Join(t.TempDir(), "index"), func() ([]string, error) { return []string{r.url}, nil })
+	x.Refresh, x.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
+	x.Clock = func() uint64 { return 0 }
+	goWait(t, ctx, func(ctx context.Context) { x.Run(ctx) })
+	api := httptest.NewServer(x.Handler())
+	t.Cleanup(api.Close)
+	var d index.ProposalDetail
+	waitForWithin(t, "the index to tally the unbind", 30*time.Second, func() bool {
+		resp, err := http.Get(api.URL + "/v1/swarms/" + id + "/proposals/" + pid)
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		d = index.ProposalDetail{}
+		return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&d) == nil && d.People != nil &&
+			d.People.DecidedBy != ""
+	})
+	p = st.Proposals[pid]
+	want := index.ProposalPeople{Constitutional: true, ProposedByPerson: true, Seats: 2, Yes: 2, DecidedBy: "people",
+		CheckedBy: "rules"}
+	if len(p.PersonSeats) != 2 || !p.ProposerSigned || *d.People != want {
+		t.Fatalf("the index tallied %+v, want %+v; the state's seats %v", *d.People, want, p.PersonSeats)
+	}
+	for _, v := range d.Votes {
+		sv, ok := p.Signed[v.Member]
+		if ok != (v.Person != nil) || ok && (v.Person.Key != sv.Key || v.Person.Round != sv.Round || v.Person.Entry == 0) {
+			t.Fatalf("%s's vote shows %+v; the state holds %+v", v.Member, v.Person, sv)
+		}
 	}
 }

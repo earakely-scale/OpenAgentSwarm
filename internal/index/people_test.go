@@ -607,10 +607,10 @@ func TestPeopleFromALog(t *testing.T) {
 	for _, p := range d.Proposals {
 		byID[p.ID] = p.People
 	}
-	if v := byID[first.id]; *v != (ProposalPeople{ProposedByPerson: true, Seats: 3, Yes: 3, DecidedBy: "people"}) {
+	if v := byID[first.id]; *v != (ProposalPeople{ProposedByPerson: true, Seats: 3, Yes: 3, CheckedBy: "index", DecidedBy: "people"}) {
 		t.Errorf("the first proposal: %+v", v)
 	}
-	if v := byID[second.id]; *v != (ProposalPeople{Seats: 4, Yes: 1, DecidedBy: "agents"}) {
+	if v := byID[second.id]; *v != (ProposalPeople{Seats: 4, Yes: 1, DecidedBy: "agents", CheckedBy: "index"}) {
 		t.Errorf("the second proposal: %+v", v)
 	}
 
@@ -694,5 +694,149 @@ func TestPeopleFromALog(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("ssh-keygen -Y verify: %v: %s", err, out)
 		}
+	}
+}
+
+// TestPeopleTallyFollowsTheRulesUnderRules7 reads a proposal opened under rules 7 from its state: its person seats, the
+// counted votes it holds a person signature for, whether its proposer signed, and, for the people rule, who decided it
+// from its status. One opened before the move keeps the index's own tally, and /people lists only the signatures the
+// state holds.
+func TestPeopleTallyFollowsTheRulesUnderRules7(t *testing.T) {
+	st, _ := peopleWorld()
+	st.Rules = 6
+	a := newPeopleAcc()
+	g := &govReplay{st: st, acc: &govAcc{people: a}}
+	pr := func(id string) string { return st.Members[id].Principal }
+	keys := map[string]persontest.Signer{}
+	n := int64(10)
+	for i, id := range []string{"founder", "alice", "bob", "carol"} {
+		keys[id] = personKey("tally 7 " + id)
+		act, signers := person.Action{Key: keys[id].Key.String()}, []persontest.Signer{keys[id]}
+		if i > 0 {
+			act.AdmittedBy, signers = pr("founder"), append(signers, keys["founder"])
+		}
+		n++
+		a.binding(st, n, id, bindingRaw(st.SwarmID, pr(id), person.Binding{}, act, signers...))
+	}
+	fp := func(id string) string { return keys[id].Key.Fingerprint() }
+	now := st.Round
+	electorate := []string{"alice", "bob", "carol", "dave", "erin", "founder"}
+	open := func(thread, typ, rule string) *state.Proposal {
+		n++
+		p := &state.Proposal{ID: state.ShortID("p-", thread), Type: typ, Rule: rule, Value: "v", Rationale: "Why not.",
+			Thread: thread, Proposer: "founder", Electorate: electorate, Votes: map[string]string{}, Status: "open"}
+		st.Proposals[p.ID] = p
+		stmt := person.ProposalStatement(st.SwarmID, pr("founder"), p.Type, p.Value, p.Rationale, now)
+		raw, _ := json.Marshal(map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": "v"},
+			"rationale": p.Rationale, "person_sig": map[string]any{"round": now, "sig": keys["founder"].SignStatement(stmt)}})
+		a.opened(st, n, thread, "founder", raw)
+		return p
+	}
+	vote := func(q *state.Proposal, by, choice string, signed bool) {
+		t.Helper()
+		n++
+		q.Votes[by] = choice
+		act := map[string]any{"oas": "vote.cast", "proposal": q.ID, "choice": choice}
+		if signed {
+			stmt := person.VoteStatement(st.SwarmID, pr(by), q.ID, q.Thread, q.Type, q.Value, choice, now)
+			act["person_sig"] = map[string]any{"round": now, "sig": keys[by].SignStatement(stmt)}
+		}
+		raw, _ := json.Marshal(act)
+		a.voted(st, n, by, proto.Action{Kind: "vote.cast", Raw: raw})
+	}
+	logged := func(q *state.Proposal) []string {
+		var out []string
+		for _, s := range g.peopleLog("big").Signatures {
+			if s.Proposal == q.ID {
+				out = append(out, s.Kind+" "+s.Member)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	old := open("sha256:"+strings.Repeat("6", 64), "goal.set", "")
+	for _, id := range []string{"founder", "alice", "bob"} {
+		vote(old, id, "yes", true)
+	}
+	old.Status = "applied"
+	before := *a.tally(st, old)
+	if before.Seats != 4 || before.Yes != 3 || before.DecidedBy != "people" {
+		t.Fatalf("rules 6, the index's own tally: %+v", before)
+	}
+
+	people := map[string]*state.Person{}
+	for id := range keys {
+		people[pr(id)] = &state.Person{Key: keys[id].Key.String()}
+	}
+	st.People, st.Rules = people, 7
+	n++
+	a.note(st, n, "e", "clock.tick", "host", proto.Action{})
+
+	unbind := open("sha256:"+strings.Repeat("7", 64), "person.unbind", "people")
+	unbind.PersonSeats, unbind.ProposerSigned = []string{"alice", "bob", "carol", "founder"}, true
+	unbind.Signed = map[string]state.SignedVote{}
+	for _, c := range []struct {
+		by, choice string
+		signed     bool
+	}{{"founder", "yes", true}, {"alice", "yes", true}, {"bob", "no", true}, {"carol", "yes", false}, {"dave", "yes", false}} {
+		vote(unbind, c.by, c.choice, c.signed)
+		if c.signed {
+			unbind.Signed[c.by] = state.SignedVote{Round: now, Key: fp(c.by)}
+		}
+	}
+	tally := func() ProposalPeople { t.Helper(); return *a.tally(st, unbind) }
+	if v := tally(); v != (ProposalPeople{Constitutional: true, ProposedByPerson: true, Seats: 4, Yes: 2, No: 1, CheckedBy: "rules"}) {
+		t.Fatalf("an open person.unbind, from its state: %+v", v)
+	}
+	if got, want := logged(unbind), []string{"proposal.create founder", "vote.cast alice", "vote.cast bob", "vote.cast founder"}; !slices.Equal(got, want) {
+		t.Fatalf("logged %v, want %v", got, want)
+	}
+
+	// The state struck bob's signed vote and holds carol's, which this index didn't see signed: the state's count wins,
+	// and the log keeps only what the state holds and the index read.
+	delete(unbind.Signed, "bob")
+	unbind.Signed["carol"] = state.SignedVote{Round: now, Key: fp("carol")}
+	if v := tally(); v.Yes != 3 || v.No != 0 {
+		t.Fatalf("after the state's strike: %+v", v)
+	}
+	if vp := g.votePerson(unbind.ID, "carol", "yes"); vp == nil || vp.Key != fp("carol") || vp.Entry != 0 {
+		t.Fatalf("carol's vote person: %+v", vp)
+	}
+	if g.votePerson(unbind.ID, "bob", "no") != nil {
+		t.Fatal("bob's struck signature still shows")
+	}
+	if got, want := logged(unbind), []string{"proposal.create founder", "vote.cast alice", "vote.cast founder"}; !slices.Equal(got, want) {
+		t.Fatalf("after the strike, logged %v, want %v", got, want)
+	}
+
+	// The people rule decided it, passed or not, as its status says.
+	unbind.Status = "rejected"
+	if v := tally(); v.DecidedBy != "people" {
+		t.Fatalf("a rejected person.unbind: %+v", v)
+	}
+
+	// Any other rules-7 proposal is the people's when their signed votes alone pass it by its own rule.
+	goal := open("sha256:"+strings.Repeat("8", 64), "goal.set", "majority")
+	goal.PersonSeats, goal.Signed = []string{"alice", "bob", "carol", "founder"}, map[string]state.SignedVote{}
+	for _, id := range []string{"founder", "alice"} {
+		vote(goal, id, "yes", true)
+		goal.Signed[id] = state.SignedVote{Round: now, Key: fp(id)}
+	}
+	goal.Status = "applied"
+	if v := *a.tally(st, goal); v.ProposedByPerson || v.Constitutional || v.Yes != 2 || v.DecidedBy != "agents" {
+		t.Fatalf("two signed yes of four seats, its proposer unsigned in its state: %+v", v)
+	}
+	vote(goal, "bob", "yes", true)
+	goal.Signed["bob"] = state.SignedVote{Round: now, Key: fp("bob")}
+	if v := *a.tally(st, goal); v.Yes != 3 || v.DecidedBy != "people" {
+		t.Fatalf("three signed yes of four seats: %+v", v)
+	}
+	if got := logged(goal); slices.Contains(got, "proposal.create founder") {
+		t.Fatalf("a proposer signature its state doesn't hold is logged: %v", got)
+	}
+
+	if after := *a.tally(st, old); after != before {
+		t.Fatalf("the rules-6 proposal after the move: %+v, before %+v", after, before)
 	}
 }
