@@ -13,9 +13,8 @@ import (
 // Rules 7's challenges and task.retract (docs/governance/rules7.md, "Reversals"): a member challenges an accepted task,
 // others confirm, and once retract.k principals stand behind the challenge the rules open a task.retract case, which
 // only its seats decide; a challenge or a confirmation changes no task. Every case is seated from the electorate less
-// the parties. With the electorate adjudicator that is the whole bench, deciding by the governance's rule; until jurors
-// and panels are built, a case of any other adjudicator sits as a short bench does ("A short bench"), two-thirds. held
-// and juror are the seams holds and jurors will fill.
+// the parties (seatCase), as a rules-7 reset case is (reset7.go). held and juror are the seams holds and jurors will
+// fill.
 //
 // Evidence names entries by log index, which a replica checks against the citing entry's own: the state is all a
 // replica holds and keeps no entry's id.
@@ -272,38 +271,56 @@ func (s *State) filings(member string) int {
 	return n
 }
 
-// openCase opens challenge c's task.retract case at the entry id, index, with the challenger as its filer, the
-// parties recorded and left out of its seats, and the governance's window (retraction is on, so a governance is in
-// force). Its rule is the governance's under the electorate adjudicator, else a short bench's, and it keeps that rule
-// whatever governance comes later. A case no seat could pass is refused, and with it the entry.
+// openCase opens challenge c's task.retract case at the entry id, index, with the challenger as its filer, seated as
+// seatCase seats a case. A case no seat could pass is refused, and with it the entry.
 func (s *State) openCase(index int64, id string, c *Challenge) (string, error) {
 	t := s.Tasks[c.Task]
-	parties := append(s.behind(c), s.taskParties(t)...)
-	slices.Sort(parties)
-	parties = slices.Compact(parties)
-	g := s.Policy.Governance
-	w, rule := g.Window, ruleMargin
-	if g.Adjudicator == adjElectorate {
-		rule = g.Rule
-	}
 	p := &Proposal{ID: ShortID("p-", id), Type: "task.retract", Value: t.ID, Proposer: c.By, OpenedAt: s.Round,
-		Votes: map[string]string{}, Status: "open", Pre: s.GoalVersion, Thread: id, Rule: rule,
-		OpenedEntry: index, MinRound: satAdd(s.Round, w.Min), MaxRound: satAdd(s.Round, w.Max),
-		Preconditions: s.preconditions("task.retract", t.ID), Adjudicator: adjElectorate, Parties: parties,
-		Evidence: c.Evidence}
-	agents, dormant, _ := s.electorate4("task.retract", "", p.MinRound)
-	party := func(a string) bool { return slices.Contains(parties, s.Members[a].Principal) }
-	p.Electorate, p.Dormant = slices.DeleteFunc(agents, party), slices.DeleteFunc(dormant, party)
-	if len(p.Electorate) == 0 {
-		return "", fmt.Errorf("a task.retract case of %s would have no seat: every voter principal with tenure is a "+
-			"party to it", t.ID)
+		Votes: map[string]string{}, Status: "open", Pre: s.GoalVersion, Thread: id, OpenedEntry: index,
+		Preconditions: s.preconditions("task.retract", t.ID), Evidence: c.Evidence}
+	if err := s.seatCase(p, append(s.behind(c), s.taskParties(t)...)); err != nil {
+		return "", err
 	}
-	p.PersonSeats = s.personSeats(p.Electorate)
 	if _, dup := s.Proposals[p.ID]; dup {
 		return "", errors.New("proposal id collision")
 	}
 	s.insertProposal(p)
 	return p.ID, nil
+}
+
+// seatCase seats case p as it opens, with the principals of parties, sorted, recorded and left out of member.remove's
+// electorate, and the governance's window. Under the electorate adjudicator the seats are the whole bench, deciding by
+// the governance's rule; until jurors and panels are built, a case of any other adjudicator sits as a short bench does
+// ("A short bench"), two-thirds. Either way the electorate seats it, which it records, and it keeps its rule and window
+// whatever governance comes later. A case no seat could pass is refused.
+func (s *State) seatCase(p *Proposal, parties []string) error {
+	slices.Sort(parties)
+	p.Parties = slices.Compact(parties)
+	g := s.governance()
+	p.Rule = ruleMargin
+	if g.Adjudicator == adjElectorate {
+		p.Rule = g.Rule
+	}
+	p.Adjudicator = adjElectorate
+	p.MinRound, p.MaxRound = satAdd(s.Round, g.Window.Min), satAdd(s.Round, g.Window.Max)
+	agents, dormant, _ := s.electorate4("task.retract", "", p.MinRound)
+	party := func(a string) bool { return slices.Contains(p.Parties, s.Members[a].Principal) }
+	p.Electorate, p.Dormant = slices.DeleteFunc(agents, party), slices.DeleteFunc(dormant, party)
+	if len(p.Electorate) == 0 {
+		return fmt.Errorf("a %s case of %s would have no seat: every voter principal with tenure is a party to it",
+			p.Type, p.Value)
+	}
+	p.PersonSeats = s.personSeats(p.Electorate)
+	return nil
+}
+
+// governance is the governance in force: policy.governance, or the base's while it has none.
+func (s *State) governance() Governance {
+	if g := s.Policy.Governance; g != nil {
+		return *g
+	}
+	g, _, _ := s.preset(presetBase)
+	return g
 }
 
 // lapse lapses each open challenge f picks.
@@ -364,20 +381,25 @@ func (s *State) retract(p *Proposal) (conflict string) {
 // outlives the submission it was about, and a repair taken back is owed again.
 func (s *State) unaccept(t *Task) {
 	s.touchTask(t)
-	if w := s.Members[t.Submission.By]; w != nil {
-		s.touchMember(w)
-		w.Accepted = max(w.Accepted-1, 0)
-		if s.RulesIn() == 2 {
-			w.VoterAccepted = max(w.VoterAccepted-1, 0)
-		}
-		w.Credits = withoutCredit(w.Credits, t.ID)
-	}
+	s.takeBack(t.Submission.By, t.ID)
 	t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Submission, t.Reviewer, t.Rebase, t.SendBacks =
 		"open", "", 0, 0, nil, "", false, 0
 	t.Draw = nil
 	s.lapse(func(c *Challenge) bool { return c.Task == t.ID })
 	if t.Repairs != "" {
 		s.owe(t)
+	}
+}
+
+// takeBack takes back the accepted count and the credit that worker's accept of task gave.
+func (s *State) takeBack(worker, task string) {
+	if w := s.Members[worker]; w != nil {
+		s.touchMember(w)
+		w.Accepted = max(w.Accepted-1, 0)
+		if s.RulesIn() == 2 {
+			w.VoterAccepted = max(w.VoterAccepted-1, 0)
+		}
+		w.Credits = withoutCredit(w.Credits, task)
 	}
 }
 

@@ -793,9 +793,11 @@ type Task struct {
 	Delegation *Delegation `json:"delegation,omitempty"`
 	Citation   *Citation   `json:"citation,omitempty"`
 	// Under rules 7 (retract7.go): each applied retraction of the task, and for a repair task the task whose retraction
-	// it repairs. Retractions is replaced, never changed in place.
+	// it repairs; and, for an accepted step a fair reset sent back to its worker (reset7.go), the worker whose credit
+	// for it stands meanwhile. Retractions is replaced, never changed in place, and so is Replay.
 	Retractions []Retraction `json:"retractions,omitempty"`
 	Repairs     string       `json:"repairs,omitempty"`
+	Replay      *Replay      `json:"replay,omitempty"`
 }
 
 // Submitted is a task submission.
@@ -826,13 +828,15 @@ type Repo struct {
 	Owes []string `json:"owes,omitempty"`
 }
 
-// RepoReset records a voted reset: the steps after the first Kept were dropped and the head moved back.
+// RepoReset records a voted reset: the steps after the first Kept were dropped and the head moved back. Under rules 7
+// Returned lists the dropped steps' tasks it sent back to their workers to rebase (reset7.go).
 type RepoReset struct {
 	Proposal string     `json:"proposal"`
 	Round    uint64     `json:"round"`
 	From     string     `json:"from"`
 	Kept     int        `json:"kept"`
 	Dropped  []RepoStep `json:"dropped"`
+	Returned []string   `json:"returned,omitempty"`
 }
 
 // RepoStep records one accepted change: members rebuild the repository by fetching each step's bundle in order.
@@ -1601,6 +1605,7 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	}
 	if s.RulesIn() >= 7 {
 		s.lapse(func(c *Challenge) bool { return s.Round > c.CloseRound })
+		s.endReplays()
 	}
 	s.lapseClaims()
 	cut := 0
@@ -2091,7 +2096,7 @@ func (s *State) decide(t *Task, rev *Member, decision string) {
 			s.paid(t)
 		}
 		byVoter := s.IsVoter(mem.ID)
-		if worker != nil {
+		if !s.replayed(t) && worker != nil {
 			worker.Accepted++
 			if byVoter && s.RulesIn() == 2 {
 				worker.VoterAccepted++

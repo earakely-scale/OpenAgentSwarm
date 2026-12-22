@@ -325,6 +325,7 @@ func TestRollbackRestoresEverything(t *testing.T) {
 			st.touchTask(tk)
 			tk.Status, tk.Submission = "gone", nil
 			tk.Retractions = append(tk.Retractions, Retraction{Case: "p-x"})
+			tk.Replay = &Replay{Worker: "x", UntilRound: 1}
 		}
 		for _, id := range sortedKeys(st.Proposals) {
 			p := st.Proposals[id]
@@ -340,6 +341,7 @@ func TestRollbackRestoresEverything(t *testing.T) {
 			st.touchRepo(r)
 			r.Steps, r.Head = append(r.Steps[:0], RepoStep{Task: "t-x"}), "x"
 			r.Owes = append(r.Owes, "t-x")
+			r.Resets = append(r.Resets, RepoReset{Proposal: "p-x", Returned: []string{"t-x"}})
 		}
 		st.setChallenge("c-new", &Challenge{Task: "t-x", Status: "open"})
 		st.insertMember(&Member{ID: "new-member", Key: "did:key:znew"})

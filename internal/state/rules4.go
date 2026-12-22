@@ -1113,6 +1113,12 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 	if err != nil {
 		return "", err
 	}
+	reset7 := typ == "repo.reset" && s.RulesIn() >= 7
+	if reset7 {
+		if err := s.checkReset7(mem, reconfirms); err != nil {
+			return "", err
+		}
+	}
 	if constitutional(typ) {
 		if err := s.canOpen7(mem, reconfirms); err != nil {
 			return "", err
@@ -1143,6 +1149,10 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 		p.Electorate, p.Dormant, p.Third = s.seats(seatType(typ, p.Rule), s.stillVoting(old.Electorate))
 		s.touchProposal(old)
 		old.ReconfirmedBy = pid
+	} else if reset7 {
+		if err := s.seatCase(p, s.resetParties(mem, value)); err != nil {
+			return "", err
+		}
 	} else {
 		w := s.window(window)
 		p.MinRound, p.MaxRound = satAdd(s.Round, w.Min), satAdd(s.Round, w.Max)
@@ -1565,6 +1575,10 @@ func (s *State) applyProposal4(p *Proposal) {
 		repo := s.Repos[name]
 		if repo == nil || keep >= len(repo.Steps) {
 			conflict = fmt.Sprintf("nothing after step %d left to drop", keep)
+			break
+		}
+		if s.RulesIn() >= 7 {
+			s.fairReset(repo, keep, p)
 			break
 		}
 		s.resetRepo(repo, keep, p.ID)
@@ -2030,7 +2044,7 @@ func (s *State) NeedsTick() bool {
 		return true
 	}
 	for _, t := range s.Tasks {
-		if t.Status == "claimed" || t.drawWaits(s.Round) {
+		if t.Status == "claimed" || t.drawWaits(s.Round) || t.Replay != nil {
 			return true
 		}
 	}
@@ -2047,9 +2061,9 @@ func (s *State) NeedsTick() bool {
 // NextDeadline is the earliest round past the swarm's at which a tick changes something here: a claimed task's lease
 // lapsing, a proposal's window opening or closing, a provisional change becoming final, a review draw or its opening
 // to everyone, a scheduled upgrade's round or lapse, a committee host's term ending, a rules-5 claim window's close or
-// draw, a rules-7 challenge lapsing; a draw or claim window whose rounds wait for a tick, or a term already over, is
-// due at once. A host ticks then
-// rather than at its next interval. ok is false when nothing waits on the clock.
+// draw, a rules-7 challenge lapsing or a returned step's replay running out; a draw or claim window whose rounds wait
+// for a tick, or a term already over, is due at once. A host ticks then rather than at its next interval. ok is false
+// when nothing waits on the clock.
 func (s *State) NextDeadline() (round uint64, ok bool) {
 	consider := func(r uint64) {
 		if r > s.Round && (!ok || r < round) {
@@ -2059,6 +2073,9 @@ func (s *State) NextDeadline() (round uint64, ok bool) {
 	for _, t := range s.Tasks {
 		if t.Status == "claimed" {
 			consider(satAdd(t.LeaseUntil, 1))
+		}
+		if t.Replay != nil {
+			consider(satAdd(t.Replay.UntilRound, 1))
 		}
 		if w := t.Window; w != nil {
 			if w.Unscheduled() {

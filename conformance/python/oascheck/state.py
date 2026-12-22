@@ -215,8 +215,9 @@ REBIND = struct(child=STR, checkpoint=STR, consistency=listof(STR), leaves=listo
 ACTIONS7 = {"proposal.create": dict(person_sig=ANY), "vote.cast": dict(person_sig=ANY),
             "task.challenge": dict(task=STR, evidence=listof(INT)),
             "task.confirm": dict(challenge=STR, evidence=listof(INT))}
-# Rules 7's challenges: the entries one cites at most, and the challenges and cases a member has open at most.
-MAX_EVIDENCE, MAX_FILINGS = 10, 3
+# Rules 7's challenges: the entries one cites at most, and the challenges and cases a member has open at most; and how
+# long a step a fair reset returned keeps its worker's credit, replay_rounds.
+MAX_EVIDENCE, MAX_FILINGS, REPLAY_ROUNDS = 10, 3, DAY
 PERSON_SIG = struct(round=UINT, sig=STR)
 # A message as rules 4 walks one an action holds, and as rules 6 reads every entry: its fields, each part's, and its
 # swarm metadata's. A part's data and other metadata values are read as written.
@@ -1135,7 +1136,7 @@ class State:
         out = {k: t[k] for k in ("id", "title", "creator", "status", "send_backs", "created_at", "thread")}
         out.update(omit_empty({k: t[k] for k in ("body", "criteria", "starter", "needs", "claimant", "claim",
                                                  "lease_until", "reviewer", "repo", "rebase")}))
-        out.update(omit_empty({k: t.get(k) for k in ("retractions", "repairs")}))
+        out.update(omit_empty({k: t.get(k) for k in ("retractions", "repairs", "replay")}))
         s = t["submission"]
         if s is not None:
             out["submission"] = dict(omit_empty(s), by=s["by"], entry=s["entry"], summary=s["summary"])
@@ -1596,6 +1597,7 @@ class State:
             self.settle_anchors()
         if self.rules_in() >= 7:
             self.lapse(lambda c: self.round > c["close_round"])
+            self.end_replays()
         lapsed = {t["claimant"] for t in self.tasks.values()
                   if t["status"] == "claimed" and t["lease_until"] < self.round}
         for tid in sorted(self.tasks):
@@ -2205,7 +2207,7 @@ class State:
                                       "entry": sub["entry"]})
                 repo["head"] = g["head"]
                 self.requeue_stale(repo)
-            if worker is not None:
+            if not self.replayed(t) and worker is not None:
                 worker["accepted"] += 1
                 if voter and self.rules_in() == 2:
                     worker["voter_accepted"] += 1
@@ -2575,7 +2577,7 @@ class State:
                                       "entry": sub["entry"]})
                 repo["head"] = g["head"]
                 self.requeue_stale(repo)
-            if worker is not None:
+            if not self.replayed(t) and worker is not None:
                 worker["accepted"] += 1
                 if self.earns_credit(t, by):
                     worker["credits"].append({"task": t["id"], "reviewer": by})
@@ -2894,12 +2896,7 @@ class State:
     def unaccept(self, t):
         """Takes back t's accept, as a reset or a retraction does: its worker's accepted count and credit, and t open
         again; under rules 7 a challenge of t still open lapses, and a repair taken back is owed again."""
-        w = self.members.get(t["submission"]["by"])
-        if w is not None:
-            w["accepted"] = max(w["accepted"] - 1, 0)
-            if self.rules_in() == 2:
-                w["voter_accepted"] = max(w["voter_accepted"] - 1, 0)
-            w["credits"] = [c for c in w["credits"] if c["task"] != t["id"]]
+        self.take_back(t["submission"]["by"], t["id"])
         self.reopen(t)
         t["submission"], t["reviewer"], t["rebase"], t["send_backs"], t["draw"] = None, "", False, 0, None
         self.lapse(lambda c: c["task"] == t["id"])
@@ -3209,6 +3206,12 @@ class State:
             if self.round > sat(old["conflicted_round"], self.duration("reconfirm_rounds")):
                 raise rule("too late to re-confirm %s" % old["id"])
         r, window, subject = self.check_change4(typ, value)
+        reset7 = typ == "repo.reset" and self.rules_in() >= 7
+        if reset7:
+            if reconfirms:
+                raise rule("under rules 7 a reset is a case, which isn't re-confirmed: propose it again")
+            if self.filings(m["id"]) >= MAX_FILINGS:
+                raise rule("you have %d challenges and cases open" % MAX_FILINGS)
         if typ in CONSTITUTIONAL:
             self.can_open7(m, reconfirms)
         proposer_signed = self.open_ok7(m, typ, value, rationale, ps)
@@ -3225,6 +3228,8 @@ class State:
             p["electorate"], p["dormant"], p["third"] = self.seats(VOTER_SEATS if p["rule"] == VOTER_GRANT else typ,
                                                                    self.still_voting(old["electorate"]))
             old["reconfirmed_by"] = pid
+        elif reset7:
+            self.seat_case(p, self.reset_parties(m, value))
         else:
             mn, mx = self.window(window)
             p["min_round"], p["max_round"] = sat(self.round, mn), sat(self.round, mx)
@@ -3553,6 +3558,8 @@ class State:
             repo = self.repos.get(name)
             if repo is None or keep >= len(repo["steps"]):
                 conflict = "nothing after step %d left to drop" % keep
+            elif self.rules_in() >= 7:
+                self.fair_reset(repo, keep, p)
             else:
                 self.reset_repo(repo, keep, p["id"])
         elif typ in ("child.create", "child.retire", "child.rebind", "child.adopt", "parent.set"):
@@ -4685,29 +4692,129 @@ class State:
                 p["status"] in ("open", "passed"))
 
     def open_case(self, index, eid, c):
-        """Opens challenge c's task.retract case at the entry eid, with the challenger as its filer and the parties
-        left out of its seats, deciding by the governance's rule under the electorate adjudicator and else as a short
-        bench (two-thirds), and returns its id; a case no seat could pass is refused, and with it the entry."""
+        """Opens challenge c's task.retract case at the entry eid, with the challenger as its filer, seated as
+        seat_case seats a case, and returns its id; a case no seat could pass is refused, and with it the entry."""
         t = self.tasks[c["task"]]
-        parties = sorted(set(self.behind(c) + self.task_parties(t)))
-        g = self.policy["governance"]
-        mn, mx = g["window"]["min"], g["window"]["max"]
         pid = "p-" + eid[7:17]
         p = self.new_proposal(pid, "task.retract", t["id"], "", self.members[c["by"]], eid)
-        p.update(rule=g["rule"] if g["adjudicator"] == "electorate" else TWO_THIRDS, opened_entry=index, min_round=sat(self.round, mn), max_round=sat(self.round, mx),
-                 preconditions={k: self.leaf_hash(k) for k in self.leaf_keys("task.retract", t["id"])},
-                 adjudicator="electorate", parties=parties, evidence=list(c["evidence"]))
-        agents, dormant, _ = self.electorate4("task.retract", "", p["min_round"])
-        seated = [a for a in agents or [] if self.members[a]["principal"] not in parties]
-        if not seated:
-            raise rule("a task.retract case of %s would have no seat" % t["id"])
-        p["electorate"] = seated
-        p["dormant"] = [a for a in dormant or [] if self.members[a]["principal"] not in parties] or None
-        p["person_seats"] = self.person_seats(seated)
+        p.update(opened_entry=index, evidence=list(c["evidence"]),
+                 preconditions={k: self.leaf_hash(k) for k in self.leaf_keys("task.retract", t["id"])})
+        self.seat_case(p, self.behind(c) + self.task_parties(t))
         if pid in self.proposals:
             raise rule("proposal id collision")
         self.proposals[pid] = p
         return pid
+
+    def seat_case(self, p, parties):
+        """Seats case p: its parties recorded and left out of member.remove's electorate, the governance's window, and
+        under the electorate adjudicator, the whole bench, the governance's rule, else a short bench's (two-thirds);
+        the electorate seats it either way. A case no seat could pass is refused."""
+        p["parties"] = sorted(set(parties))
+        g = self.governance()
+        p.update(rule=g["rule"] if g["adjudicator"] == "electorate" else TWO_THIRDS, adjudicator="electorate",
+                 min_round=sat(self.round, g["window"]["min"]), max_round=sat(self.round, g["window"]["max"]))
+        agents, dormant, _ = self.electorate4("task.retract", "", p["min_round"])
+        seated = [a for a in agents or [] if self.members[a]["principal"] not in p["parties"]]
+        if not seated:
+            raise rule("a %s case of %s would have no seat" % (p["type"], p["value"]))
+        p["electorate"] = seated
+        p["dormant"] = [a for a in dormant or [] if self.members[a]["principal"] not in p["parties"]] or None
+        p["person_seats"] = self.person_seats(seated)
+
+    def governance(self):
+        """The governance in force: policy.governance, or the base's while it has none."""
+        g = self.policy.get("governance")
+        return g if g is not None else self.preset("base")[0]
+
+    # Rules 7's fair reset.
+
+    def reset_parties(self, filer, value):
+        """A reset's parties: its filer's principal, and the first dropped step's task's when that step is the task's
+        accepted submission."""
+        name, keep = value.partition("@")[0], int(value.partition("@")[2])
+        t = self.step_task(self.repos[name]["steps"][keep])
+        return [filer["principal"]] + (self.task_parties(t) if t is not None else [])
+
+    def step_task(self, step):
+        """The task whose accepted submission step is, or None when it has moved on."""
+        t = self.tasks.get(step["task"])
+        if t is None or t["status"] != "accepted" or t["submission"] is None or \
+                t["submission"]["entry"] != step["entry"]:
+            return None
+        return t
+
+    def fair_reset(self, repo, keep, p):
+        """Applies a passed rules-7 reset case: the head moves back; the first dropped step is retracted, with no
+        repair; each later one goes back to its worker, or reopens when its worker is gone; a step whose task has moved
+        on is left."""
+        dropped = repo["steps"][keep:]
+        rec = {"proposal": p["id"], "round": self.round, "from": repo["head"], "kept": keep, "dropped": dropped}
+        repo["steps"] = repo["steps"][:keep]
+        repo["head"] = repo["steps"][-1]["head"] if keep else ""
+        off, returned = set(), []
+        for i, step in enumerate(dropped):
+            t = self.step_task(step)
+            if t is None:
+                continue
+            worker = t["submission"]["by"]
+            w = self.members[worker]
+            off.add(t["id"])
+            if i == 0:
+                entry = t["submission"]["entry"]
+                for mid in self.accepters(t):
+                    self.score(mid, False, "accept")
+                self.move_work(w, "send_back")
+                self.unaccept(t)
+                t["retractions"] = (t.get("retractions") or []) + [{"case": p["id"], "round": self.round,
+                                                                      "worker": worker, "submission": entry}]
+            elif w["left"] or w["removed"]:
+                self.unaccept(t)
+            else:
+                self.give_back(t)
+                returned.append(t["id"])
+        if returned:
+            rec["returned"] = returned
+        repo["resets"].append(rec)
+        self.requeue_stale(repo)
+        self.hold_dependents(off)
+
+    def give_back(self, t):
+        """Accepted step t goes back to its worker to rebase, its credit and count standing for replay_rounds."""
+        t["status"], t["claimant"], t["rebase"] = "claimed", t["submission"]["by"], True
+        t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
+        t["reviewer"], t["draw"] = "", None
+        t["replay"] = {"worker": t["submission"]["by"], "until_round": sat(self.round, REPLAY_ROUNDS)}
+        self.lapse(lambda c: c["task"] == t["id"])
+        if t.get("repairs"):
+            self.owe(t)
+
+    def replayed(self, t):
+        """Ends t's replay as it is accepted: True when its worker submitted it, so the accept earns nothing anew;
+        another worker's earns as any does, and the replay's worker's credit and count go back."""
+        r = t.get("replay")
+        if r is None:
+            return False
+        t["replay"] = None
+        if r["worker"] == t["submission"]["by"]:
+            return True
+        self.take_back(r["worker"], t["id"])
+        return False
+
+    def end_replays(self):
+        """A tick takes back the credit and count of each returned step whose replay ran out unaccepted."""
+        for t in self.tasks.values():
+            r = t.get("replay")
+            if r is not None and self.round > r["until_round"]:
+                self.take_back(r["worker"], t["id"])
+                t["replay"] = None
+
+    def take_back(self, worker, task):
+        w = self.members.get(worker)
+        if w is not None:
+            w["accepted"] = max(w["accepted"] - 1, 0)
+            if self.rules_in() == 2:
+                w["voter_accepted"] = max(w["voter_accepted"] - 1, 0)
+            w["credits"] = [c for c in w["credits"] if c["task"] != task]
 
     def lapse(self, picks):
         for c in self.challenges.values():

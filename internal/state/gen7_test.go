@@ -170,6 +170,43 @@ func (g *gen) randomChallenge(a *gActor) {
 	}
 }
 
+// randomReset7 now and then decides an open rules-7 reset case, whose window a log's ticks don't reach on their own,
+// or files a reset of a repository with steps, mostly by a voter, since few logs reach one otherwise. It says whether
+// it sent anything, and draws nothing while no repository has a step, so a log that never builds one is as it was.
+func (g *gen) randomReset7(a *gActor) bool {
+	isCase := func(p *Proposal) bool { return p.Type == "repo.reset" && p.Adjudicator != "" }
+	var stepped []string
+	for _, name := range sortedKeys(g.st.Repos) {
+		if len(g.st.Repos[name].Steps) > 0 {
+			stepped = append(stepped, name)
+		}
+	}
+	open := false
+	for _, p := range g.st.Proposals {
+		open = open || p.Status == "open" && isCase(p)
+	}
+	switch {
+	case open && g.chance(0.2):
+		g.closeOpen(isCase)
+	case len(stepped) > 0 && !open && g.chance(0.08):
+		r := g.st.Repos[pick(g, stepped)]
+		if vs := g.voters(); len(vs) > 0 && g.chance(0.8) {
+			a = pick(g, vs)
+		}
+		keep := 0 // mostly the whole repository, so that later steps go back to their workers
+		if g.chance(0.3) {
+			keep = g.r.IntN(len(r.Steps))
+		}
+		if g.send(a, map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "repo.reset",
+			"value": fmt.Sprintf("%s@%d", r.Name, keep)}, "rationale": "because"}, "") == nil {
+			g.reached["reset: a case filed"] = true
+		}
+	default:
+		return false
+	}
+	return true
+}
+
 // personSig is the person_sig of principal's statement st, mostly by the key bound to principal now; else by a key
 // the generator minted, missing, or naming another round than the one signed. It returns nil for none.
 func (g *gen) personSig(principal string, st person.Statement) any {
@@ -619,7 +656,7 @@ func rotateProof(g *gen, a *gActor, key ed25519.PrivateKey) string {
 	return fmt.Sprintf("%x", ed25519.Sign(key, KeyRotateStatement(g.st.SwarmID, a.id, a.n+1, a.id, did(key))))
 }
 
-// reached7 is reached6 and the people situations a rules-7 log reached.
+// reached7 is reached6 and the people, governance, retraction and fair reset situations a rules-7 log reached.
 func reached7(g *gen) map[string]bool {
 	found := reached6(g)
 	for k := range g.reached {
@@ -642,7 +679,7 @@ func reached7(g *gen) map[string]bool {
 		}
 	}
 	for k := range g.reached {
-		if strings.HasPrefix(k, "retract: ") {
+		if strings.HasPrefix(k, "retract: ") || strings.HasPrefix(k, "reset: ") {
 			found[k] = true
 		}
 	}
@@ -665,9 +702,27 @@ func reached7(g *gen) map[string]bool {
 			found["retract: a repository owing a repair"] = true
 		}
 	}
+	for _, r := range g.st.Repos {
+		for _, rs := range r.Resets {
+			for _, tid := range rs.Returned {
+				found["reset: a step returned"] = true
+				switch t := g.st.Tasks[tid]; {
+				case t.Replay != nil:
+					found["reset: a returned step on its replay, "+t.Status] = true
+				case t.Status == "accepted":
+					found["reset: a returned step accepted again"] = true
+				default:
+					found["reset: a returned step's replay over, "+t.Status] = true
+				}
+			}
+		}
+	}
 	for _, p := range g.st.Proposals {
 		if constitutional(p.Type) {
 			found[p.Type+" "+p.Status] = true
+		}
+		if p.Type == "repo.reset" && p.Adjudicator != "" {
+			found["reset: a case "+p.Status] = true
 		}
 		if p.Type == "task.retract" {
 			found["retract: task.retract "+p.Status] = true

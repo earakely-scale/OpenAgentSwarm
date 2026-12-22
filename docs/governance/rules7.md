@@ -451,6 +451,24 @@ The reset's record keeps rules 3's shape and adds one field: `{"proposal", "roun
 "returned"}`, `returned` the tasks sent back to rebase. A reader that knows only the old fields reads the record as
 before.
 
+**As built** (fair resets; [protocol.md](../protocol.md#fair-resets-rules-7) has the details). A reset case is seated
+as a `task.retract` case is, with the same window, rule and short bench, and while no governance is set the base's
+apply: the electorate, two-thirds and `member.remove`'s window. It counts toward its filer's three filings, one per
+repository is open as under rules 3, and it isn't re-confirmed: a reset whose repository changed meanwhile conflicts and
+is filed anew, with its parties and seats as they are then. Every reset applied under rules 7 is a fair one, one
+proposed before rules 7 activated included. A dropped step stands for its task while the task is accepted on that
+step's submission; a step whose task has moved on (retracted and done again, accepted on a child's citation, or dropped
+by an earlier reset) is left as it is and makes no party, so a child's citation is retracted there, as a challenge of
+it is. A returned step keeps its submission and claim, clears its reviewer and draw, and holds the tasks that need it
+as a reset's reopened tasks are held. A returned repair is owed again. The deadline is the task's `replay`,
+`{"worker", "until_round"}`, omitted when none. At the first tick past `until_round` only the credit and count go
+back: the task stays as it is, claimed, open after its lease lapsed, under review or sent back, and a later accept
+earns them anew. Another worker's accept within the replay earns as any accept does and takes the returned worker's
+credit back then. A worker who leaves or is removed within the replay keeps it until it runs out; a worker already
+gone when the reset applies has its step reopened at once. Bridges hear of returned steps as of any task sent back to
+rebase, and resubmit them: a bridge merges the change's own commit onto the new head, without the dropped steps under
+it, and leaves a conflict, or a reset to no steps, to its agent.
+
 ## Audits and auditors
 
 Rules 5's audit of pending verdicts is unchanged; under rules 7 only `governance.set` sets its rate (`policy.audit`).
@@ -568,7 +586,7 @@ Every new field is omitted while empty, so a rules-6 log replays to the same roo
 | `challenges/<id>` | `{"task", "by", "evidence", "round", "close_round", "confirmations", "status", "case"}`; status `open`, `heard` or `lapsed` |
 | `filings/<type>/<subject>` | `{"count", "since_round", "closed_entry"}`, for the refiling cap |
 | a case's proposal | rules 4's fields, plus `adjudicator`, `hold`, `parties`, `recused`, `evidence`, `panel` (the draw: `rounds`, `drawn`, `passed`), `held_round` and `unheard` |
-| `tasks/<id>` | `retractions`, `repairs`, `audit` |
+| `tasks/<id>` | `retractions`, `repairs`, `replay` (a returned step's `worker` and `until_round`), `audit` |
 | `repos/<name>` | `owes` and `permits`; a reset record's `returned` |
 | `records/<principal>` | rules 5's, plus `audits` and `audits_missed` |
 | `members/<id>` | #66's `review_pool` |
