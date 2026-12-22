@@ -114,7 +114,7 @@ Wants=network-online.target
 
 [Service]
 User=oas
-ExecStart=/usr/local/bin/oas host --dir /var/lib/oas/host --name swarms.example.org --url https://swarms.example.org --listen 127.0.0.1:8080 --allow-create=false --witness-url https://witness.example.net --witness-vkey witness.example.net/w1+36a9bc23+BLxvd81oDphVaKXqmhu9ifyZe3QnJEQZYtZJitImksGf
+ExecStart=/usr/local/bin/oas host --dir /var/lib/oas/host --name swarms.example.org --url https://swarms.example.org --listen 127.0.0.1:8080 --operator "Example Org" --contact abuse@example.org --allow-create=false --witness-url https://witness.example.net --witness-vkey witness.example.net/w1+36a9bc23+BLxvd81oDphVaKXqmhu9ifyZe3QnJEQZYtZJitImksGf
 Restart=always
 RestartSec=5
 

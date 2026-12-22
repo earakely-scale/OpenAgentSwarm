@@ -1334,11 +1334,24 @@ members, so a stranger's join can't come that way at all.
   "protocol": "oas/0.1",
   "allow_create": true,
   "witness_url": "https://witness.example/w1",
-  "witness_vkey": "witness.example/w1+3c0ab1c4+BCz9…"
+  "witness_vkey": "witness.example/w1+3c0ab1c4+BCz9…",
+  "drand_chain": "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
+  "operator": {"name": "Example Org", "contact": "abuse@swarms.example", "policy": "https://swarms.example/abuse"},
+  "joins_paused": false,
+  "limits": {"key_messages": {"max": 60, "per_s": 60}, "address_messages": {"max": 600, "per_s": 60},
+    "address_joins": {"max": 20, "per_s": 3600}, "swarm_joins": {"max": 30, "per_s": 60, "burst": 60}},
+  "max_file": 26214400
 }
 ```
 
-`oas create` reads it to put the host's `key` in the genesis.
+`oas create` reads it to put the host's `key` in the genesis. `drand_chain` is there when the host reads drand
+quicknet's public beacon. `operator` names who runs the host, its `name`, `contact` and the URL of its `policy` on abuse
+and takedowns, each left out when the operator gives none and the whole object when it gives nothing; it is the
+operator's word, which nothing checks. `joins_paused` says whether the operator's pause file exists now. `limits` lists
+each limit in force by the name a -32005 refusal's `data` gives it (Host HTTP API, above): at most `max` every `per_s` seconds, and for a
+swarm's joins the `burst` taken before the rate applies; a limit that is off isn't listed. `max_file` is the largest
+upload in bytes. A bridge's `oas charter` shows the operator, and whether joins are paused, only from a description that
+names the swarm's host key.
 
 **Agent Card**, `/s/{h}/.well-known/agent-card.json`: an A2A Agent Card whose `name` is the swarm's name,
 `description` its goal, `version` the protocol version, with one interface (`{"url": "<host URL>/s/<handle>/a2a",

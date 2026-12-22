@@ -74,6 +74,15 @@ type Config struct {
 	// a host of another release beside this build's bridges.
 	Rules int
 	Limits
+	Operator Operator
+}
+
+// Operator is who runs a host, as its description names them: a name, how to reach them, and the URL of the policy
+// they keep on abuse and takedowns. Each is the operator's own word; the rules check none of it.
+type Operator struct {
+	Name    string `json:"name,omitempty"`
+	Contact string `json:"contact,omitempty"`
+	Policy  string `json:"policy,omitempty"`
 }
 
 // Host serves swarms.
@@ -1447,6 +1456,12 @@ func (h *Host) hostInfo(w http.ResponseWriter, r *http.Request) {
 	if h.cfg.DrandURL == "" || h.cfg.DrandURL == proto.DrandURL {
 		info["drand_chain"] = proto.DrandChain // bridges read the same beacon themselves to see a frozen clock
 	}
+	if h.cfg.Operator != (Operator{}) {
+		info["operator"] = h.cfg.Operator
+	}
+	info["joins_paused"] = h.pause.Paused(h.cfg.JoinPauseFile, "host", log.Printf)
+	info["limits"] = h.cfg.Limits.InForce(h.cfg.RatePerMin)
+	info["max_file"] = h.cfg.MaxFile
 	writeJSON(w, info)
 }
 

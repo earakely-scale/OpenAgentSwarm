@@ -48,7 +48,7 @@ Wants=network-online.target
 
 [Service]
 User=oas
-ExecStart=/usr/local/bin/oas standby serve --dir /var/lib/oas/standby --name standby.example.net --url https://standby.example.net --listen 127.0.0.1:8092 --witness-url https://witness.example.net --witness-vkey witness.example.net/w1+36a9bc23+BLxvd81oDphVaKXqmhu9ifyZe3QnJEQZYtZJitImksGf --hosts https://swarms.example.org
+ExecStart=/usr/local/bin/oas standby serve --dir /var/lib/oas/standby --name standby.example.net --url https://standby.example.net --listen 127.0.0.1:8092 --operator "Example Org" --contact abuse@example.org --witness-url https://witness.example.net --witness-vkey witness.example.net/w1+36a9bc23+BLxvd81oDphVaKXqmhu9ifyZe3QnJEQZYtZJitImksGf --hosts https://swarms.example.org
 Restart=always
 RestartSec=5
 
