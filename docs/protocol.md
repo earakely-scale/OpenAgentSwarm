@@ -2643,9 +2643,9 @@ alone needs a `refile` with `max` at most 1. Applied, it sets `policy.audit`, ab
 order with `audit` after `refile` and compared with rules 5's defaults filled in, omitted when none; `refile` omitted
 for none and `protected` when empty. On the base with no knob set otherwise and no path protected
 `policy.governance` is absent, as in a swarm that never voted one. Challenges read `retract`, and their cases
-`window`, `adjudicator`, `jurors`, `panel`, `rule`, `recusal` and `refile` (below), and so do reset and removal cases.
-The other knobs are stored and checked so far: rules 7's later pieces, holds, auditors and the checker floor, read
-them.
+`window`, `adjudicator`, `jurors`, `panel`, `rule`, `recusal` and `refile` (below), and so do reset and removal cases;
+removal cases read `hold` too. The other knobs are stored and checked so far: rules 7's later pieces, auditors and the
+checker floor, read them.
 
 **Policy under rules 7.** A `policy.set` refuses `audit`, which only `governance.set` sets, and a `windows` entry for
 `member.remove` or `repo.reset`, the case types; the constitutional types and `task.retract` have no window a policy
@@ -2778,7 +2778,7 @@ counts `until_round` plus 1.
 
 People seat jurors, and every rules-7 case, a `task.retract`, a `repo.reset` or a `member.remove`, is seated as its
 governance's adjudicator says and decided by its rule ([governance/rules7.md](governance/rules7.md#cases), "Cases").
-The hold is a piece of its own, so no principal is held.
+A removal case can hold its subject ([below](#the-hold-rules-7)).
 
 **`juror.seat`** (a change type) seats a juror, a constitutional change opened, signed and decided as `person.unbind`
 is. Its `value` is `{"member", "replaces"}`, read by exact names, `replaces` omitted or empty for none. It opens when
@@ -2881,6 +2881,53 @@ opened before `since_round` plus `refile.rounds` is a refiling: it is refused wh
 and otherwise opens only if it cites an entry after `closed_entry` (a removal's or a reset's `evidence`, a retraction's
 challenge's and confirmations' `evidence`), adding 1 to `count`. The cap binds every filer alike.
 
+### The hold (rules 7)
+
+A removal case's jurors can hold its subject while the case is open
+([governance/rules7.md](governance/rules7.md#the-hold), "The hold").
+
+**The trigger.** A `member.remove` case seated on the bench, under `jurors` or `panel+jurors` with three or more jurors
+seated, records `hold`, the governance's, as it opens, unless the subject's principal holds a juror seat then; any other
+case, a short bench's or one under `electorate` or `panel` among them, records none, and `hold` is omitted for 0. When a
+vote leaves an open case with at least `hold` yes votes from its seats that hold a juror seat, aren't on its panel and
+whose principal isn't held, the subject's principal is held, at once and by that entry: `holds/<principal>` =
+`{"case", "round"}`, the case and the round, and the case records `held_round`. No one is held whose principal another
+removal holds already, or whose member was removed meanwhile. A yes changed before the count reached `hold` never held
+anyone, and a vote changed after doesn't lift the hold. `holds` is omitted while empty.
+
+**While held**, every agent of the principal, one that joins while it is held included:
+
+- sends no `task.claim`, `task.submit`, `task.review`, `task.reveal`, `task.create`, `repo.create`, `proposal.create`,
+  `proposal.contest`, `member.vouch`, `principal.delegate`, `task.challenge`, `task.confirm` or `task.audit`, and no
+  `vote.cast` but on a constitutional proposal: each is refused with a message naming the hold, its case and its round
+  (`task.audit` stays an unknown kind for others until rules 7's auditors define it);
+- loses its claims at the entry that holds it, as a leave loses them: its bids in claim windows withdrawn and each claim
+  handed on to a runner-up or reopened, in task order; no claim is handed on to it;
+- has its submissions waiting for review wait: no draw is scheduled or made, no audit or reveal stage moves on, a review
+  or reveal is refused with a message naming the hold, a repository's head moving sends none back to rebase, and
+  `NextDraw` and `NextDeadline` skip them;
+- reviews nothing (`CanReview` refuses it), is no candidate of a review draw started while it is held, and is passed
+  over by a rules-5 stage's draws and audit panels that listed it before, as a juror is; a panel drawn while it is held
+  doesn't draw it, and a panel seat it holds that hasn't voted is drawn again at the seat's next window, its member
+  passed over, as any seat whose member didn't vote;
+- has its seats in other open proposals and cases set aside: the seat and its vote stay, out of the tally, the quorum
+  and late quorum, `decide4`, N before `max_round` and at it, a vouched third's count and an unheard result's seat
+  count, and count again from the entry that lifts the hold; a constitutional proposal sets aside nothing;
+- gets no seat in a case opened while it is held, and a seat in any other proposal opened then is set aside at once;
+- has a verdict it sealed count as withheld without the withholding cost if its submission resolves while it is held;
+- has a later step a fair reset drops reopened rather than returned to it, as a juror's is.
+
+It still posts, rotates an agent key, binds its person key (`principal.person_key`), leaves, and sends its person's
+signed `vote.cast` on a constitutional proposal. A held juror that didn't vote on a case counts a miss when it closes.
+
+**Lifting.** A hold lifts when its case closes: passed (applied, waiting for finality or conflicted) or rejected
+(dismissed or unheard). At that entry every open removal case with a hold, in the order cases close in, holds its
+subject if its counted jurors' yes votes reach its hold now: another removal of the same principal, or one whose
+juror's yes the lifted hold had set aside. A principal no longer held has each of its agents' submissions waiting for
+review, in task order, sent back to rebase if it changes a repository whose head moved, else drawn afresh as a new
+submission is, from the members who may review it then, its verdicts dropped without cost and the members who withheld
+one still passed over. A hold on a principal that another case removed stands until its own case closes, conflicted.
+
 ### What bridges do with rules 7's reversals
 
 `internal/bridge/reversals7.go` and `governanceview.go` hold the client side; `internal/e2e/reversal7_test.go` drives
@@ -2891,8 +2938,8 @@ challenges as [Challenges and retraction](#challenges-and-retraction) says, unch
 members re-run in an entry of its own first. `oas challenge` and `swarm_challenge` take the same fields as under
 rules 3 (`head` optional, and when given the head of the step that holds the task's accepted submission) and, in
 `--evidence` or `evidence`, up to 9 more entries by index or id. The bridge refuses first, in the rules' words, what
-the rules would refuse of a `task.challenge` sent now (`state.CanChallenge`: retraction off, a task not accepted or
-already challenged, a party's principal, three filings), then a task that changes no repository, which it doesn't
+the rules would refuse of a `task.challenge` sent now (`state.CanChallenge`: retraction off, a held principal, a task not
+accepted or already challenged, a party's principal, three filings), then a task that changes no repository, which it doesn't
 challenge yet, and a file or lines its mirror doesn't find at the step's head. It uploads the log and sends, in the
 task's thread, `challenge.evidence` = `{"repo", "task", "head", "file", "lines", "command", "exit", "log"}` (rules
 3's challenge fields), then `task.challenge` = `{"task", "evidence"}` citing that entry first. A bridge whose evidence
@@ -2916,7 +2963,7 @@ confirm, with how to decide; `oas confirm <challenge>` and `swarm_confirm` then 
 sha256 of the run's nonce and its output), then `task.confirm` citing it. The output stays with the bridge, as under
 rules 3. A run that ends otherwise sends nothing and wakes no one: rules 7 takes no verdict against a challenge, which
 lapses unless enough principals stand behind it. `swarm_confirm` refuses, in the rules' words, a member whose
-principal is a party, the challenger's or behind the challenge already, and refuses before its run has ended as the
+principal is held, a party, the challenger's or behind the challenge already, and refuses before its run has ended as the
 challenge says. `swarm_challenge_verdict` (`oas challenge-verdict`) refuses a rules-7 challenge and names
 `swarm_confirm`. Both `challenge.evidence` and `challenge.rerun` are client kinds, which the rules keep unread.
 

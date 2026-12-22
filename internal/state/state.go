@@ -898,10 +898,11 @@ type Proposal struct {
 	PersonSeats    []string              `json:"person_seats,omitempty"`
 	Signed         map[string]SignedVote `json:"signed,omitempty"`
 	ProposerSigned bool                  `json:"proposer_signed,omitempty"`
-	// Under rules 7, a case's (retract7.go, jurors7.go, panels7.go): who seats it, the electorate, a panel, the jurors
-	// or a panel and the jurors, its parties' principals, sorted, the entries its filing cites, whether it closed with
-	// no side at the quorum, the ties left out of its seats, sorted, whether it sits on the base's seats because fewer
-	// than three jurors are seated, and its panel's draw.
+	// Under rules 7, a case's (retract7.go, jurors7.go, panels7.go, hold7.go): who seats it, the electorate, a panel,
+	// the jurors or a panel and the jurors, its parties' principals, sorted, the entries its filing cites, whether it
+	// closed with no side at the quorum, the ties left out of its seats, sorted, whether it sits on the base's seats
+	// because fewer than three jurors are seated, its panel's draw, the jurors' yes votes that hold a removal's
+	// subject, and the round it held the subject.
 	Adjudicator string     `json:"adjudicator,omitempty"`
 	Parties     []string   `json:"parties,omitempty"`
 	Evidence    []int64    `json:"evidence,omitempty"`
@@ -909,6 +910,8 @@ type Proposal struct {
 	Recused     []string   `json:"recused,omitempty"`
 	ShortBench  bool       `json:"short_bench,omitempty"`
 	Panel       *CasePanel `json:"panel,omitempty"`
+	Hold        int        `json:"hold,omitempty"`
+	HeldRound   uint64     `json:"held_round,omitempty"`
 }
 
 // State is the swarm state. Every field is derived from the log.
@@ -973,6 +976,9 @@ type State struct {
 	// Under rules 7, the refiling cap's record of dismissed cases, by "<type>/<subject>" (panels7.go). The map and its
 	// records are replaced, never changed in place.
 	Filings map[string]*Filing `json:"filings,omitempty"`
+	// Under rules 7, the held principals, each with the case that holds it (hold7.go). The map and its records are
+	// replaced, never changed in place.
+	Holds map[string]*Hold `json:"holds,omitempty"`
 
 	settled   []string          // tasks whose rules-5 verdicts the entry being applied settled; not part of the state
 	requeued  []string          // tasks the entry being applied sent back for a rebase; not part of the state
@@ -1290,6 +1296,9 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	if s.RulesIn() >= 7 && jurorRefuses(act.Kind) && s.juror(mem.Principal) {
 		return eff, fmt.Errorf("%s holds a juror seat, so its agents send no %s: a juror claims, submits, reviews, "+
 			"reveals, audits, challenges, confirms and vouches for nothing", mem.Principal, act.Kind)
+	}
+	if h := s.Holds[mem.Principal]; h != nil && heldRefuses(act.Kind) {
+		return eff, heldError(mem, h, act.Kind)
 	}
 	switch act.Kind {
 	case "msg.post":
@@ -1740,17 +1749,7 @@ func (s *State) leave(mem *Member) {
 	if s.Jurors[mem.ID] != nil {
 		s.unseatJuror(mem.ID) // a juror that leaves, or is removed, is unseated
 	}
-	s.withdrawAll(mem.ID)
-	for _, tk := range s.sortedTasks() { // in task order: a claim handed on takes its runner-up out of the others
-		if tk.Claimant == mem.ID && tk.Status == "claimed" {
-			s.touchTask(tk)
-			if s.RulesIn() >= 5 {
-				s.handOn(tk, nil)
-				continue
-			}
-			tk.Status, tk.Claimant, tk.Claim, tk.LeaseUntil = "open", "", 0, 0
-		}
-	}
+	s.releaseClaims(mem)
 }
 
 // CanLead says whether a member may create tasks and open repositories.
@@ -1802,6 +1801,9 @@ func (s *State) CanReview(t *Task, id string) error {
 	if err := s.canReview(t, id); err != nil {
 		return err
 	}
+	if err := s.waitRefusal(t); err != nil {
+		return err
+	}
 	return s.drawRefusal(t, id)
 }
 
@@ -1820,6 +1822,10 @@ func (s *State) canReview(t *Task, id string) error {
 	}
 	if s.juror(mem.Principal) {
 		return fmt.Errorf("%s holds a juror seat, and a juror reviews no work", mem.Principal)
+	}
+	if h := s.Holds[mem.Principal]; h != nil {
+		return fmt.Errorf("%s is held by case %s since round %d, and a held principal reviews no work", mem.Principal,
+			h.Case, h.Round)
 	}
 	if t.Repo != "" && s.RulesIn() >= 2 && !s.IsVoter(id) {
 		return errors.New("reviewing a code change needs " + s.earnHint())
@@ -2183,11 +2189,12 @@ func (s *State) advance(t *Task) {
 }
 
 // requeueStale sends every submission on repo built on another head than its current one back to its claimant to
-// rebase. That isn't a send-back and isn't counted.
+// rebase. That isn't a send-back and isn't counted. Under rules 7 a held worker's submission waits, holding no claim,
+// and goes back to rebase when the hold lifts (redraw).
 func (s *State) requeueStale(repo *Repo) {
 	var stale []*Task
 	for _, other := range s.Tasks {
-		if other.Repo != repo.Name || other.Status != "submitted" || other.Submission == nil {
+		if other.Repo != repo.Name || other.Status != "submitted" || other.Submission == nil || s.waits(other) {
 			continue
 		}
 		if other.Submission.Git != nil && other.Submission.Git.Base != repo.Head && !s.verdictsWait(other) {
@@ -2451,6 +2458,9 @@ func (s *State) vote(mem *Member, act proto.Action) (string, error) {
 	p := s.Proposals[v.Proposal]
 	if p == nil {
 		return "", fmt.Errorf("no proposal %q", v.Proposal)
+	}
+	if err := s.heldVote(mem, p); err != nil {
+		return p.ID, err
 	}
 	var ps *person.PersonSig
 	if s.RulesIn() >= 7 {

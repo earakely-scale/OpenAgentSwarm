@@ -762,8 +762,8 @@ func rotateProof(g *gen, a *gActor, key ed25519.PrivateKey) string {
 	return fmt.Sprintf("%x", ed25519.Sign(key, KeyRotateStatement(g.st.SwarmID, a.id, a.n+1, a.id, did(key))))
 }
 
-// reached7 is reached6 and the people, governance, retraction, fair reset, jurors and case situations a rules-7 log
-// reached.
+// reached7 is reached6 and the people, governance, retraction, fair reset, jurors, case and hold situations a rules-7
+// log reached.
 func reached7(g *gen) map[string]bool {
 	found := reached6(g)
 	for k := range g.reached {
@@ -802,6 +802,9 @@ func reached7(g *gen) map[string]bool {
 	}
 	if len(g.st.Filings) > 0 {
 		found["case: a dismissal on file"] = true
+	}
+	if len(g.st.Holds) > 0 {
+		found["hold: a principal held"] = true
 	}
 	for _, c := range g.st.Challenges {
 		found["retract: a challenge "+c.Status] = true
@@ -849,6 +852,9 @@ func reached7(g *gen) map[string]bool {
 				found["case: member.remove "+p.Status] = true
 				if p.Unheard {
 					found["case: member.remove unheard"] = true
+				}
+				if p.HeldRound != 0 {
+					found["hold: a case that held its subject, "+p.Status] = true
 				}
 			}
 			if p.Adjudicator == adjJurors {

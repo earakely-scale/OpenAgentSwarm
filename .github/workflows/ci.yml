@@ -122,7 +122,7 @@ jobs:
         if: contains(matrix.run, 'property')
         run: |
           if [ "$RUNNER_OS" = Linux ]; then export OAS_PROPERTY_LOGS4=10000; fi
-          go test -count=1 -timeout 1800s -run 'TestProperty|TestRollback|TestDrawCollusionRingByChance|TestRules5CollusionRingByChance|TestExact6EveryKind|TestFed6InPlaceMatchesCopies|TestRetract7|TestReset7|TestJurors7|TestPanels7|TestRefile7' ./internal/state/
+          go test -count=1 -timeout 1800s -run 'TestProperty|TestRollback|TestDrawCollusionRingByChance|TestRules5CollusionRingByChance|TestExact6EveryKind|TestFed6InPlaceMatchesCopies|TestRetract7|TestReset7|TestJurors7|TestPanels7|TestRefile7|TestHold7' ./internal/state/
       - name: conformance vectors
         # conformance/ must be what this code writes, and the rules must replay its state logs; then an independent
         # checker on the Python standard library passes every wire, log, map, exit and beacon vector (BLS pairings

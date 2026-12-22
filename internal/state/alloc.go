@@ -292,11 +292,11 @@ func (s *State) lapseClaims() {
 	}
 }
 
-// canTakeOver says whether a runner-up may take a claim handed on to it: it is a member still, and holds no claim and
-// no bid, as a claim of its own would need.
+// canTakeOver says whether a runner-up may take a claim handed on to it: it is a member still, not held, and holds no
+// claim and no bid, as a claim of its own would need.
 func (s *State) canTakeOver(id string) bool {
 	m := s.Members[id]
-	return m != nil && !m.Left && !m.Removed && s.activeClaims(id) == 0 && s.BidOn(id) == ""
+	return m != nil && !m.Left && !m.Removed && !s.held(m.Principal) && s.activeClaims(id) == 0 && s.BidOn(id) == ""
 }
 
 // submitRefusal5 says why a rules-5 submission of t must wait, or is nil: a claim window still open, or a need not yet

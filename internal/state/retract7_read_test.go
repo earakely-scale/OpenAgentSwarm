@@ -63,3 +63,37 @@ func TestRetract7ReadsSayWhatTheRulesRefuse(t *testing.T) {
 		t.Fatal("a task that repairs none has a retracted step")
 	}
 }
+
+// TestRetract7ReadsRefuseAHeldMember checks CanChallenge and CanConfirm against a held member's task.challenge and
+// task.confirm, and that both take them again once the hold lifts.
+func TestRetract7ReadsRefuseAHeldMember(t *testing.T) {
+	c := &vctx{t: t, p: profiles()[0]}
+	w := c.holdWorld(9, "open-public", nil, "m00", "m01", "m02", "m03", "m04")
+	t1, t2 := w.done(w.by["m05"]), w.done(w.by["m05"])
+	var h *actor
+	for _, a := range w.outsiders(t1, t2) {
+		if a != w.founder && !w.st.juror(w.principal(a)) {
+			h = a
+			break
+		}
+	}
+	if h == nil {
+		t.Fatal("no outsider of both tasks to hold")
+	}
+	cid := w.challenged(w.founder, t1)
+	pid := w.removal(w.founder, h.id)
+	w.cast(pid, "yes", w.actors("m00", "m01")...)
+	w.heldBy(h.id, pid, w.st.Round)
+	sameRefusal(t, w.st.CanConfirm(h.id, cid), w.confirm(h, cid))
+	_, err := w.challenge(h, t2, w.st.Tasks[t2].Submission.Entry)
+	sameRefusal(t, w.st.CanChallenge(h.id, t2), err)
+	for _, err := range []error{w.st.CanConfirm(h.id, cid), w.st.CanChallenge(h.id, t2)} {
+		if err == nil || !strings.Contains(err.Error(), "is held by case "+pid) {
+			t.Fatalf("a held member's getter says %v", err)
+		}
+	}
+	w.dismissCase(pid)
+	w.noHolds()
+	sameRefusal(t, w.st.CanConfirm(h.id, cid), nil)
+	sameRefusal(t, w.st.CanChallenge(h.id, t2), nil)
+}

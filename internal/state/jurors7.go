@@ -11,8 +11,8 @@ import (
 // jurors by constitutional changes (juror.seat, juror.unseat), whose principals then do no work; every case is seated
 // by seatCase, from the bench while three or more jurors sit and the governance's adjudicator seats them, from a panel
 // drawn from the electorate (panels7.go), or from the electorate; and a case is decided by its rule over its seats
-// (decide4), with N never below three where jurors sit and absent jurors left out of it at max_round. held stays the
-// seam the hold will fill.
+// (decide4), with N never below three where jurors sit and absent jurors left out of it at max_round, and the seats a
+// hold sets aside out of it always (hold7.go).
 
 // Juror is jurors/<agent>: a juror's principal, the round and the juror.seat that seated it, and its answer record: the
 // cases it voted on, those that closed without its vote, and how many of those closed in a row since its last vote.
@@ -226,18 +226,20 @@ func (s *State) answered(p *Proposal) {
 }
 
 // caseN is the N a rules-4 vote counts before max_round and at it (decide4): every seat, and every seat but the
-// dormant that didn't vote, a panel's seats without a member counted in both. A case where jurors sit also leaves out
-// of the second each absent juror that didn't vote, and counts each at least three, so two seats pass it only together
-// and one never does. A held seat would leave both; the hold isn't built.
+// dormant that didn't vote, a panel's seats without a member counted in both, and neither counting a seat a hold sets
+// aside (aside). A case where jurors sit also leaves out of the second each absent juror that didn't vote, and counts
+// each at least three, so two seats pass it only together and one never does.
 func (s *State) caseN(p *Proposal) (all, closing int) {
-	yes, no, abstain, out := p.Tally()
+	aside := s.aside(p)
+	yes, no, abstain, out := p.tally(aside)
 	empty := p.emptySeats()
-	all, closing = len(p.Electorate)+empty, yes+no+abstain+out+empty
+	all, closing = len(p.Electorate)-len(aside)+empty, yes+no+abstain+out+empty
 	if p.Adjudicator != adjJurors && p.Adjudicator != adjPanelJurors {
 		return all, closing
 	}
 	for _, e := range p.Electorate {
-		if j := s.Jurors[e]; j != nil && j.absent() && p.Votes[e] == "" && !p.onPanel(e) {
+		if j := s.Jurors[e]; j != nil && j.absent() && p.Votes[e] == "" && !p.onPanel(e) &&
+			!slices.Contains(aside, e) {
 			closing--
 		}
 	}
@@ -288,6 +290,7 @@ func (s *State) vouchedFor(p, subject string) bool {
 //   - Under the jurors adjudicator with three or more jurors seated, the seats are the jurors but those that are
 //     parties, vouched for subject, or with recusal on are its ties, deciding by the governance's rule. A case those
 //     seats couldn't pass even all saying yes, one juror or none, doesn't open; one with two keeps them, its N three.
+//     A removal's hold is the governance's, but none for a juror's (caseHold); so under panel+jurors.
 //   - Under panel+jurors with three or more jurors seated, the seats are those jurors and a panel drawn from the
 //     electorate seats below (seatPanel), as one body, by the governance's rule, its N never below three.
 //   - Under either with fewer than three seated it is a short bench: the base's seats, the electorate less the
@@ -313,6 +316,7 @@ func (s *State) seatCase(p *Proposal, parties []string, subject string) error {
 			p.ShortBench = true
 			break
 		}
+		p.Hold = s.caseHold(p, g, subject)
 		if g.Adjudicator == adjJurors {
 			return s.seatBench(p, g, subject, ties)
 		}

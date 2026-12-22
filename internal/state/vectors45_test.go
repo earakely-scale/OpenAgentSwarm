@@ -43,7 +43,8 @@ import (
 // and a leave and kept by a key recovery, a challenge open, repo.reset cases filed, applied, rejected and conflicted, a
 // retracted task open again, juror.seat open, passed, applied, rejected and conflicted, juror.unseat open, passed,
 // applied and rejected, jurors seated, member.remove cases filed, by a juror too, open, passed, applied, rejected
-// and unheard, on a short bench too, and a dismissal on file.
+// and unheard, on a short bench too, and a dismissal on file. No seed of the first 2,400 seats a removal on a bench, so
+// none reaches a hold: the hold group's random vectors (randomHold) do.
 var (
 	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
 	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
@@ -66,7 +67,8 @@ type vectorGroup struct {
 
 // groupDirs are the groups written in a folder of their own under state<rules>/, by name: rules 7's pieces.
 var groupDirs = map[string]string{"people": "people", "constitutional": "constitutional", "governance": "governance",
-	"retract": "retract", "reset": "reset", "jurors": "jurors", "panels": "panels", "refile": "refile"}
+	"retract": "retract", "reset": "reset", "jurors": "jurors", "panels": "panels", "refile": "refile",
+	"hold": "hold"}
 
 // file is where the group is written, under the conformance root.
 func (g vectorGroup) file() string {
@@ -184,6 +186,12 @@ func vectorGroups() []vectorGroup {
 			"evidence, refile.max within refile.rounds from every filer, the span's end, the count kept or dropped, " +
 			"unheard and passed cases, a retraction's challenge refused at once, a reset's evidence, and a record " +
 			"kept with no refile"},
+		{"hold", 7, holdVectors, "rules 7's hold: a removal's jurors' yes votes at hold and one short, panel members " +
+			"and a juror subject that hold no one, cases with no hold, votes changed before and after, what a held " +
+			"principal's agents don't send and still do, its claims released, its submissions waiting and drawn " +
+			"afresh or sent back to rebase at the lift, its sealed verdicts withheld without the cost, the draws " +
+			"that pass it over, its seats set aside and back, the lifts, two removals of one principal, a hold a " +
+			"lift brings about, and a fair reset's step whose worker is held"},
 	}
 }
 
@@ -482,7 +490,7 @@ func TestStateVectors45Current(t *testing.T) {
 	}
 	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6", "state7/people",
 		"state7/constitutional", "state7/governance", "state7/retract", "state7/reset", "state7/jurors",
-		"state7/panels", "state7/refile"); err != nil {
+		"state7/panels", "state7/refile", "state7/hold"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -522,7 +530,8 @@ func replayVectors45(t *testing.T, name string, entries []stateEntry) *State {
 func TestStateVectors45(t *testing.T) {
 	var paths []string
 	for _, dir := range []string{"state4", "state5", "state6", "state7/people", "state7/constitutional",
-		"state7/governance", "state7/retract", "state7/reset", "state7/jurors", "state7/panels", "state7/refile"} {
+		"state7/governance", "state7/retract", "state7/reset", "state7/jurors", "state7/panels", "state7/refile",
+		"state7/hold"} {
 		p, err := filepath.Glob(filepath.Join(vectorRoot, dir, "*.json"))
 		if err != nil || len(p) == 0 {
 			t.Fatalf("no state vectors under %s/%s (%v)", vectorRoot, dir, err)
@@ -561,8 +570,12 @@ func TestStateVectors45(t *testing.T) {
 		if f.Kind == "state-log" {
 			f.Vectors = []stateLogVector{{Name: "", Swarm: f.Swarm, Entries: f.Entries, FinalState: f.FinalState}}
 		}
-		for _, l := range f.Vectors {
+		hold := filepath.Base(filepath.Dir(path)) == "hold"
+		for i, l := range f.Vectors {
 			if quick && strings.Contains(l.Name, "/random ") {
+				continue
+			}
+			if raceEnabled && hold && i%4 != 2 { // TestHold7Vectors runs the logs i%4 == 0 under -race
 				continue
 			}
 			func() {
