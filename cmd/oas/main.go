@@ -1027,7 +1027,11 @@ func genesisNamesWitnesses(genesis any) bool {
 	if json.Unmarshal(raw, &m) != nil {
 		return false
 	}
-	var g state.Genesis
+	var g struct {
+		Policy struct {
+			Witnesses []state.Witness `json:"witnesses"`
+		} `json:"policy"`
+	}
 	a, ok := m.Action()
 	return ok && a.Decode(&g) == nil && len(g.Policy.Witnesses) > 0
 }

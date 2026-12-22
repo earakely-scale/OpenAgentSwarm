@@ -400,7 +400,9 @@ func boundHostKey(swarm string, genesis *proto.Message, exits []proto.Message) (
 		return "", fmt.Errorf("its genesis: %w", err)
 	}
 	a, ok := genesis.Action()
-	var g state.Genesis
+	var g struct {
+		HostKey string `json:"host_key"`
+	}
 	if !ok || a.Kind != "swarm.genesis" || a.Decode(&g) != nil {
 		return "", errors.New("its genesis isn't a swarm.genesis")
 	}

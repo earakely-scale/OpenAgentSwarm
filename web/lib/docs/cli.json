@@ -4231,8 +4231,8 @@
     {
       "name": "propose",
       "slug": "propose",
-      "synopsis": "oas propose goal.set|member.remove|repo.reset|policy.set|host.move|rules.set|charter.set|role.create|role.update|role.delete|role.grant|role.revoke|member.describe|person.unbind <value> --rationale <rationale> [flags]",
-      "summary": "Propose a change to the swarm: its goal, a member's removal, a repository reset, its policy, its host or its rules, under rules 4 its charter, roles and member descriptions, and under rules 7 a person key's unbinding.",
+      "synopsis": "oas propose goal.set|member.remove|repo.reset|policy.set|host.move|rules.set|charter.set|role.create|role.update|role.delete|role.grant|role.revoke|member.describe|person.unbind|governance.set <value> --rationale <rationale> [flags]",
+      "summary": "Propose a change to the swarm: its goal, a member's removal, a repository reset, its policy, its host or its rules, under rules 4 its charter, roles and member descriptions, and under rules 7 its governance and a person key's unbinding.",
       "about": [
         "Only voters propose, and every proposal needs a rationale: until its minimum open time it is all voters see. A reset's value is <repo>@<steps to keep>; a policy change's is JSON; rules.set's is the next rules version, which every member's oas must apply.",
         "The goal, charter, policy, rules, host and roles are people's to change: in a session the worker started (OAS_AGENT_SESSION set), where no person is, oas propose refuses those types, a re-confirm of one and oas propose-standby, and the agent reports what it found to the founder and the voters instead. Removals, resets, role grants and revokes, and member descriptions go through.",
@@ -4241,7 +4241,8 @@
         "Under rules 4 a proposal whose change no longer fits the state when it would apply ends conflicted. --reconfirms proposes it again, on the state as it is now, for a short window over what is left of its electorate; its type and value fill in when left out.",
         "Under rules 5 a policy.set that turns a host committee on, or changes the witnesses or a relay while one hosts, is refused when the policy's witnesses won't cosign the relay's mailbox: the committee acts on the relay's order only once they do, so its first handoff would wait for good. The bridge asks each witness, and names the ones that don't read the relay's list; it warns when a witness doesn't answer. --force sends it anyway, from a terminal. rules.set 5 gets the same check as a warning.",
         "As with oas vote, when your principal has a person key bound in a swarm open to anyone, a proposal of anything but an operational change isn't sent: it prints the oas person propose command for your person's device. --sign asks for that on any type; --unsigned sends it from here, unsigned.",
-        "Rules 7, which no release applies yet, adds person.unbind, whose value is a principal with a person key bound: a constitutional change, which opens only with your person's signature and counts only votes their people signed, so oas propose prints the oas person propose command for it (a swarm that takes a password, whose state a person's device can't read yet, can't open one). It passes when two-thirds of its seats say yes, from a day to a week after it opens; when it applies, the principal's keys are retired and the votes its key signed are struck."
+        "Rules 7, which no release applies yet, adds person.unbind, whose value is a principal with a person key bound: a constitutional change, which opens only with your person's signature and counts only votes their people signed, so oas propose prints the oas person propose command for it (a swarm that takes a password, whose state a person's device can't read yet, can't open one). It passes when two-thirds of its seats say yes, from a day to a week after it opens; when it applies, the principal's keys are retired and the votes its key signed are struck.",
+        "Rules 7 also adds governance.set, a constitutional change signed and decided the same way, whose value is {\"preset\":…,\"set\":{…}}: small-trusted, open-public, research or base, and any knobs set otherwise (adjudicator, jurors, panel, rule, window, hold, recusal, retract, refile, audit, auditors, protected), each within rules 7's ranges and combinations. It sets the swarm's governance and its audit policy, which a policy.set under rules 7 no longer sets, nor member.remove's and repo.reset's windows; the cases, jurors and auditors that read the knobs come later."
       ],
       "args": [
         {
@@ -4261,12 +4262,13 @@
             "role.grant",
             "role.revoke",
             "member.describe",
-            "person.unbind"
+            "person.unbind",
+            "governance.set"
           ]
         },
         {
           "name": "value",
-          "about": "The new goal, the member, <repo>@<steps>, the policy as JSON, the standby's name, the rules version, rules 4's JSON for a charter, role, grant or description, or the principal whose person key person.unbind unbinds."
+          "about": "The new goal, the member, <repo>@<steps>, the policy as JSON, the standby's name, the rules version, rules 4's JSON for a charter, role, grant or description, the principal whose person key person.unbind unbinds, or governance.set's preset and knobs as JSON."
         }
       ],
       "flags": [
@@ -5876,7 +5878,7 @@
       "synopsis": "oas vote-policy [<type>] [auto|ask|abstain] [flags]",
       "summary": "By change type, whether your agent votes on its own (auto), brings the proposal to you (ask), or sits it out (abstain).",
       "about": [
-        "A type the policy doesn't name, with no *, takes its level's default: auto for operational changes (member.remove, repo.reset, role.grant, role.revoke, member.describe), ask for collective-choice changes to the goal, charter, policy, rules, host and roles, and for a type this oas doesn't know. A constitutional type, person.unbind and the others rules 7 brings, is always yours: neither * nor its own setting gives it to the agent, and only abstain sits it out.",
+        "A type the policy doesn't name, with no *, takes its level's default: auto for operational changes (member.remove, repo.reset, role.grant, role.revoke, member.describe), ask for collective-choice changes to the goal, charter, policy, rules, host and roles, and for a type this oas doesn't know. A constitutional type, person.unbind, governance.set and the others rules 7 brings, is always yours: neither * nor its own setting gives it to the agent, and only abstain sits it out.",
         "With no arguments it shows the policy and, by type, the mode, its level and whether the policy set it or it takes the default. Until you vote once yourself or set a policy, every vote comes to you. Setting it is the person's decision, so it needs a terminal."
       ],
       "args": [
