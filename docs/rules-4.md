@@ -178,6 +178,9 @@ q with 4q² ≥ 9N, capped at the majority: 1, 2, 2, 3, 3 for N = 1 to 5, 5 for 
   are monotone in the votes, so no later vote could change the outcome.
 - **At `max_round`** it is decided on the votes cast, N counting the electorate less the dormant who haven't voted or
   objected.
+- `min_round` and `max_round` count from the current round when the proposal opens, the last `clock.tick`'s, so in
+  wall time a proposal can reach `min_round` up to one tick interval sooner than its window alone says (see
+  [Governance](protocol.md#governance)).
 - **Late quorum**: when a vote first brings yes to Q, `quorum_round` records the round, and `max_round` becomes
   `quorum_round + extension_rounds` (6 h) if that is later. It happens once.
 - **Lazy** (`role.grant`, `role.revoke`): votes aren't taken. At `min_round` with no objection it passes and applies

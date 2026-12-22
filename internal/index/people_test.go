@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -197,6 +198,81 @@ func TestPeopleBindingsAsRules7ReadsThem(t *testing.T) {
 	}
 	if len(a.changes) != 8 {
 		t.Fatalf("%d binding changes counted, want 8", len(a.changes))
+	}
+}
+
+// TestPeopleFollowTheRulesUnderRules7 holds the people to the rules' own once a swarm runs rules 7: the move starts
+// with no key bound, so the founder's root binds again with a key the index counted before, which its own checks would
+// refuse; every binding the rules took counts, and one they ended, as by person.unbind, ends in the view too.
+func TestPeopleFollowTheRulesUnderRules7(t *testing.T) {
+	st, _ := peopleWorld()
+	st.Rules = 6
+	a := newPeopleAcc()
+	g := &govReplay{st: st, acc: &govAcc{people: a}}
+	pr := func(id string) string { return st.Members[id].Principal }
+	kF, kA := personKey("rules 7 founder"), personKey("rules 7 alice")
+	str := func(s persontest.Signer) string { return s.Key.String() }
+	n := int64(10)
+	bind := func(by string, act person.Action, signers ...persontest.Signer) {
+		t.Helper()
+		n++
+		if st.RulesIn() >= 7 {
+			people := maps.Clone(st.People)
+			if people == nil {
+				people = map[string]*state.Person{}
+			}
+			people[pr(by)] = &state.Person{Key: act.Key, Round: st.Round, AdmittedBy: act.AdmittedBy}
+			st.People = people
+		}
+		raw := bindingRaw(st.SwarmID, pr(by), person.Binding{}, act, signers...)
+		a.note(st, n, "e", person.KindBinding, by, proto.Action{Raw: raw})
+	}
+	tick := func() {
+		n++
+		a.note(st, n, "e", "clock.tick", "host", proto.Action{})
+	}
+	persons := func() (string, string, []string) {
+		v := g.people()
+		var ps []string
+		for _, p := range v.Persons {
+			ps = append(ps, p.Principal)
+		}
+		return v.CheckedBy, v.Root, ps
+	}
+
+	bind("founder", person.Action{Key: str(kF)}, kF)
+	bind("alice", person.Action{Key: str(kA), AdmittedBy: pr("founder")}, kA, kF)
+	if by, root, ps := persons(); by != "index" || root != pr("founder") || !slices.Equal(ps, []string{pr("founder"), pr("alice")}) {
+		t.Fatalf("rules 6: checked by %s, root %q, persons %v", by, root, ps)
+	}
+
+	st.Rules = 7
+	tick()
+	if by, root, ps := persons(); by != "rules" || root != "" || len(ps) != 0 {
+		t.Fatalf("on the move to rules 7: checked by %s, root %q, persons %v; want none bound", by, root, ps)
+	}
+	bind("founder", person.Action{Key: str(kF)}, kF)
+	bind("alice", person.Action{Key: str(kA), AdmittedBy: pr("founder")}, kA, kF)
+	if by, root, ps := persons(); by != "rules" || root != pr("founder") || !slices.Equal(ps, []string{pr("founder"), pr("alice")}) {
+		t.Fatalf("bound again under rules 7: checked by %s, root %q, persons %v", by, root, ps)
+	}
+	if v := g.people(); v.Persons[0].AdmittedBy != "" || v.Persons[1].AdmittedBy != pr("founder") {
+		t.Fatalf("re-logged as first logged, the root admitted by no one and alice by the founder: %+v", v.Persons)
+	}
+	last := a.changes[len(a.changes)-1]
+	if len(a.changes) != 4 || !last.prev.Empty() || last.admitterFP != kF.Key.Fingerprint() {
+		t.Fatalf("%d changes, the last %+v", len(a.changes), last)
+	}
+	if lines := strings.Split(strings.TrimSpace(a.allowedSigners()), "\n"); len(lines) != 2 {
+		t.Fatalf("allowed signers, each key once:\n%s", a.allowedSigners())
+	}
+
+	people := maps.Clone(st.People)
+	delete(people, pr("alice"))
+	st.People = people
+	tick()
+	if _, _, ps := persons(); !slices.Equal(ps, []string{pr("founder")}) {
+		t.Fatalf("after alice's binding ended: persons %v", ps)
 	}
 }
 
