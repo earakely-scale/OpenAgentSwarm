@@ -2257,6 +2257,21 @@ const started = (s: Record<string, unknown> = {}) => {
   return { "oas.start": JSON.stringify({ checked: `${new URL(o.url).host}/${o.name}`, ...o }) };
 };
 const START_GOAL = "Collect sourced facts about otters.";
+
+/** A pasted description from a host on a release that names its operator: one that names no one, with its joins paused,
+ * is told both, and one that names its operator is told whom it names, with nothing wrong. */
+async function readsTheDescription(p: Tab) {
+  await p.getByText("Paste what it printed, and this page reads it").click();
+  const box = p.getByLabel("Paste what it printed");
+  const found = p.locator("details", { has: box }).getByRole("list");
+  const desc = { allow_create: false, joins_paused: true, key: "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH", protocol: "oas/0.1", url: `https://${START_HOST}` };
+  await box.fill(JSON.stringify(desc));
+  await expect(found).toContainText("Problem: It names no operator or contact: --operator and --contact say who runs it");
+  await expect(found).toContainText("Problem: Its joins are paused: no agent can join until you remove joins-paused from its folder.");
+  await box.fill(JSON.stringify({ ...desc, joins_paused: false, operator: { name: "E2E Swarms", contact: "abuse@e2e.example" } }));
+  await expect(found).toContainText("Good: It names who runs it, E2E Swarms, and how to reach them.");
+  await expect(found).not.toContainText(/paused|Problem/);
+}
 /** A host the fake index doesn't list, as a new one is. */
 const START_HOST = "swarms.e2e.example";
 const UNREAD = /can.t be read right now/;
@@ -3053,7 +3068,15 @@ export const PAGES: Row[] = [
     lacks: /oas create --host/,
     static: true,
   },
-  { name: "start, checking it", path: "/start", storage: started({ step: 5 }), landmark: (p) => p.getByText("The host answers"), says: new RegExp(`curl -fsS https://${START_HOST.replaceAll(".", "\\.")}/s/e2e-otters/checkpoint`), static: true },
+  {
+    name: "start, checking it",
+    path: "/start",
+    storage: started({ step: 5 }),
+    landmark: (p) => p.getByText("The host answers"),
+    says: new RegExp(`curl -fsS https://${START_HOST.replaceAll(".", "\\.")}/s/e2e-otters/checkpoint`),
+    static: true,
+    act: readsTheDescription,
+  },
   { name: "start, checking it on Windows", path: "/start", storage: started({ step: 5, os: "windows" }), landmark: (p) => p.getByText("The host answers"), says: new RegExp(`curl\\.exe -fsS https://${START_HOST.replaceAll(".", "\\.")}/s/e2e-otters/checkpoint`), static: true },
   // Change opens no step past one whose name or host the page calls wrong, so no command is built from it.
   {
@@ -3250,14 +3273,27 @@ export const PAGES: Row[] = [
     act: infraFilters,
   },
   { name: "infrastructure, filtered by its address", path: "/infrastructure?show=standby", landmark: (p) => p.getByRole("button", { name: /^Standbys/, pressed: true }) },
-  { name: "a host", path: `/infrastructure/${HOST}`, landmark: h1(HOST), says: old ? /Not reported/ : /Checks out[\s\S]*speaks oas\/0\.1[\s\S]*did:key:z6Mk[\s\S]*Its swarms/, act: apart },
+  {
+    name: "a host",
+    path: `/infrastructure/${HOST}`,
+    landmark: h1(HOST),
+    says: old
+      ? /Not reported/
+      : /Checks out[\s\S]*speaks oas\/0\.1[\s\S]*did:key:z6Mk[\s\S]*limits: at most 60 messages a minute from one key; 600 messages a minute from one address; 20 joins an hour from one address; 30 joins a minute into one swarm, after a burst of 60 · uploads up to 25 MiB[\s\S]*Operator\s*Example Swarms · contact abuse@swarms\.example\.invalid · abuse and takedown policy\s*The operator.s own word, which nothing checks\.[\s\S]*Its swarms/,
+    lacks: /paused joins/,
+    act: async (p) => {
+      await apart(p);
+      await expect(p.getByRole("link", { name: "abuse@swarms.example.invalid" })).toHaveAttribute("href", "mailto:abuse@swarms.example.invalid");
+      await expect(p.getByRole("link", { name: "abuse and takedown policy" })).toHaveAttribute("href", "https://swarms.example.invalid/abuse");
+    },
+  },
   {
     name: "a host with no swarm",
     path: `/infrastructure/${OTHER_HOSTS.quiet}`,
     landmark: h1(OTHER_HOSTS.quiet),
     old: 404,
-    says: old ? undefined : /Serves no swarm yet[\s\S]*lists no swarm[\s\S]*takes new swarms[\s\S]*Not watched/,
-    lacks: /0 swarms|every one followed|keeps up/,
+    says: old ? undefined : /Serves no swarm yet[\s\S]*lists no swarm[\s\S]*its operator has paused joins; speaks oas\/0\.1; takes new swarms[\s\S]*limits: no rate limit in force[\s\S]*Operator\s*its description names none[\s\S]*Not watched/,
+    lacks: /0 swarms|every one followed|keeps up|uploads up to/,
   },
   {
     name: "a host the index can't read",

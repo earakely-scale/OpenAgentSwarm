@@ -350,13 +350,22 @@ function writeKept(file, entries) {
 export const fakeSwarmId = (handle) => fakeLog(handle, { size: 1, members: 0 }).id;
 
 /** What the host says of itself at /.well-known/oas-host.json, as `oas host` serves it: its key as a did:key and a
- * verifier key, and its witness, named by one of its logs. */
+ * verifier key, its witness, named by one of its logs, its operator, and the limits it runs with. */
 function describe(log) {
   const pub = Buffer.from(log.hostVKey.split("+")[2], "base64").subarray(1);
   return {
     allow_create: false,
+    joins_paused: false,
     key: `did:key:z${base58(Buffer.concat([Buffer.from([0xed, 0x01]), pub]))}`,
+    limits: {
+      address_joins: { max: 20, per_s: 3600 },
+      address_messages: { max: 600, per_s: 60 },
+      key_messages: { max: 60, per_s: 60 },
+      swarm_joins: { burst: 60, max: 30, per_s: 60 },
+    },
+    max_file: 26214400,
     name: NAME,
+    operator: { contact: "abuse@swarms.example.invalid", name: "Example Swarms", policy: "https://swarms.example.invalid/abuse" },
     protocol: "oas/0.1",
     url: `https://${NAME}`,
     vkey: log.hostVKey,

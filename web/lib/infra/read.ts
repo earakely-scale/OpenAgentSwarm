@@ -9,7 +9,7 @@ import type { MonitorHistory } from "../status/historyModel";
 import { freshStatus, pageStatus } from "../status/live";
 import type { Snapshot } from "../status/model";
 import type { Read, Summary } from "../types";
-import type { HostAbout, HostIncident, HostStatus, Infra, InfraHost, InfraSwarm, MonitorView } from "./model";
+import type { HostAbout, HostIncident, HostLimit, HostOperator, HostStatus, Infra, InfraHost, InfraSwarm, MonitorView } from "./model";
 
 /** Hosts whose descriptions one read asks for; past them a host shows what the index says of it alone. */
 const MAX_ABOUT = 24;
@@ -49,7 +49,31 @@ function httpsURL(v: unknown): string | undefined {
   }
 }
 
-/** What a host says of itself: its name, key, protocol, whether it takes new swarms, and its own witness. */
+/** The limits a page words, in the order it lists them: the names a host's refusals give them. */
+const LIMITS = ["key_messages", "address_messages", "address_joins", "swarm_joins"];
+
+const count = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined);
+
+/** Who the host says runs it: undefined when it names no one, or nothing this page shows. */
+function operatorOf(v: unknown): HostOperator | undefined {
+  if (!isObj(v)) return undefined;
+  const o: HostOperator = { name: str(v.name, 80), contact: str(v.contact, 160), policy: httpsURL(v.policy) };
+  return o.name || o.contact || o.policy ? o : undefined;
+}
+
+/** The limits the host says are in force, each a page can word; none when it lists none, as with every limit off. */
+function limitsOf(v: unknown): HostLimit[] | undefined {
+  if (!isObj(v)) return undefined;
+  return LIMITS.flatMap((name) => {
+    const b = v[name];
+    const max = isObj(b) ? count(b.max) : undefined;
+    const perS = isObj(b) ? count(b.per_s) : undefined;
+    return max && perS ? [{ name, max, perS, ...(isObj(b) && count(b.burst) ? { burst: count(b.burst) } : {}) }] : [];
+  });
+}
+
+/** What a host says of itself: its name, key, protocol, whether it takes new swarms, its own witness, who runs it,
+ * whether its joins are paused, its limits and the largest upload it takes. */
 async function readAbout(where: string): Promise<HostAbout> {
   const at = new Date().toISOString();
   const r = await hostGet(where, 16 << 10, ABOUT_S);
@@ -70,6 +94,10 @@ async function readAbout(where: string): Promise<HostAbout> {
     protocol: typeof v.protocol === "string" && /^[a-z]{1,10}\/[0-9.]{1,10}$/.test(v.protocol) ? v.protocol : undefined,
     allowCreate: typeof v.allow_create === "boolean" ? v.allow_create : undefined,
     witness: w ? { name: w[2], id: w[1], url: httpsURL(v.witness_url) } : undefined,
+    operator: operatorOf(v.operator),
+    joinsPaused: typeof v.joins_paused === "boolean" ? v.joins_paused : undefined,
+    limits: limitsOf(v.limits),
+    maxFile: count(v.max_file),
   };
 }
 
