@@ -2,7 +2,7 @@
 
 import { IntentLink } from "@/components/IntentLink";
 import { clip, plural } from "@/lib/format";
-import { catalogState, catalogTone, monitorState, type InfraHost, type MonitorView } from "@/lib/infra/model";
+import { catalogState, catalogTone, contactHref, fileSize, limitWords, monitorState, type InfraHost, type MonitorView } from "@/lib/infra/model";
 import { minutes } from "@/lib/status/model";
 import { Ago } from "./Bits";
 import s from "./Infra.module.css";
@@ -89,8 +89,67 @@ export function About({ h }: { h: InfraHost }) {
   const a = h.about;
   if (!a) return <>not read: the index gives no https address for it</>;
   if (!a.ok) return <>can&apos;t be read: {a.error}</>;
-  const parts = [a.protocol && `speaks ${a.protocol}`, a.allowCreate === true ? "takes new swarms" : a.allowCreate === false ? "takes new swarms by invitation only" : undefined].filter(Boolean);
+  const parts = [
+    a.joinsPaused && "its operator has paused joins",
+    a.protocol && `speaks ${a.protocol}`,
+    a.allowCreate === true ? "takes new swarms" : a.allowCreate === false ? "takes new swarms by invitation only" : undefined,
+  ].filter(Boolean);
   return <>{parts.length ? parts.join("; ") : "says nothing this page reads"}</>;
+}
+
+/** Who the host's description says runs it, how to reach them and their policy on abuse and takedowns. */
+function Operator({ h }: { h: InfraHost }) {
+  const a = h.about;
+  if (!a?.ok) return null;
+  const o = a.operator;
+  if (!o) return <>its description names none</>;
+  const href = o.contact ? contactHref(o.contact) : undefined;
+  const bits = [
+    o.name && (
+      <strong className={s.factStrong}>
+        <bdi>{o.name}</bdi>
+      </strong>
+    ),
+    o.contact && (
+      <span>
+        {"contact "}
+        {href ? (
+          <a href={href} rel="nofollow ugc noreferrer">
+            <bdi>{o.contact}</bdi>
+          </a>
+        ) : (
+          <bdi>{o.contact}</bdi>
+        )}
+      </span>
+    ),
+    o.policy && (
+      <a href={o.policy} rel="nofollow ugc noreferrer">
+        abuse and takedown policy
+      </a>
+    ),
+  ].filter(Boolean);
+  return (
+    <>
+      {bits.map((b, i) => (
+        <span key={i}>
+          {i > 0 && " · "}
+          {b}
+        </span>
+      ))}
+      <span className={s.key}>The operator&apos;s own word, which nothing checks.</span>
+    </>
+  );
+}
+
+/** The limits the host says are in force and the largest upload it takes, as its page lists them. */
+function Limits({ h }: { h: InfraHost }) {
+  const a = h.about;
+  if (!a?.ok || (!a.limits && !a.maxFile)) return null;
+  const words = [
+    a.limits && (a.limits.length ? `at most ${a.limits.map(limitWords).join("; ")}` : "no rate limit in force"),
+    a.maxFile && `uploads up to ${fileSize(a.maxFile)}`,
+  ].filter(Boolean);
+  return <span className={s.key}>limits: {words.join(" · ")}</span>;
 }
 
 /** The host's facts in a list: its registry entry, the index's read of its catalog, what it says of itself, and the
@@ -164,8 +223,17 @@ export function HostFacts({ h, monitor, now, full }: { h: InfraHost; monitor: Mo
               )}
             </span>
           )}
+          {full && <Limits h={h} />}
         </dd>
       </div>
+      {full && h.about?.ok && (
+        <div>
+          <dt>Operator</dt>
+          <dd>
+            <Operator h={h} />
+          </dd>
+        </div>
+      )}
       <div className={s[mon.tone]}>
         <dt>Monitor</dt>
         <dd>

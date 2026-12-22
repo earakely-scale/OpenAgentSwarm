@@ -572,7 +572,7 @@ func (s *State) dormantFor(m *Member, d uint64) bool {
 func excludesCustodial(typ string) bool {
 	switch typ {
 	case "member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind",
-		"child.adopt", "parent.set", "person.unbind":
+		"child.adopt", "parent.set", "person.unbind", "governance.set", "task.retract":
 		return true
 	}
 	return false
@@ -861,6 +861,9 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		if err := s.checkPolicy5(c.policyChange5); err != nil {
 			return "", "", "", err
 		}
+		if err := s.checkPolicy7(c); err != nil {
+			return "", "", "", err
+		}
 		if c.Witnesses != nil || c.WitnessQuorum != nil {
 			ws, q := s.Policy.Witnesses, s.Policy.WitnessQuorum
 			if c.Witnesses != nil {
@@ -926,6 +929,16 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		if s.RulesIn() >= 7 {
 			return s.checkUnbind(value)
 		}
+	case "governance.set":
+		if s.RulesIn() >= 7 {
+			_, _, err := s.resolveGovernance(value)
+			return rulePeople, typ, "", err
+		}
+	case "task.retract":
+		if s.RulesIn() >= 7 {
+			return "", "", "", errors.New("only a challenge (task.challenge) opens a task.retract case, never a " +
+				"proposal")
+		}
 	}
 	return "", "", "", fmt.Errorf("change type %q is not supported", typ)
 }
@@ -981,6 +994,10 @@ func (s *State) leaves(typ, value string) []string {
 		return []string{childLeaf(typ, value)}
 	case "person.unbind":
 		return []string{"person/" + value}
+	case "governance.set":
+		return []string{"policy/audit", "policy/governance"}
+	case "task.retract":
+		return []string{"task/" + value}
 	}
 	return nil
 }
@@ -1037,6 +1054,10 @@ func (s *State) leaf(key string) any {
 		return s.Parent
 	case "person":
 		return s.personLeaf(rest)
+	case "task":
+		if t := s.Tasks[rest]; t != nil {
+			return map[string]any{"status": t.Status, "submission": t.Submission}
+		}
 	}
 	return nil
 }
@@ -1092,6 +1113,12 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 	if err != nil {
 		return "", err
 	}
+	reset7 := typ == "repo.reset" && s.RulesIn() >= 7
+	if reset7 {
+		if err := s.checkReset7(mem, reconfirms); err != nil {
+			return "", err
+		}
+	}
 	if constitutional(typ) {
 		if err := s.canOpen7(mem, reconfirms); err != nil {
 			return "", err
@@ -1122,6 +1149,10 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 		p.Electorate, p.Dormant, p.Third = s.seats(seatType(typ, p.Rule), s.stillVoting(old.Electorate))
 		s.touchProposal(old)
 		old.ReconfirmedBy = pid
+	} else if reset7 {
+		if err := s.seatCase(p, s.resetParties(mem, value)); err != nil {
+			return "", err
+		}
 	} else {
 		w := s.window(window)
 		p.MinRound, p.MaxRound = satAdd(s.Round, w.Min), satAdd(s.Round, w.Max)
@@ -1164,6 +1195,9 @@ func (s *State) stillVoting(electorate []string) []string {
 
 // whyNotElectorate says why an agent can't vote on or object to a rules-4 proposal.
 func (s *State) whyNotElectorate(p *Proposal, mem *Member) error {
+	if slices.Contains(p.Parties, mem.Principal) {
+		return fmt.Errorf("%s is a party to this case, so it has no seat", mem.Principal)
+	}
 	for _, e := range p.Electorate {
 		if m := s.Members[e]; m != nil && m.Principal == mem.Principal {
 			return fmt.Errorf("%s votes for its principal on this proposal, not %s", e, mem.ID)
@@ -1382,8 +1416,13 @@ func (s *State) closePass4(at int64) (unbound bool) {
 			unbound = unbound || (p.Type == "person.unbind" && p.Status == "applied")
 		case "fail":
 			s.touchProposal(p)
-			yes, no, _, _ := p.Tally()
+			yes, no, abstain, out := p.Tally()
 			p.Status, p.Result = "rejected", fmt.Sprintf("yes %d, no %d", yes, no)
+			// A case its seats didn't answer is unheard, not dismissed: no side reached Q(N) at max_round.
+			if n := yes + no + abstain + out; p.Adjudicator != "" && s.Round >= p.MaxRound && max(yes, no) < Quorum(n) {
+				p.Unheard = true
+				p.Result = fmt.Sprintf("unheard: %d of %d seats voted", yes+no+abstain, len(p.Electorate))
+			}
 		}
 	}
 	return unbound
@@ -1468,6 +1507,10 @@ func (s *State) applyProposal4(p *Proposal) {
 		}
 	case "policy.set":
 		c, _ := s.parsePolicy(p.Value)
+		if err := s.checkPolicy7(c); err != nil { // opened before rules 7 activated
+			conflict = err.Error()
+			break
+		}
 		wasOn, relay := s.CommitteeOn() != nil, s.Policy.Relay
 		s.setPolicy(c.PolicyChange)
 		s.setGov(c.GovChange)
@@ -1534,11 +1577,19 @@ func (s *State) applyProposal4(p *Proposal) {
 			conflict = fmt.Sprintf("nothing after step %d left to drop", keep)
 			break
 		}
+		if s.RulesIn() >= 7 {
+			s.fairReset(repo, keep, p)
+			break
+		}
 		s.resetRepo(repo, keep, p.ID)
 	case "child.create", "child.retire", "child.rebind", "child.adopt", "parent.set":
 		conflict = s.applyChange6(p)
 	case "person.unbind":
 		s.unbind(p.Value)
+	case "governance.set":
+		s.setGovernance(p.Value)
+	case "task.retract":
+		conflict = s.retract(p)
 	}
 	switch {
 	case conflict != "":
@@ -1984,15 +2035,16 @@ func (p *Proposal) objectable() bool {
 }
 
 // NeedsTick reports whether something in the state waits on the clock: a claimed task's lease, a submission's review
-// draw, a proposal open or applied provisionally, or a scheduled rules upgrade. A host ticks such a swarm even when no entry arrives, or a
-// provisional change would never become final in a quiet swarm. A rules-4 proposal waiting for finality counts too:
+// draw, a proposal open or applied provisionally, a scheduled rules upgrade, or a rules-7 challenge's confirm window. A
+// host ticks such a swarm even when no entry arrives, or a provisional change would never become final in a quiet
+// swarm. A rules-4 proposal waiting for finality counts too:
 // its checkpoint.final applies it at the swarm's round, so that round must keep up with drand meanwhile.
 func (s *State) NeedsTick() bool {
 	if s.Upgrade != nil {
 		return true
 	}
 	for _, t := range s.Tasks {
-		if t.Status == "claimed" || t.drawWaits(s.Round) {
+		if t.Status == "claimed" || t.drawWaits(s.Round) || t.Replay != nil {
 			return true
 		}
 	}
@@ -2002,14 +2054,16 @@ func (s *State) NeedsTick() bool {
 		}
 	}
 	_, settling := s.nextSettle() // rules 6: an anchor waits to settle
-	return settling
+	_, challenged := s.openChallenges()
+	return settling || challenged
 }
 
 // NextDeadline is the earliest round past the swarm's at which a tick changes something here: a claimed task's lease
 // lapsing, a proposal's window opening or closing, a provisional change becoming final, a review draw or its opening
 // to everyone, a scheduled upgrade's round or lapse, a committee host's term ending, a rules-5 claim window's close or
-// draw; a draw or claim window whose rounds wait for a tick, or a term already over, is due at once. A host ticks then
-// rather than at its next interval. ok is false when nothing waits on the clock.
+// draw, a rules-7 challenge lapsing or a returned step's replay running out; a draw or claim window whose rounds wait
+// for a tick, or a term already over, is due at once. A host ticks then rather than at its next interval. ok is false
+// when nothing waits on the clock.
 func (s *State) NextDeadline() (round uint64, ok bool) {
 	consider := func(r uint64) {
 		if r > s.Round && (!ok || r < round) {
@@ -2019,6 +2073,9 @@ func (s *State) NextDeadline() (round uint64, ok bool) {
 	for _, t := range s.Tasks {
 		if t.Status == "claimed" {
 			consider(satAdd(t.LeaseUntil, 1))
+		}
+		if t.Replay != nil {
+			consider(satAdd(t.Replay.UntilRound, 1))
 		}
 		if w := t.Window; w != nil {
 			if w.Unscheduled() {
@@ -2050,6 +2107,9 @@ func (s *State) NextDeadline() (round uint64, ok bool) {
 		consider(s.Upgrade.LapseRound)
 	}
 	if r, pending := s.nextSettle(); pending {
+		consider(r)
+	}
+	if r, open := s.openChallenges(); open {
 		consider(r)
 	}
 	if end, on := s.TermEnd(); on && s.Moving == nil && s.Round > 0 {

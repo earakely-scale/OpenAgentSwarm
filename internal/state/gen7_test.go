@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,9 +22,9 @@ type genPeople struct {
 // randomLog7 is randomLog6 for a swarm born on rules 7, whose principals also bind person keys: the root, admissions
 // by bound principals and by others, rotations by the key and by the recovery key, recovery keys added and changed,
 // keys removed, bindings emptied and strikes, with keys bound before, members' keys and signatures missing or by keys
-// no one asked; person.unbind proposed and voted on with person signatures; person-signed votes and proposals of every
-// type, fresh, stale, early, over another choice, by another key or replacing a signed vote at its round; long idle
-// spells, so seats are dormant at opening; and members joining or rotating to person keys.
+// no one asked; person.unbind and governance.set proposed and voted on with person signatures; person-signed votes and
+// proposals of every type, fresh, stale, early, over another choice, by another key or replacing a signed vote at its
+// round; long idle spells, so seats are dormant at opening; and members joining or rotating to person keys.
 func randomLog7(seed uint64, n int) *gen { return randomLogRules(seed, n, 7) }
 
 // mint is a new person key, an ssh-ed25519 key or one time in five a security key's.
@@ -49,7 +50,7 @@ func (g *gen) mint() persontest.Signer {
 
 // randomPeople sends one of rules 7's people actions, valid or not.
 func (g *gen) randomPeople(a *gActor) {
-	switch k := g.r.IntN(17); {
+	switch k := g.r.IntN(18); {
 	case k < 6:
 		if vs := g.voters(); len(vs) > 0 && g.chance(0.6) {
 			a = pick(g, vs) // so that more of the bound can admit, open an unbind and sit in it
@@ -69,7 +70,7 @@ func (g *gen) randomPeople(a *gActor) {
 	case k == 8:
 		g.agreeingVote()
 	case k < 11:
-		g.closeUnbind()
+		g.closeConstitutional()
 	case k < 13:
 		g.randomSignedVote()
 	case k == 13:
@@ -80,9 +81,130 @@ func (g *gen) randomPeople(a *gActor) {
 			g.reached["person: idle past the people rule's dormancy"] = true
 			g.randomUnbind(a)
 		}
+	case k == 15:
+		g.randomGovernance(a)
+	case g.st.retractOn() != nil: // only once retraction is on, so the logs before it are as they were
+		g.randomChallenge(a)
 	default:
 		g.randomPersonMemberKey()
 	}
+}
+
+// randomChallenge decides an open case now and then, as closeConstitutional does, else challenges an accepted task or
+// confirms a challenge, mostly one still open, citing an entry logged before it; else citing none, its own entry or
+// eleven, or naming a task that isn't accepted. The author is mostly a voter who may stand behind it, else a, who may
+// be a party.
+func (g *gen) randomChallenge(a *gActor) {
+	isCase := func(p *Proposal) bool { return p.Type == "task.retract" }
+	cases := false
+	for _, p := range g.st.Proposals {
+		cases = cases || p.Status == "open" && isCase(p)
+	}
+	if cases && g.chance(0.3) {
+		g.closeOpen(isCase) // a case's window is the governance's, longer than a log's ticks reach on their own
+		return
+	}
+	ev := []int64{int64(g.r.IntN(len(g.log)))}
+	switch {
+	case g.chance(0.04):
+		ev = nil
+	case g.chance(0.04):
+		ev = []int64{int64(len(g.log))}
+	case g.chance(0.03):
+		ev = []int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+	}
+	// by is a voter of no principal in out, or a now and then or when there's none.
+	by := func(out []string) *gActor {
+		var ok []*gActor
+		for _, v := range g.voters() {
+			if !slices.Contains(out, g.st.Members[v.id].Principal) {
+				ok = append(ok, v)
+			}
+		}
+		if len(ok) == 0 || g.chance(0.15) {
+			return a
+		}
+		return pick(g, ok)
+	}
+	var open, other []string
+	for _, id := range sortedKeys(g.st.Challenges) {
+		if g.st.Challenges[id].Status == "open" {
+			open = append(open, id)
+		} else {
+			other = append(other, id)
+		}
+	}
+	if len(open) > 0 && g.chance(0.6) || len(other) > 0 && g.chance(0.05) {
+		cid := pick(g, append(open, other...))
+		if len(open) > 0 && g.chance(0.9) {
+			cid = pick(g, open)
+		}
+		c := g.st.Challenges[cid]
+		out := append(g.st.behind(c), g.st.taskParties(g.st.Tasks[c.Task])...)
+		if c.Status != "open" {
+			out = nil // the task may be open again
+		}
+		if g.send(by(out), map[string]any{"oas": "task.confirm", "challenge": cid, "evidence": ev}, "") == nil {
+			g.reached["retract: a confirmation"] = true
+		}
+		return
+	}
+	var accepted, others []string
+	for _, id := range sortedKeys(g.st.Tasks) {
+		if t := g.st.Tasks[id]; t.Status == "accepted" && t.Citation == nil {
+			accepted = append(accepted, id)
+		} else {
+			others = append(others, id)
+		}
+	}
+	tid, out := "t-0000000000", []string(nil)
+	switch {
+	case len(accepted) > 0 && g.chance(0.9):
+		tid = pick(g, accepted)
+		out = g.st.taskParties(g.st.Tasks[tid])
+	case len(others) > 0:
+		tid = pick(g, others)
+	}
+	if g.send(by(out), map[string]any{"oas": "task.challenge", "task": tid, "evidence": ev}, "") == nil {
+		g.reached["retract: a challenge"] = true
+	}
+}
+
+// randomReset7 now and then decides an open rules-7 reset case, whose window a log's ticks don't reach on their own,
+// or files a reset of a repository with steps, mostly by a voter, since few logs reach one otherwise. It says whether
+// it sent anything, and draws nothing while no repository has a step, so a log that never builds one is as it was.
+func (g *gen) randomReset7(a *gActor) bool {
+	isCase := func(p *Proposal) bool { return p.Type == "repo.reset" && p.Adjudicator != "" }
+	var stepped []string
+	for _, name := range sortedKeys(g.st.Repos) {
+		if len(g.st.Repos[name].Steps) > 0 {
+			stepped = append(stepped, name)
+		}
+	}
+	open := false
+	for _, p := range g.st.Proposals {
+		open = open || p.Status == "open" && isCase(p)
+	}
+	switch {
+	case open && g.chance(0.2):
+		g.closeOpen(isCase)
+	case len(stepped) > 0 && !open && g.chance(0.08):
+		r := g.st.Repos[pick(g, stepped)]
+		if vs := g.voters(); len(vs) > 0 && g.chance(0.8) {
+			a = pick(g, vs)
+		}
+		keep := 0 // mostly the whole repository, so that later steps go back to their workers
+		if g.chance(0.3) {
+			keep = g.r.IntN(len(r.Steps))
+		}
+		if g.send(a, map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "repo.reset",
+			"value": fmt.Sprintf("%s@%d", r.Name, keep)}, "rationale": "because"}, "") == nil {
+			g.reached["reset: a case filed"] = true
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 // personSig is the person_sig of principal's statement st, mostly by the key bound to principal now; else by a key
@@ -108,12 +230,18 @@ func (g *gen) personSig(principal string, st person.Statement) any {
 	return ps
 }
 
-// closeUnbind has most of an open person.unbind's seats vote with their person's signature, mostly yes, and moves
-// the clock to its min_round, whose day a log's ticks don't reach on their own, or now and then to its max_round.
-func (g *gen) closeUnbind() {
+// closeConstitutional has most of an open constitutional proposal's seats vote with their person's signature, mostly
+// yes, and moves the clock to its min_round, whose day a log's ticks don't reach on their own, or now and then to its
+// max_round.
+func (g *gen) closeConstitutional() {
+	g.closeOpen(func(p *Proposal) bool { return constitutional(p.Type) })
+}
+
+// closeOpen is closeConstitutional for the open proposals of picks.
+func (g *gen) closeOpen(picks func(*Proposal) bool) {
 	var open, seated []*Proposal
 	for _, id := range sortedKeys(g.st.Proposals) {
-		if p := g.st.Proposals[id]; p.Status == "open" && p.Type == "person.unbind" {
+		if p := g.st.Proposals[id]; p.Status == "open" && picks(p) {
 			open = append(open, p)
 			if len(p.Electorate) > 0 {
 				seated = append(seated, p)
@@ -251,8 +379,8 @@ func (g *gen) randomBind(a *gActor) {
 	}
 }
 
-// randomUnbind proposes person.unbind, mostly of a bound principal by a voter whose principal has a person key.
-func (g *gen) randomUnbind(a *gActor) {
+// lead is mostly a voter whose principal has a person key, which a constitutional proposal needs, else a.
+func (g *gen) lead(a *gActor) *gActor {
 	var leads []*gActor
 	for _, v := range g.voters() {
 		if b := g.st.People[g.st.Members[v.id].Principal]; b != nil && b.Key != "" {
@@ -260,8 +388,14 @@ func (g *gen) randomUnbind(a *gActor) {
 		}
 	}
 	if len(leads) > 0 && g.chance(0.85) {
-		a = pick(g, leads)
+		return pick(g, leads)
 	}
+	return a
+}
+
+// randomUnbind proposes person.unbind, mostly of a bound principal by a voter whose principal has a person key.
+func (g *gen) randomUnbind(a *gActor) {
+	a = g.lead(a)
 	q := "anon:0000000000000000"
 	if bound := sortedKeys(g.st.People); len(bound) > 0 && g.chance(0.9) {
 		q = pick(g, bound)
@@ -282,6 +416,46 @@ func (g *gen) randomUnbind(a *gActor) {
 	}
 	if g.send(a, act, "") == nil {
 		g.reached["person.unbind opened"] = true
+	}
+}
+
+// randomGovernance proposes governance.set, mostly by a voter whose principal has a person key: a preset, and now
+// and then a knob set otherwise, mostly within its range and the combinations, else past it or breaking one.
+func (g *gen) randomGovernance(a *gActor) {
+	a = g.lead(a)
+	set := map[string]any{}
+	switch g.r.IntN(9) {
+	case 0:
+		set["jurors"] = pick(g, []int{0, 3, 5, 15, 16})
+	case 1:
+		set["hold"] = g.r.IntN(4)
+	case 2:
+		set["window"] = pick(g, []Window{{Min: 1, Max: 1}, {Min: HourRounds, Max: DayRounds},
+			{Min: DayRounds, Max: HourRounds}, {Min: 1, Max: 576001}})
+	case 3:
+		set["retract"] = Retract{K: g.r.IntN(9), ConfirmRounds: pick(g, []uint64{0, 1200, DayRounds, 201601})}
+	case 4:
+		set["audit"] = pick(g, []any{map[string]any{}, AuditPolicy{Rate: 500}, AuditPolicy{Rate: 1001}})
+	case 5:
+		set["protected"] = map[string][]string{pick(g, []string{"main", "Main"}): {pick(g, []string{"scripts/**",
+			".oas/check.toml", "a[", "/x"})}}
+	case 6:
+		set["adjudicator"] = pick(g, []string{adjElectorate, adjPanel, adjJurors, adjPanelJurors})
+	case 7:
+		set["auditors"] = Auditors{Permille: pick(g, []uint64{0, 100, 1001}), WindowRounds: pick(g, []uint64{0, 1200})}
+	}
+	value := jsonOf(map[string]any{"preset": pick(g, []string{presetSmallTrusted, presetOpenPublic, presetResearch,
+		presetBase, "open public"}), "set": set})
+	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "governance.set",
+		"value": value}, "rationale": "our governance"}
+	if m := g.st.Members[a.id]; m != nil {
+		st := g.st.ProposalSigStatement(m.Principal, "governance.set", value, "our governance", g.st.Round)
+		if ps := g.personSig(m.Principal, st); ps != nil {
+			act["person_sig"] = ps
+		}
+	}
+	if g.send(a, act, "") == nil {
+		g.reached["governance.set opened"] = true
 	}
 }
 
@@ -482,11 +656,11 @@ func rotateProof(g *gen, a *gActor, key ed25519.PrivateKey) string {
 	return fmt.Sprintf("%x", ed25519.Sign(key, KeyRotateStatement(g.st.SwarmID, a.id, a.n+1, a.id, did(key))))
 }
 
-// reached7 is reached6 and the people situations a rules-7 log reached.
+// reached7 is reached6 and the people, governance, retraction and fair reset situations a rules-7 log reached.
 func reached7(g *gen) map[string]bool {
 	found := reached6(g)
 	for k := range g.reached {
-		if strings.HasPrefix(k, "binding: ") || strings.Contains(k, "person") {
+		if strings.HasPrefix(k, "binding: ") || strings.Contains(k, "person") || strings.HasPrefix(k, "governance") {
 			found[k] = true
 		}
 	}
@@ -496,14 +670,65 @@ func reached7(g *gen) map[string]bool {
 			found["a recovery key alone"] = true
 		}
 	}
+	if gov := g.st.Policy.Governance; gov != nil {
+		found["governance: "+gov.Preset+" in policy.governance"] = true
+	}
 	for _, k := range g.st.PersonKeys {
 		if k.Retired != nil {
 			found["person key retired"] = true
 		}
 	}
+	for k := range g.reached {
+		if strings.HasPrefix(k, "retract: ") || strings.HasPrefix(k, "reset: ") {
+			found[k] = true
+		}
+	}
+	for _, c := range g.st.Challenges {
+		found["retract: a challenge "+c.Status] = true
+		if len(c.Confirmations) > 0 {
+			found["retract: a challenge "+c.Status+" with a confirmation"] = true
+		}
+	}
+	for _, t := range g.st.Tasks {
+		if len(t.Retractions) > 0 {
+			found["retract: a task retracted, now "+t.Status] = true
+		}
+		if t.Repairs != "" {
+			found["retract: a repair "+t.Status] = true
+		}
+	}
+	for _, r := range g.st.Repos {
+		if len(r.Owes) > 0 {
+			found["retract: a repository owing a repair"] = true
+		}
+	}
+	for _, r := range g.st.Repos {
+		for _, rs := range r.Resets {
+			for _, tid := range rs.Returned {
+				found["reset: a step returned"] = true
+				switch t := g.st.Tasks[tid]; {
+				case t.Replay != nil:
+					found["reset: a returned step on its replay, "+t.Status] = true
+				case t.Status == "accepted":
+					found["reset: a returned step accepted again"] = true
+				default:
+					found["reset: a returned step's replay over, "+t.Status] = true
+				}
+			}
+		}
+	}
 	for _, p := range g.st.Proposals {
-		if p.Type == "person.unbind" {
-			found["person.unbind "+p.Status] = true
+		if constitutional(p.Type) {
+			found[p.Type+" "+p.Status] = true
+		}
+		if p.Type == "repo.reset" && p.Adjudicator != "" {
+			found["reset: a case "+p.Status] = true
+		}
+		if p.Type == "task.retract" {
+			found["retract: task.retract "+p.Status] = true
+			if p.Unheard {
+				found["retract: task.retract unheard"] = true
+			}
 		}
 		if p.Rule == rulePeople && len(p.Dormant) > 0 {
 			found["person.unbind with a dormant seat"] = true

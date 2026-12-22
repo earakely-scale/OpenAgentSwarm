@@ -637,8 +637,9 @@ the author's chain. A newer client's message therefore doesn't break an older re
 every rules version so far ([Person keys](#person-keys)).
 
 Bridges read some such kinds themselves, the same way from the log on every rules version: `task.challenge`,
-`challenge.confirm` and `challenge.reject`, which no rules version reads ([Challenges and
-retraction](#challenges-and-retraction)).
+`challenge.confirm` and `challenge.reject`, which rules 1 to 6 don't read ([Challenges and
+retraction](#challenges-and-retraction)). Rules 7, unreleased, reads a `task.challenge` of its own form and refuses the
+bridges' ([Challenges and `task.retract` (rules 7)](#challenges-and-taskretract-rules-7)).
 
 ## Governance
 
@@ -701,6 +702,7 @@ submitter, `claimed` with a fresh lease and its draw's candidates dropped; eithe
 accepted ([Work allocation (rules 5)](#work-allocation-rules-5)).
 
 A reset is for a step no bridge can rebuild; a change that rebuilds but is wrong is undone by a new change.
+Under rules 7 an applied reset is a fair one ([Fair resets (rules 7)](#fair-resets-rules-7)).
 A passed proposal's status is `applied`, a failed one `rejected`; `result` records `yes Y, no Z`.
 
 ## Rules 4
@@ -1062,24 +1064,25 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `swarm`, `name`, `goal`, `goal_version`, `goal_history` | Identity and the goal with its history |
 | `description`, `tags`, `license`, `terms` | From the genesis; omitted when empty |
 | `join` | `mode`, and `salt` and `key` when set |
-| `policy` | `listed`, `voting`, `min_open_rounds`, `max_open_rounds`, `lease_rounds`, and when set `standbys`, `relay`, `witnesses`, `witness_quorum`, rules 4's `windows`, `tenure_rounds`, `dormancy_rounds`, `sponsor_rounds`, `goal_cooldown_rounds`, `extension_rounds`, `reconfirm_rounds`, `upgrade_lapse_rounds`, `beacon` and `review`, and rules 5's `committee`, `vouching` and `audit`, and rules 6's `federation` |
+| `policy` | `listed`, `voting`, `min_open_rounds`, `max_open_rounds`, `lease_rounds`, and when set `standbys`, `relay`, `witnesses`, `witness_quorum`, rules 4's `windows`, `tenure_rounds`, `dormancy_rounds`, `sponsor_rounds`, `goal_cooldown_rounds`, `extension_rounds`, `reconfirm_rounds`, `upgrade_lapse_rounds`, `beacon` and `review`, and rules 5's `committee`, `vouching` and `audit`, rules 6's `federation`, and rules 7's `governance` ([People (rules 7, unreleased)](#people-rules-7-unreleased)) |
 | `host_key`, `host_n`, `host_last` | The host's key and its tick chain |
 | `founder` | The founder's id |
 | `members` | By id: `id`, `key`, `principal`, `harness`, `profile`, `roles`, `joined_at`, `accepted`, `voter_accepted` (omitted when 0), `sent_back`, `reviews`, `left` and `removed` (omitted when false), `n`, `last`, `last_active_round`; under rules 3 also `credits`, `sponsor`, `voter`, `voter_since_round`, `qualified_at`, `sponsored` and `last_sponsored_round`, and under rules 4 `custodial`, `joined_round`, `rules_support` and `peer_description`, and under rules 5's vouching `vouched`, `vouched_round`, `vouchers`, `vouches_given` and `vouch_forfeit`, each omitted when empty |
 | `keys` | `did:key` → agent id |
 | `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`; under rules 5 also `weights`, `stage`, `verdicts` (each `{"by", "commitment", "decision", "seen_round", "late",
-"disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed), and under rules 6 `origin` (`swarm`, `task`), `delegation` (`child`, `entry`, `round`) and `citation` (`child`, `task`, `size`, `state`, `entry`) |
-| `proposals` | By id: `id`, `type`, `value`, `rationale` (omitted when empty), `proposer`, `opened_round`, `electorate`, `votes`, `status`, `precondition`, `thread`, `result` (omitted when empty), `decided_at` (while `passed`, and after); under rules 4 also `rule`, `opened_entry`, `min_round`, `max_round`, `quorum_round`, `dormant`, `objections`, `preconditions`, `reconfirms`, `reconfirmed_by`, `revoked` (what an applied `role.revoke` took: `holder` and the role's `role_proposal`) and `conflicted_round`, under rules 5's vouching `third`, and under rules 7 `person_seats`, `signed` and `proposer_signed` ([People (rules 7, unreleased)](#people-rules-7-unreleased)), each omitted when empty |
+"disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed), and under rules 6 `origin` (`swarm`, `task`), `delegation` (`child`, `entry`, `round`) and `citation` (`child`, `task`, `size`, `state`, `entry`), and under rules 7 `retractions` (each `{"case", "round", "worker", "submission"}`), `repairs` and `replay` (`{"worker", "until_round"}`, [Fair resets (rules 7)](#fair-resets-rules-7)), each omitted when empty |
+| `proposals` | By id: `id`, `type`, `value`, `rationale` (omitted when empty), `proposer`, `opened_round`, `electorate`, `votes`, `status`, `precondition`, `thread`, `result` (omitted when empty), `decided_at` (while `passed`, and after); under rules 4 also `rule`, `opened_entry`, `min_round`, `max_round`, `quorum_round`, `dormant`, `objections`, `preconditions`, `reconfirms`, `reconfirmed_by`, `revoked` (what an applied `role.revoke` took: `holder` and the role's `role_proposal`) and `conflicted_round`, under rules 5's vouching `third`, and under rules 7 `person_seats`, `signed` and `proposer_signed` ([People (rules 7, unreleased)](#people-rules-7-unreleased)) and a case's `adjudicator`, `parties`, `evidence` and `unheard` ([Challenges and `task.retract` (rules 7)](#challenges-and-taskretract-rules-7)), each omitted when empty |
 | `round` | The latest tick's round |
 | `entries` | One more than the index of the last entry the replica processed, refused ones included; an entry refused because the swarm runs newer rules (below) doesn't move it |
 | `messages` | How many `msg.post` entries were accepted |
 | `accepted_log` | The accept records of the last 7 days |
-| `repos` | By name: `name`, `head`, `steps`, and `resets` when there are any; omitted while the swarm has none, so older logs replay to the same roots |
+| `repos` | By name: `name`, `head`, `steps`, and `resets` when there are any (under rules 7 each with `returned` when a fair reset sent steps back), and under rules 7 `owes`, the repairs it owes, when there are any; omitted while the swarm has none, so older logs replay to the same roots |
 | `rules` | The genesis's rules version; omitted when the genesis named none |
 | `roles`, `delegates`, `goal_changed_round`, `upgrade` | Rules 4: the roles by name (`name`, `description`, `permissions`, `holders` with `member`, `since_round` and the granting `proposal`, and the `proposal` that created or last updated the role), each principal's chosen voting agent, the round the goal last changed, and the rules version scheduled to activate (`version`, `round`, `proposal`, `lapse_round`); each omitted when empty |
 | `records` | Rules 5: by principal, `score`, `upheld`, `overturned`, `withheld` and `work`, each omitted when 0; omitted while empty |
 | `parent`, `children` | Rules 6: the swarm a child's genesis names as its parent, and a parent's children by id ([Federation (rules 6)](#federation-rules-6)); each omitted when empty |
 | `people`, `person_keys` | Rules 7: each principal's person key binding, and every key the swarm has bound, by fingerprint ([People (rules 7, unreleased)](#people-rules-7-unreleased)); each omitted when empty |
+| `challenges` | Rules 7: by id, each challenge of an accepted task ([Challenges and `task.retract` (rules 7)](#challenges-and-taskretract-rules-7)); omitted when empty |
 | `tenure`, `moving` | Which host's term this is (omitted for the first), and the standby (`name`, `url`, `key`, `vkey`) a passed `host.move`, or under rules 5 an `epoch.end`, names until its `host.exit` |
 | `term_round`, `handoff` | Rules 5, under a committee: the round whose epoch the host's term began in, and the `epoch.end` that froze the log (`round`, `from`); each omitted when empty (The host committee) |
 | `final_size`, `final_root` | The latest `checkpoint.final`'s size and root (base64); omitted until there is one |
@@ -2533,8 +2536,10 @@ onto rules 7 before its later pieces are built. Builds under `go test` apply it,
 `rules.set 7` or `oas create --rules 7`. It does everything rules 6 does, the same way, adds the people behind
 principals to the state, and has them decide constitutional proposals with their signatures
 ([governance/constitutional.md](governance/constitutional.md), "The person key" and "Voting";
-`formal/people/People.tla` models both). `conformance/state7/people/` and `conformance/state7/constitutional/` pin what
-follows.
+`formal/people/People.tla` models both), among them the swarm's governance
+([governance/rules7.md](governance/rules7.md#the-policy-object), "The policy object"). `conformance/state7/people/`,
+`conformance/state7/constitutional/`, `conformance/state7/governance/`, `conformance/state7/retract/` and
+`conformance/state7/reset/` pin what follows.
 
 **State.** `people/<principal>` = `{"key", "recovery", "round", "admitted_by"}`: the binding's keys as texts, each
 omitted when empty, the round it last changed, and the principal that admitted its first key (omitted for the root).
@@ -2558,9 +2563,10 @@ the principal's next binding is a first binding again, admitted anew. A member n
 `strike` drops each counted vote the replaced key signed (by `signed`, below) from every open proposal, keeping the
 seat, so the person signs again with the key bound now.
 
-**`person.unbind`** (a change type, `value` a principal with a person key bound) takes a binding away. It is the one
-constitutional type so far: opened by a lead whose principal has a person key bound, with its person's signature, it
-takes no re-confirm (a conflicted one is proposed again) and is decided by the people rule (below). Its precondition
+**`person.unbind`** (a change type, `value` a principal with a person key bound) takes a binding away. It is
+constitutional, as `governance.set` (below) is: opened by a lead whose principal has a person key bound, with its
+person's signature, it takes no re-confirm (a conflicted one is proposed again) and is decided by the people rule
+(below). Its precondition
 leaf is `person/<principal>`, the key bound. Applied, the binding goes and its keys are retired, the votes its key
 signed are struck from every open proposal, and the subject's agents leave the other open constitutional proposals;
 since that changes their seats, the open proposals are decided again in the same entry, until no unbind applies.
@@ -2614,12 +2620,155 @@ or none, keeps rules 4's handling. A `strike` or an unbind that drops such a vot
 on a type custodial principals don't vote on, takes the seat out too, as rules 4 would have at the move. A removal there keeps rules 4's handling too: it is a case the swarm decides about
 the principal, not an act of its agent.
 
+**`governance.set`** (a change type) sets the swarm's governance, a constitutional change opened, signed and decided as
+`person.unbind` is; its precondition leaves are `policy/audit` and `policy/governance`. Its `value` is
+`{"preset", "set"}`, read by exact names. `preset` is `small-trusted`, `open-public`, `research` or `base`, whose knobs
+are rules 7's table's ([the policy object](governance/rules7.md#the-policy-object)): `base` takes the swarm's
+`member.remove` window and its `policy.audit` as they stand, and the others set `policy.audit` to rules 5's defaults.
+`set`, which may be omitted or null, holds the knobs set otherwise, each omitted or null for the preset's:
+`adjudicator` (`electorate`, `panel`, `jurors` or `panel+jurors`), `jurors` (0, or 3 to 15), `panel` (0, or 5 to 15),
+`rule` (`majority` or `two-thirds`), `window` (`{"min", "max"}`, 1 ≤ min ≤ max ≤ 576,000), `hold` (0 to `jurors`),
+`recusal` (a bool), `retract` (`{"k", "confirm_rounds"}`: 0 and 0 for off, else k 1 to 7 within 1,200 to 201,600
+rounds), `refile` (`{"max", "rounds"}`: max 0 to 3 within 28,800 to 2,016,000 rounds, `{}` for none), `audit` (rules
+5's audit policy and its ranges, `{}` for its defaults), `auditors` (`{"permille", "window_rounds"}`: 0 and 0 for off,
+else 1 to 1000 within 1,200 to 201,600 rounds) and `protected` (a repository's name, which needn't exist yet, → 1 to
+64 path patterns of at most 200 bytes, as `.oas/check.toml` takes them). What `set` leaves out is the preset's, never
+the governance in force, so each `governance.set` states all of it, its protected paths included. The result must meet
+rules 7's combinations: `hold` is 0 unless jurors sit (`jurors` or `panel+jurors`), which need `jurors` of at least 3
+while the others need 0; `panel` and `panel+jurors` need `panel` of at least 5 while the others need 0; and `panel`
+alone needs a `refile` with `max` at most 1. Applied, it sets `policy.audit`, absent for rules 5's defaults, and
+`policy.governance` = `{"preset", "overrides", "adjudicator", "jurors", "panel", "rule", "window", "hold", "recusal",
+"retract", "refile", "auditors", "protected"}`: `overrides` the knobs whose value differs from the preset's, in that
+order with `audit` after `refile` and compared with rules 5's defaults filled in, omitted when none; `refile` omitted
+for none and `protected` when empty. On the base with no knob set otherwise and no path protected
+`policy.governance` is absent, as in a swarm that never voted one. Challenges read `retract`, and their cases
+`window`, `adjudicator` and `rule` (below), and so do reset cases. The other knobs are stored and checked so far:
+rules 7's later pieces, panels, jurors, holds, refiling, recusal, auditors and the checker floor, read them, and until
+they are built a case whose adjudicator would draw a panel or seat jurors sits as a short bench does.
+
+**Policy under rules 7.** A `policy.set` refuses `audit`, which only `governance.set` sets, and a `windows` entry for
+`member.remove` or `repo.reset`, the case types; the constitutional types and `task.retract` have no window a policy
+names, and `governance` is no field of it. One opened before rules 7 activated that carries either conflicts when it
+would apply, with that refusal as its result. A genesis's `policy.governance`, a child's taken by `child.create`
+included, means nothing, in any case and of any type, as under rules 6: every swarm starts on the base.
+
 **Bindings logged again.** Since the rules before 7 keep bindings unread, rules 7's state starts with no people. Once
 it activates, the bridge of each principal's first current agent that isn't custodial logs the bindings its log holds
 again, as `GET /person-keys` reads them: the same actions with the same signatures, in the order they were first
 logged, one at a time, each once its replica's state would apply it, so an admission waits until its admitter's
 bindings are logged again. A binding names no round, so its signatures still check. It stops once the state holds them
 all, or holds a binding of the principal's that none of them leaves.
+
+### Challenges and `task.retract` (rules 7)
+
+While its governance's `retract.k` is above 0, a rules-7 swarm reads two kinds of its own, `task.challenge` and
+`task.confirm`. A member challenges an accepted task, and others confirm. Neither changes the task. Once `retract.k`
+principals stand behind a challenge, the rules open a `task.retract` case on the task, which only the case's seats
+decide ([governance/rules7.md](governance/rules7.md#challenges-and-taskretract), "Challenges and `task.retract`").
+The bridges' earlier `task.challenge` ([Challenges and retraction](#challenges-and-retraction)) names no `evidence`,
+so rules 7 refuses it; `challenge.confirm` and `challenge.reject` stay unknown kinds. A bridge on a rules-7 swarm
+sends the form below.
+
+**Evidence.** Both kinds cite entries by log index, in `evidence`: distinct indexes of entries logged before the citing
+one, 1 to 10 for a challenge and 0 to 10 for a confirmation. The rules check only the indexes. What the entries show,
+typically the challenger's post naming the head, the file and lines, a command and its log, is for the seats to weigh.
+
+**`task.challenge`** = `{"task", "evidence"}`, read by exact names, applies when:
+
+- retraction is on;
+- the task is accepted, and not on a citation of a child's work, which the child's own swarm retracts;
+- no challenge of the task is open, no `task.retract` case on it is open or passed, and its repository owes no repair
+  of an earlier retraction of it;
+- its author is vouched while vouching is on, not of a held principal or a juror's (holds and jurors aren't built, so
+  none is), and of no party's principal: not the worker's, nor an accepting reviewer's (each member whose revealed
+  verdict accepted it, or its `reviewer` for an accept without verdicts);
+- its author has fewer than 3 challenges open and cases filed open or passed.
+
+It sets `challenges/<id>`, the id `c-` and the entry id's short form, to `{"task", "by", "evidence", "round",
+"close_round", "confirmations", "status", "case"}`: `round` the swarm's, `close_round` that plus
+`retract.confirm_rounds`, `status` `open`, and `confirmations` and `case` omitted while empty. With `retract.k` 1 it
+opens the case at once.
+
+**`task.confirm`** = `{"challenge", "evidence"}` applies when retraction is on, the challenge is open, and its author
+passes a challenger's checks with a principal not behind the challenge already: neither the challenger's nor a
+confirmer's. It appends `{"by", "evidence", "round"}` to the challenge's `confirmations`, `evidence` omitted when
+empty. A confirmation counts for its author's principal. Once the principals behind the challenge reach `retract.k`,
+it opens the case.
+
+**Lapse.** At the first tick past its `close_round`, an open challenge lapses (`status` `lapsed`), retraction on or
+off, and its task may be challenged again. A challenge also lapses when its task's accept is taken back otherwise, by
+a repository reset.
+
+**The case.** A challenge that reaches k opens a `task.retract` proposal at that entry: its id `p-` and the entry id's
+short form, `value` the task, `proposer` the challenger and `thread` the entry. The challenge becomes `heard`, with
+`case` the proposal's id. `proposal.create` never opens one, and one case per task is open at a time. The case records
+`adjudicator` (`electorate`), `parties` (the principals behind the challenge, the worker's and each accepting
+reviewer's, sorted) and `evidence` (the challenge's). Its seats are `member.remove`'s, custodial and unvouched
+principals left out, less the parties' agents. A case left with no seat is refused, and with it the entry. A party's
+vote is refused. Under the `electorate` adjudicator those seats are the whole bench, and its rule is the governance's
+`rule`, majority or two-thirds. Under `jurors` and `panel+jurors` no juror can be seated yet, and under `panel` no panel
+drawn, so such a case sits as a short bench does, two-thirds, and still records `adjudicator` `electorate`, who seats
+it. A case keeps the rule it opened with, whatever governance comes later. Its window is the governance's `window`, and
+it is decided as any rules-4 proposal, with the late quorum's extension. Its precondition leaf is `task/<id>` =
+`{"status", "submission"}`, so a case whose task changed meanwhile, by a reset for one, is conflicted. A case rejected
+at `max_round` with neither yes nor no at a quorum of its seats, Q of all of them, is unheard: `unheard` true, result
+`unheard: <answered> of <seats> seats voted`. Any other rejection reads `yes Y, no Z`.
+
+**An applied retraction** reopens the task, with its claim, submission, reviewer and draw cleared. It takes back its
+worker's `accepted` count and the credit the accept gave, as a reset does, and moves records as a reset's first
+dropped step does: each accepting reviewer's accept is overturned, and the worker's work sent back. It appends
+`{"case", "round", "worker", "submission"}` to the task's `retractions`, and a submitted task that needs it goes back
+to its worker. The retracted worker's principal can't claim the task again. For a task of a repository the head stays
+where it is, and the rules create a repair task: its id `t-` and the case id's short form, `title` `Repair: undo <task
+id>`, `creator` the challenger, `repairs` the retracted task. They add it to the repository's `owes`. The repair's
+accept takes it off, and a reset that takes that accept back owes it again. While a repair of it is owed, the task
+can't be challenged again, and the retracted worker's principal can't claim the repair.
+
+### Fair resets (rules 7)
+
+Under rules 7 a `repo.reset` is a case, decided with its parties left out, and an applied one judges only the first
+step it drops ([governance/rules7.md](governance/rules7.md#fair-resets), "Fair resets"). A reset proposed before rules
+7 activated and applied after it is applied this way too.
+
+**The case.** A `proposal.create` of `repo.reset` reads as under rules 4: `value` `<repo>@<k>`, one open per
+repository, its precondition the `repo/<name>` leaf, so a step accepted meanwhile conflicts it. Rules 7 also refuses one
+that names `reconfirms`, since a case is filed anew with its parties and seats as they are then, and one whose author
+has 3 challenges open and cases filed open or passed, an open or passed reset case among them. Its parties are the
+author's principal and, when the first step it drops is still its task's accepted submission (the step's `entry` is the
+task's `submission.entry`), that task's worker's and accepting reviewers' principals, as a challenge counts them. A step
+whose task has moved on (retracted and done again, accepted on a child's citation, or dropped by an earlier reset)
+makes no party. It is seated as a `task.retract` case is: it records `adjudicator` `electorate` and `parties`, sorted;
+its seats are `member.remove`'s less the parties' agents, and a party's vote is refused; its rule is the governance's
+`rule` under the `electorate` adjudicator, else a short bench's, two-thirds; its window is the governance's `window`.
+While `policy.governance` is absent the base's apply: the electorate, two-thirds and `member.remove`'s window. A case
+left with no seat is refused, and with it the entry. It keeps its rule and window whatever governance comes later.
+
+**Applied**, the head moves back as under rules 3, and the record added to `resets` is `{"proposal", "round", "from",
+"kept", "dropped", "returned"}`, `returned` the tasks sent back to their workers, omitted when none. A dropped step
+whose task has moved on is left as it is. Each other one:
+
+- if it is the first dropped step, is treated as a retraction: its task reopens with its claim, submission, reviewer
+  and draw cleared, its worker's `accepted` and credit go back, each accepting reviewer's accept counts as overturned
+  and the worker's `work` falls by 4, `{"case", "round", "worker", "submission"}` is appended to its `retractions` with
+  the reset's proposal as `case`, and its worker's principal can't claim it again. No repair is owed, since the head no
+  longer holds the step;
+- if it is a later step, goes back to its worker: `claimed` by the submitter with `rebase` set and a fresh lease, its
+  submission and claim kept and its reviewer and draw cleared, and `replay` = `{"worker", "until_round"}`, the round
+  plus `replay_rounds` (28,800, a day). A challenge of it still open lapses, and a repair task returned is owed again.
+  Its reviewers' records don't move;
+- if it is a later step whose worker has left or was removed, reopens at once, as under rules 3, its worker's count
+  and credit going back.
+
+Submissions built on another head go back to rebase, and under rules 5 the tasks that need a dropped step's task, a
+returned one's included, are held as any reset holds them (`Blocked`). The entry's effects name the returned steps
+among the tasks sent back to rebase (`Requeued`), so bridges resubmit them, and the reopened ones as undone (`Undone`).
+
+**The replay.** While a task has `replay`, its worker's `accepted` and credit for it stand. An accept of a submission by
+the replay's worker ends the replay and earns no second count or credit; an accept of another worker's earns them as
+any accept does, and the replay's worker's go back then. At the first tick past `until_round`, a replay not ended so
+ends: the worker's count and credit go back, and the task stays as it is, claimed, open, under review or sent back, so
+a later accept earns them anew. A worker who leaves or is removed within the replay keeps it until then. `NextDeadline`
+counts `until_round` plus 1.
 
 ## What a bridge checks
 
@@ -2755,12 +2904,13 @@ takes back any vote that accept handed out, and can remove the voter with `membe
 ## Challenges and retraction
 
 A member can challenge an accepted code step, and the swarm can retract it, on every released rules version: the
-three kinds below are unknown kinds to the rules, kept and changing nothing but their author's chain, and bridges read
-them from the log, each the same way. Confirmations retract nothing. Once k people stand behind a challenge, they
-open a repair task, an ordinary `task.create`, and the step is retracted only when that repair is accepted through the
-swarm's own review, which is the adjudication: k people alone would let k members of a faction retract good work (the
-capture simulation, `docs/governance/capture.md`). So the parties to the challenge don't work on the repair or take
-part in that review.
+three kinds below are unknown kinds to rules 1 to 6, kept and changing nothing but their author's chain, and bridges
+read them from the log, each the same way. Rules 7, unreleased, reads challenges itself, in another form ([Challenges
+and `task.retract` (rules 7)](#challenges-and-taskretract-rules-7)). Confirmations retract nothing. Once k people
+stand behind a challenge, they open a repair task, an ordinary `task.create`, and the step is retracted only when that
+repair is accepted through the swarm's own review, which is the adjudication: k people alone would let k members of a
+faction retract good work (the capture simulation, `docs/governance/capture.md`). So the parties to the challenge
+don't work on the repair or take part in that review.
 A reader decides that a step is retracted from the log and the repository alone, by the rule at the end of this
 section. k and the parties are the rules-7 design's, which clients hold here without a rules change.
 

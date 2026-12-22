@@ -1855,10 +1855,15 @@ function stream(res, s, req) {
   });
 }
 
-/** The other hosts' public GETs: the quiet one's description, and nothing from the one that's down. */
+/** The other hosts' public GETs: the quiet one's description, its joins paused, its limits off and its operator
+ * unnamed, and nothing from the one that's down. */
 function otherAnswer(path) {
   if (path === `/_other/${OTHER_HOSTS.quiet}/.well-known/oas-host.json`)
-    return [200, JSON.stringify({ name: "constructor", key: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK", protocol: "oas/0.1", url: `https://${OTHER_HOSTS.quiet}`, allow_create: true, vkey: "constructor+00000000+AA" }) + "\n", "application/json"];
+    return [
+      200,
+      JSON.stringify({ name: "constructor", key: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK", protocol: "oas/0.1", url: `https://${OTHER_HOSTS.quiet}`, allow_create: true, vkey: "constructor+00000000+AA", joins_paused: true, limits: {} }) + "\n",
+      "application/json",
+    ];
   if (path.startsWith(`/_other/${OTHER_HOSTS.down}/`)) return [503, "down\n", "text/plain"];
   return [404, "404 page not found\n", "text/plain"];
 }

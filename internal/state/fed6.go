@@ -290,7 +290,7 @@ func (s *State) childGenesis(value string) (*Child, error) {
 		return nil, fmt.Errorf("child genesis: %w", err)
 	}
 	if r.Rules >= 6 {
-		if err := readAction(act, &g); err != nil {
+		if g, err = decodeGenesis6(act); err != nil {
 			return nil, fmt.Errorf("child genesis: %w", err)
 		}
 	}

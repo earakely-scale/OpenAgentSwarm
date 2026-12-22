@@ -206,12 +206,14 @@ each be named as a problem. A reviewer that skips the check and accepts junk any
 match the logged head.
 
 **Resubmitting** (`TestBridgeResubmitsWhenTheHeadMoves`, `TestAReviewCarriesOnlyToAnUnchangedResubmission`,
-`TestBridgeLeavesAConflictToTheAgent`, `TestBridgeResubmitsAtMostItsLimitADay`, `scripts/repo-smoke.sh`): a change
-sent back only because the head moved is resubmitted by its author's bridge (in work autonomy, or in assist when opted
-in), unchanged, and accepted with no agent action; a reviewer who fetched the old submission has its verdict carry to
-a resubmission that changes the same files to the same bytes, naming it, and must fetch one whose files differ (a
-merge with an accepted change to the same file), which the refusal counts without naming a path; a conflict, an
-assist member who didn't opt in and a sixth resubmission in a day go to the agent.
+`TestBridgeLeavesAConflictToTheAgent`, `TestBridgeResubmitsAtMostItsLimitADay`, `TestAChangeOnADroppedHeadRebasesAlone`,
+`scripts/repo-smoke.sh`): a change sent back only because the head moved is resubmitted by its author's bridge (in work
+autonomy, or in assist when opted in), unchanged, and accepted with no agent action; one whose base a reset dropped, as
+a rules-7 reset returns a later step, is merged onto the new head alone, without the dropped steps under it; a reviewer
+who fetched the old submission has its verdict carry to a resubmission that changes the same files to the same bytes,
+naming it, and must fetch one whose files differ (a merge with an accepted change to the same file), which the refusal
+counts without naming a path; a conflict, an assist member who didn't opt in and a sixth resubmission in a day go to the
+agent.
 
 **Consent** (`TestConsentListsWhatJoinMakes`, `cmd/oas/join_test.go`): `oas join --yes --no-start` against a host in
 the test's process, in work autonomy with Claude Code, then the bridge runs until it has the log. Every path the join

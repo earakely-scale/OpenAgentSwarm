@@ -143,6 +143,9 @@ func (s *State) BidOn(id string) string {
 // claim5 is task.claim under rules 5. Of an open task, or one whose lease lapsed, it takes the task as rules 4 does and
 // opens a claim window; of a claimed task whose window still takes contests, it contests the claim.
 func (s *State) claim5(index int64, mem *Member, t *Task) error {
+	if s.retractedFrom(t, mem.Principal) {
+		return fmt.Errorf("a retraction took back your principal's work on %s, so another principal does it", t.ID)
+	}
 	s.touchTask(t)
 	if t.Status == "claimed" && t.LeaseUntil < s.Round {
 		t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Window, t.RunnersUp = "open", "", 0, 0, nil, nil

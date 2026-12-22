@@ -136,6 +136,8 @@ type Policy struct {
 	BackupRelay *Relay `json:"backup_relay,omitempty"`
 	// Federation is a rules-6 parent's policy for its children (fed6.go).
 	Federation *Federation `json:"federation,omitempty"`
+	// Governance is rules 7's governance, which only a governance.set sets; none on the base (governance7.go).
+	Governance *Governance `json:"governance,omitempty"`
 }
 
 // genesis5 is Genesis as rules 1 to 5 read it, without rules 6's parent and parent_url: those rules don't know them,
@@ -178,6 +180,33 @@ func (p policy5) policy() Policy {
 	q.Audit, q.Committee, q.Vouching, q.Claims, q.NextRelay, q.BackupRelay = p.Audit, p.Committee, p.Vouching,
 		p.Claims, p.NextRelay, p.BackupRelay
 	return q
+}
+
+// policy6 is Policy as a genesis holds it from rules 6 on, without rules 7's governance: every swarm starts on rules
+// 7's base, so a genesis's governance, in any case and of any type, means nothing, as under rules 6.
+type policy6 struct {
+	policy5
+	Federation *Federation `json:"federation,omitempty"`
+}
+
+func (p policy6) policy() Policy {
+	q := p.policy5.policy()
+	q.Federation = p.Federation
+	return q
+}
+
+// decodeGenesis6 reads a genesis on rules 6 or later by exact names (readAction), its policy as policy6.
+func decodeGenesis6(a proto.Action) (Genesis, error) {
+	var g6 struct {
+		genesis5
+		Policy    policy6 `json:"policy"`
+		Parent    string  `json:"parent,omitempty"`
+		ParentURL string  `json:"parent_url,omitempty"`
+	}
+	err := readAction(a, &g6)
+	g := g6.genesis(g6.Policy.policy())
+	g.Parent, g.ParentURL = g6.Parent, g6.ParentURL
+	return g, err
 }
 
 // policy4 is Policy as rules 4 reads it, without rules 5's fields.
@@ -247,9 +276,7 @@ func DecodeGenesis(a proto.Action) (Genesis, error) {
 		if err := exactEntry(a); err != nil {
 			return Genesis{}, err
 		}
-		var g Genesis
-		err := readAction(a, &g)
-		return g, err
+		return decodeGenesis6(a)
 	}
 	if old.Rules == 5 {
 		var g5 struct {
@@ -765,6 +792,12 @@ type Task struct {
 	Origin     *TaskOrigin `json:"origin,omitempty"`
 	Delegation *Delegation `json:"delegation,omitempty"`
 	Citation   *Citation   `json:"citation,omitempty"`
+	// Under rules 7 (retract7.go): each applied retraction of the task, and for a repair task the task whose retraction
+	// it repairs; and, for an accepted step a fair reset sent back to its worker (reset7.go), the worker whose credit
+	// for it stands meanwhile. Retractions is replaced, never changed in place, and so is Replay.
+	Retractions []Retraction `json:"retractions,omitempty"`
+	Repairs     string       `json:"repairs,omitempty"`
+	Replay      *Replay      `json:"replay,omitempty"`
 }
 
 // Submitted is a task submission.
@@ -790,15 +823,20 @@ type Repo struct {
 	Head   string      `json:"head"`
 	Steps  []RepoStep  `json:"steps"`
 	Resets []RepoReset `json:"resets,omitempty"`
+	// Owes lists the repair tasks a rules-7 retraction created that aren't accepted (retract7.go). Replaced, never
+	// changed in place.
+	Owes []string `json:"owes,omitempty"`
 }
 
-// RepoReset records a voted reset: the steps after the first Kept were dropped and the head moved back.
+// RepoReset records a voted reset: the steps after the first Kept were dropped and the head moved back. Under rules 7
+// Returned lists the dropped steps' tasks it sent back to their workers to rebase (reset7.go).
 type RepoReset struct {
 	Proposal string     `json:"proposal"`
 	Round    uint64     `json:"round"`
 	From     string     `json:"from"`
 	Kept     int        `json:"kept"`
 	Dropped  []RepoStep `json:"dropped"`
+	Returned []string   `json:"returned,omitempty"`
 }
 
 // RepoStep records one accepted change: members rebuild the repository by fetching each step's bundle in order.
@@ -860,6 +898,12 @@ type Proposal struct {
 	PersonSeats    []string              `json:"person_seats,omitempty"`
 	Signed         map[string]SignedVote `json:"signed,omitempty"`
 	ProposerSigned bool                  `json:"proposer_signed,omitempty"`
+	// Under rules 7, a case's (retract7.go): who decides it, its parties' principals, sorted, the entries its filing
+	// cites, and whether it closed with no side at the quorum.
+	Adjudicator string   `json:"adjudicator,omitempty"`
+	Parties     []string `json:"parties,omitempty"`
+	Evidence    []int64  `json:"evidence,omitempty"`
+	Unheard     bool     `json:"unheard,omitempty"`
 }
 
 // State is the swarm state. Every field is derived from the log.
@@ -915,6 +959,9 @@ type State struct {
 	// The maps are replaced, never changed in place.
 	People     map[string]*Person    `json:"people,omitempty"`
 	PersonKeys map[string]*PersonKey `json:"person_keys,omitempty"`
+	// Under rules 7, every challenge by its id (retract7.go). The map and its challenges are replaced, never changed
+	// in place.
+	Challenges map[string]*Challenge `json:"challenges,omitempty"`
 
 	settled   []string          // tasks whose rules-5 verdicts the entry being applied settled; not part of the state
 	requeued  []string          // tasks the entry being applied sent back for a rebase; not part of the state
@@ -1255,6 +1302,18 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		eff.Task, err = s.review(mem, act)
 	case "task.reopen":
 		eff.Task, err = s.reopen(mem, act)
+	case "task.challenge":
+		if s.RulesIn() >= 7 {
+			eff.Task, eff.Summary, err = s.challenge(index, id, mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case "task.confirm":
+		if s.RulesIn() >= 7 {
+			eff.Task, eff.Summary, err = s.confirm(index, id, mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
 	case "child.anchor":
 		if s.RulesIn() >= 6 {
 			eff.Summary, err = s.childAnchor(index, act)
@@ -1543,6 +1602,10 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	}
 	if s.RulesIn() >= 6 {
 		s.settleAnchors()
+	}
+	if s.RulesIn() >= 7 {
+		s.lapse(func(c *Challenge) bool { return s.Round > c.CloseRound })
+		s.endReplays()
 	}
 	s.lapseClaims()
 	cut := 0
@@ -2029,8 +2092,11 @@ func (s *State) decide(t *Task, rev *Member, decision string) {
 		if t.Repo != "" {
 			s.advance(t)
 		}
+		if t.Repairs != "" {
+			s.paid(t)
+		}
 		byVoter := s.IsVoter(mem.ID)
-		if worker != nil {
+		if !s.replayed(t) && worker != nil {
 			worker.Accepted++
 			if byVoter && s.RulesIn() == 2 {
 				worker.VoterAccepted++
@@ -2167,22 +2233,11 @@ func (s *State) resetRepo(repo *Repo, keep int, proposal string) {
 		if t == nil || t.Status != "accepted" || t.Submission == nil {
 			continue
 		}
-		s.touchTask(t)
-		if w := s.Members[t.Submission.By]; w != nil {
-			s.touchMember(w)
-			w.Accepted = max(w.Accepted-1, 0)
-			if s.RulesIn() == 2 {
-				w.VoterAccepted = max(w.VoterAccepted-1, 0)
-			}
-			w.Credits = withoutCredit(w.Credits, t.ID)
-		}
 		if s.undone == nil {
 			s.undone = map[string]string{}
 		}
 		s.undone[t.ID] = t.Submission.By
-		t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Submission, t.Reviewer, t.Rebase, t.SendBacks =
-			"open", "", 0, 0, nil, "", false, 0
-		t.Draw = nil
+		s.unaccept(t)
 	}
 	s.requeueStale(repo)
 	s.holdDependents(s.undone)
