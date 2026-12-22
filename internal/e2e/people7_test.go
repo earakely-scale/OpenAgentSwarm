@@ -139,6 +139,29 @@ func TestBindingsLoggedAgainAtRules7(t *testing.T) {
 	if st.People[bobPrincipal].AdmittedBy != founderPrincipal || st.People[founderPrincipal].AdmittedBy != "" {
 		t.Fatalf("who admitted whom: %+v", st.People)
 	}
+
+	// The index now reads the people as the rules hold them, and says so.
+	var now *index.People
+	waitForWithin(t, "the index to read the people the rules hold", 30*time.Second, func() bool {
+		resp, err := http.Get(api.URL + "/v1/swarms/" + id)
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		var d index.Detail
+		if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&d) != nil || d.People == nil {
+			return false
+		}
+		now = d.People
+		return !now.Reading && now.CheckedBy == "rules" && len(now.Persons) == 2 && now.Root == founderPrincipal
+	})
+	for _, p := range now.Persons {
+		got := st.People[p.Principal]
+		k, err := person.ParseKey(got.Key)
+		if err != nil || k.Fingerprint() != p.Key || (got.Recovery != "") != p.Recovery || got.AdmittedBy != p.AdmittedBy {
+			t.Fatalf("under rules 7 the index reads %+v; the state's binding of %s is %+v", p, p.Principal, got)
+		}
+	}
 }
 
 // bindingEntries counts the principal.person_key entries b's replica holds from index from.
