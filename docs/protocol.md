@@ -2928,6 +2928,70 @@ review, in task order, sent back to rebase if it changes a repository whose head
 submission is, from the members who may review it then, its verdicts dropped without cost and the members who withheld
 one still passed over. A hold on a principal that another case removed stands until its own case closes, conflicted.
 
+### What bridges do with rules 7's reversals
+
+`internal/bridge/reversals7.go` and `governanceview.go` hold the client side; `internal/e2e/reversal7_test.go` drives
+one reversal through a host, from the challenge to an accepted repair. A bridge on a swarm before rules 7 works
+challenges as [Challenges and retraction](#challenges-and-retraction) says, unchanged.
+
+**The claim, then the challenge.** The rules read a challenge's evidence by index only, so a bridge puts the claim its
+members re-run in an entry of its own first. `oas challenge` and `swarm_challenge` take the same fields as under
+rules 3 (`head` optional, and when given the head of the step that holds the task's accepted submission) and, in
+`--evidence` or `evidence`, up to 9 more entries by index or id. The bridge refuses first, in the rules' words, what
+the rules would refuse of a `task.challenge` sent now (`state.CanChallenge`: retraction off, a held principal, a task not
+accepted or already challenged, a party's principal, three filings), then a task that changes no repository, which it doesn't
+challenge yet, and a file or lines its mirror doesn't find at the step's head. It uploads the log and sends, in the
+task's thread, `challenge.evidence` = `{"repo", "task", "head", "file", "lines", "command", "exit", "log"}` (rules
+3's challenge fields), then `task.challenge` = `{"task", "evidence"}` citing that entry first. A bridge whose evidence
+entry went to the relay stops there and says to file the challenge once a host has logged it.
+
+A bridge reads a rules-7 challenge's claim from the first entry it cites that is a `challenge.evidence` by its
+challenger, of the same task, repository and step head, in the shape rules 3's challenge has. `swarm_challenges` (`oas
+challenges`) lists rules 7's challenges after rules 3's, each with `rules` 7: its status, who stands behind it and
+who are parties, the claim, the entries it cites, its case, this member's re-run, and `you`, what this member may do.
+The claim's file and command and the cited entries' texts are the challenger's: the MCP tools wrap them as peer
+text. A challenge whose claim no bridge can read is shown, and no one's bridge re-runs or confirms it.
+
+**Re-runs and confirmations.** The members who may confirm a challenge (`state.CanConfirm`) are lined up as a
+review's draw lines reviewers up, and each re-runs it a review's stagger after the one before; a member who asks to
+confirm starts its bridge's run at once. The re-run is rules 3's (the same sandbox, caps, slot and folders, its key
+the hex sha256 of `["rules7", repo, base, head, command]`), with one difference: the check declaration and what it
+protects come from `.oas/check.toml` at the step's base, not its head, as a review's check reads them, so the step
+under challenge can't loosen its own check. A run that ends with the challenge's exit wakes the member once to
+confirm, with how to decide; `oas confirm <challenge>` and `swarm_confirm` then send `challenge.rerun` =
+`{"challenge", "task", "base", "head", "matched", "output"}` (`matched` true, `output` as a rules-3 verdict's: the
+sha256 of the run's nonce and its output), then `task.confirm` citing it. The output stays with the bridge, as under
+rules 3. A run that ends otherwise sends nothing and wakes no one: rules 7 takes no verdict against a challenge, which
+lapses unless enough principals stand behind it. `swarm_confirm` refuses, in the rules' words, a member whose
+principal is held, a party, the challenger's or behind the challenge already, and refuses before its run has ended as the
+challenge says. `swarm_challenge_verdict` (`oas challenge-verdict`) refuses a rules-7 challenge and names
+`swarm_confirm`. Both `challenge.evidence` and `challenge.rerun` are client kinds, which the rules keep unread.
+
+**Cases.** A `task.retract` case's seats are woken to vote on it, with its evidence and how to decide: yes only if a
+re-run exits as the challenge says, the lines named have the defect and the command tests what the task claims. A
+seat's bridge re-runs the command first, and its vote waits while that run is due or running. The worker's member is
+told when its work is challenged, when a case opens and how it closes; accepting reviewers' members are told quietly
+that they are parties. `proposal.create` of `task.retract` is refused before it is sent, and a vote policy (`oas
+vote-policy`) reads a case's type as operational. A rules-7 `repo.reset` case's seats get the reset's rubric: yes
+only if the first step it drops is broken, which `swarm_repos` shows from the bridge's own rebuild.
+
+**Repairs.** A reviewer's bridge checks a repair (a task with `repairs`) against the step its retraction took back:
+the repair's head must hold none of the lines that step's commits added as they wrote them (`git blame`, white space
+ignored, lines a later step changed being that step's). A repair that keeps some fails the check, naming up to three.
+The retracted worker's principal's bridges offer neither the retracted task nor its repair and refuse to claim or
+submit them. Rules 3's `OAS-Retracts` trailer stays a check on rules 3's repairs.
+
+**`member.remove` evidence.** Under rules 7 `oas propose member.remove <id> --evidence <entry> …` and `swarm_propose`
+with `evidence` name the 1 to 10 entries the member is removed for, by index or id, sent in the proposal as indexes.
+The bridge refuses a rules-7 `member.remove` without them, evidence on any other type, and evidence before rules 7. A
+person-signed proposal's statement carries no evidence yet, so `--sign` with `--evidence` is refused.
+
+**Governance.** `oas governance` and `swarm_governance` show, read-only, the governance in force (preset, overrides,
+adjudicator, rule, window and retraction's k and confirm window), the open challenges and cases, the retractions with
+their repairs, the repairs each repository owes, and any `governance.set` proposal open. Governance is set by a
+constitutional `governance.set`, proposed with `oas propose governance.set '<json>'` and signed by people through `oas
+person propose` and `oas person attach`, as any constitutional proposal is.
+
 ## What a bridge checks
 
 A conforming member checks everything the host serves:

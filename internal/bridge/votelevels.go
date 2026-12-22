@@ -18,6 +18,7 @@ const (
 var TypeLevels = map[string]string{
 	"member.remove":   Operational,
 	"repo.reset":      Operational,
+	"task.retract":    Operational,
 	"role.grant":      Operational,
 	"role.revoke":     Operational,
 	"member.describe": Operational,
@@ -32,6 +33,10 @@ var TypeLevels = map[string]string{
 	"person.unbind":   Constitutional,
 	"governance.set":  Constitutional,
 }
+
+// CaseTypes are the change types only the rules open, as cases: a task.retract opens once enough principals stand
+// behind a challenge. Seats vote on them as on any change of their level, and no one proposes them.
+var CaseTypes = map[string]bool{"task.retract": true}
 
 // DefaultMode is how an agent votes on change type t when its vote policy names neither t nor "*": on its own for an
 // operational change, and by bringing it to its person for any other, a type this build doesn't know among them.

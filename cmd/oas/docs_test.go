@@ -658,11 +658,15 @@ func buildDocs(t *testing.T) docRef {
 				head, documented)
 		}
 	}
-	// A choice runMember hands the bridge unread is one the bridge takes.
+	// A choice runMember hands the bridge unread is one the bridge takes: every type a vote policy names but the
+	// cases only the rules open.
+	proposable := slices.DeleteFunc(slices.Collect(maps.Keys(bridge.TypeLevels)), func(t string) bool {
+		return bridge.CaseTypes[t]
+	})
 	for _, h := range []struct {
 		cmd, arg string
 		takes    []string
-	}{{"propose", "type", slices.Collect(maps.Keys(bridge.TypeLevels))},
+	}{{"propose", "type", proposable},
 		{"vote-policy", "mode", slices.Collect(maps.Keys(bridge.VoteModes))}} {
 		var documented []string
 		for _, a := range byName[h.cmd].args {
