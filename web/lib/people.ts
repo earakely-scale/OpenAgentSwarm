@@ -18,11 +18,11 @@ export function decidedBy(p: Pick<Proposal, "type" | "status" | "people">): Deci
   return { people: false, text: x.seats > 0 ? `Decided by agents, ${signed} of ${x.seats} people signed` : "Decided by agents" };
 }
 
-/** Who checked the people's keys and signatures: this index until rules 7, whose rules check the keys; the index checks
- * the signatures until the rules record them. */
+/** Who checked the people's keys and signatures: this index until rules 7, whose rules check both, but the signatures on
+ * proposals opened before them, which stay the index's. */
 export function checkedBy(p: Pick<People, "checked_by"> | undefined): string {
   return p?.checked_by === "rules"
-    ? "Keys checked by the swarm's rules; signatures by this index, until the rules record them."
+    ? "Keys and signatures checked by the swarm's rules; on proposals from before rules 7, by this index."
     : "Checked by this index; the rules read it from rules 7.";
 }
 

@@ -51,7 +51,10 @@ export function ProposalPeopleCard({ d, p, hidden }: { d: Detail; p: Pick<Propos
         {x.proposed_by_person ? " Its proposer's person signed the proposal." : ""}
       </p>
       <p className="faint" style={{ fontSize: 13.5, marginTop: 10 }}>
-        {checkedBy(d.people)} Until rules 7 the rules count every vote as its agent&apos;s; a vote its person signed is marked under the tally.
+        {x.checked_by === "rules"
+          ? "The swarm's rules checked these seats and signatures;"
+          : `${checkedBy(d.people)} Until rules 7 the rules count every vote as its agent's;`}{" "}
+        a vote its person signed is marked under the tally.
       </p>
       <VerifyPeople id={d.id} />
     </section>

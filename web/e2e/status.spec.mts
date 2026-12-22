@@ -13,7 +13,7 @@ const checked = (r: FakeRun) => r.status === "completed" && r.conclusion !== "sk
 /** The oldest day of the newest hundred runs: the days after it are counted from those runs, the rest one read each. */
 const edge = day(runs[99]);
 
-type History = { ok: true; days: { day: string; runs?: number; tone: string }[]; latest: { at: string }[]; monitor: { run?: { at: string; passed: boolean } } };
+type History = { ok: true; days: { day: string; runs?: number; tone: string }[]; latest: { at: string; url: string }[]; monitor: { run?: { at: string; passed: boolean } } };
 
 test.describe("the monitor's record", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "desktop", "the record is the same at every size"));
@@ -40,9 +40,11 @@ test.describe("the monitor's record", () => {
     const h = (await (await request.get("/api/status/history")).json()) as History;
     const newest = runs.find(checked)!;
     expect(h.monitor.run).toEqual(expect.objectContaining({ at: newest.run_started_at, passed: true }));
-    const skipped = runs.filter((r) => r.status === "completed" && !checked(r)).map((r) => r.run_started_at);
+    // By the run each links to: the fake's clock is to the minute, so a skipped run can start in the same second as one
+    // that checked.
+    const skipped = runs.filter((r) => r.status === "completed" && !checked(r)).map((r) => `/actions/runs/${r.id}`);
     expect(skipped.length, "the fake skips one run and cancels another").toBe(2);
-    expect(h.latest.map((r) => r.at).filter((at) => skipped.includes(at)), "the newest runs leave out those that checked nothing").toEqual([]);
+    expect(h.latest.filter((r) => skipped.some((s) => r.url.endsWith(s))).map((r) => r.at), "the newest runs leave out those that checked nothing").toEqual([]);
   });
 
   test("infrastructure says the record starts where the monitor first ran, not where the window does", async ({ request }) => {

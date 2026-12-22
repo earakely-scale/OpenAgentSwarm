@@ -23,7 +23,9 @@ import (
 // governance replay (governance.go) rather than replaying the log again.
 //
 // Until rules 7 the rules count every vote as an agent's. A seat's vote here is the one the rules counted, the latest
-// from its agent, and it is person-signed only when that vote carries a person signature that checks.
+// from its agent, and it is person-signed only when that vote carries a person signature that checks. A proposal opened
+// under rules 7 records its person seats, the counted votes its people signed and whether its proposer did, and the
+// index reads them there, keeping only the signatures themselves, which the state doesn't hold, for /people.
 
 // checkedByIndex and checkedByRules are what People says checked them: the index before rules 7, which reads no
 // person key, and the swarm's rules once it runs rules 7, whose bindings the index then follows.
@@ -83,6 +85,7 @@ type ProposalPeople struct {
 	No               int    `json:"no"`
 	Abstain          int    `json:"abstain"`
 	DecidedBy        string `json:"decided_by,omitempty"`
+	CheckedBy        string `json:"checked_by"`
 }
 
 // VotePerson is the person signature a counted vote carries.
@@ -153,6 +156,7 @@ type peopleAcc struct {
 	votes    map[string]map[string]*signature // by proposal, then voting agent: its counted vote, when person-signed
 	signedBy map[string][]voteAt              // by fingerprint, the votes a key still bound signed, for a strike
 	proposed map[string]*signature            // by proposal, its proposer's person signature
+	ruled    map[string]bool                  // proposals opened under rules 7, whose people their state records
 }
 
 type binding struct {
@@ -194,7 +198,8 @@ type voteAt struct{ proposal, member string }
 
 func newPeopleAcc() *peopleAcc {
 	return &peopleAcc{bound: map[string]*binding{}, keys: map[string]boundKey{}, seats: map[string]map[string]bool{},
-		votes: map[string]map[string]*signature{}, signedBy: map[string][]voteAt{}, proposed: map[string]*signature{}}
+		votes: map[string]map[string]*signature{}, signedBy: map[string][]voteAt{}, proposed: map[string]*signature{},
+		ruled: map[string]bool{}}
 }
 
 // note reads an entry the rules took for what it says of people, from the state just after it.
@@ -351,20 +356,25 @@ func (a *peopleAcc) strike(st *state.State, fp string) {
 }
 
 // opened notes a proposal as it opens: the principals of its seats that have a person key bound now, its person seats,
-// and its proposer's person signature when it checks.
+// and its proposer's person signature when it checks. Under rules 7 its state records its person seats, and the index
+// notes only that it does.
 func (a *peopleAcc) opened(st *state.State, index int64, id, author string, raw json.RawMessage) {
 	p, m := st.Proposals[state.ShortID("p-", id)], st.Members[author]
 	if p == nil || m == nil {
 		return
 	}
-	seats := map[string]bool{}
-	for _, e := range p.Electorate {
-		if sm := st.Members[e]; sm != nil && a.bound[sm.Principal] != nil && a.bound[sm.Principal].fp != "" {
-			seats[sm.Principal] = true
+	if st.RulesIn() >= 7 {
+		a.ruled[p.ID] = true
+	} else {
+		seats := map[string]bool{}
+		for _, e := range p.Electorate {
+			if sm := st.Members[e]; sm != nil && a.bound[sm.Principal] != nil && a.bound[sm.Principal].fp != "" {
+				seats[sm.Principal] = true
+			}
 		}
-	}
-	if len(seats) > 0 {
-		a.seats[p.ID] = seats
+		if len(seats) > 0 {
+			a.seats[p.ID] = seats
+		}
 	}
 	if s := a.signed(st, index, author, m.Principal, raw, func(round uint64) person.Statement {
 		return person.ProposalStatement(st.SwarmID, m.Principal, p.Type, p.Value, p.Rationale, round)
@@ -463,7 +473,11 @@ func sitsForPolicy(st *state.State, principal string) bool {
 // tally is what p's people did, as far as the replay has read: over its seats whose principal had a key bound when it
 // opened, each one's counted vote when it is person-signed.
 func (a *peopleAcc) tally(st *state.State, p *state.Proposal) *ProposalPeople {
-	v := &ProposalPeople{Constitutional: constitutionalTypes[p.Type], ProposedByPerson: a.proposed[p.ID] != nil}
+	if a.ruled[p.ID] {
+		return ruledTally(p)
+	}
+	v := &ProposalPeople{Constitutional: constitutionalTypes[p.Type], ProposedByPerson: a.proposed[p.ID] != nil,
+		CheckedBy: checkedByIndex}
 	seats := a.seats[p.ID]
 	vYes, vSeats := 0, 0
 	for _, e := range p.Electorate {
@@ -492,15 +506,57 @@ func (a *peopleAcc) tally(st *state.State, p *state.Proposal) *ProposalPeople {
 			v.Abstain++
 		}
 	}
+	v.DecidedBy = decidedBy(p, v, vYes, vSeats)
+	return v
+}
+
+// ruledTally is what a proposal opened under rules 7 had of its people, as its state records them: its person seats,
+// the counted votes it holds a person signature for, and whether its proposer signed.
+func ruledTally(p *state.Proposal) *ProposalPeople {
+	v := &ProposalPeople{Constitutional: p.Rule == "people", ProposedByPerson: p.ProposerSigned, Seats: len(p.PersonSeats),
+		CheckedBy: checkedByRules}
+	vYes, vSeats := 0, 0
+	for _, e := range p.PersonSeats {
+		_, third := slices.BinarySearch(p.Third, e)
+		if !third {
+			vSeats++
+		}
+		if _, ok := p.Signed[e]; !ok {
+			continue
+		}
+		switch p.Votes[e] {
+		case "yes":
+			v.Yes++
+			if !third {
+				vYes++
+			}
+		case "no":
+			v.No++
+		case "abstain":
+			v.Abstain++
+		}
+	}
+	v.DecidedBy = decidedBy(p, v, vYes, vSeats)
+	return v
+}
+
+// decidedBy is who decided p once it closed: its people when it is constitutional, which the people rule decides, or
+// when their signed votes alone pass it by its own rule; otherwise its agents.
+func decidedBy(p *state.Proposal, v *ProposalPeople, vYes, vSeats int) string {
 	passed := p.Status == "applied" || p.Status == "passed"
 	switch {
 	case p.Status == "open":
+		return ""
 	case v.Constitutional, passed && peoplePass(p, v.Yes, v.No, v.Seats, vYes, vSeats):
-		v.DecidedBy = "people"
-	default:
-		v.DecidedBy = "agents"
+		return "people"
 	}
-	return v
+	return "agents"
+}
+
+// signedAs says whether p's state holds s as member's counted vote's person signature: the same key, at the same round.
+func signedAs(p *state.Proposal, member string, s *signature) bool {
+	sv, ok := p.Signed[member]
+	return ok && sv.Key == s.key && sv.Round == s.round
 }
 
 // peoplePass says whether yes and no votes over seats, the rest of those seats not voting, would pass p by its own
@@ -590,8 +646,21 @@ func (g *govReplay) proposalPeople(pid string) *ProposalPeople {
 }
 
 // votePerson is the person signature on member's counted vote of choice on a proposal, or nil. Call with g.mu held.
+// Under rules 7 it is the signature the proposal's state holds, with the entry the index read it in.
 func (g *govReplay) votePerson(pid, member, choice string) *VotePerson {
-	s := g.acc.people.votes[pid][member]
+	a := g.acc.people
+	s := a.votes[pid][member]
+	if p := g.st.Proposals[pid]; a.ruled[pid] && p != nil {
+		sv, ok := p.Signed[member]
+		if !ok || p.Votes[member] != choice {
+			return nil
+		}
+		v := &VotePerson{Key: sv.Key, Round: sv.Round}
+		if s != nil && signedAs(p, member, s) {
+			v.Entry = s.entry
+		}
+		return v
+	}
 	if s == nil || s.choice != choice {
 		return nil
 	}
@@ -612,7 +681,7 @@ func (g *govReplay) peopleLog(swarm string) PeopleLog {
 			Principal: s.principal, Key: s.key, Round: s.round, Statement: string(stmt.Bytes()), Signature: armored(s.sig)})
 	}
 	for pid, s := range a.proposed {
-		if p := st.Proposals[pid]; p != nil {
+		if p := st.Proposals[pid]; p != nil && (!a.ruled[pid] || p.ProposerSigned) {
 			add("proposal.create", p, s,
 				person.ProposalStatement(st.SwarmID, s.principal, p.Type, p.Value, p.Rationale, s.round))
 		}
@@ -623,7 +692,7 @@ func (g *govReplay) peopleLog(swarm string) PeopleLog {
 			continue
 		}
 		for member, s := range byMember {
-			if p.Votes[member] == s.choice {
+			if p.Votes[member] == s.choice && (!a.ruled[pid] || signedAs(p, member, s)) {
 				add("vote.cast", p, s, person.VoteStatement(st.SwarmID, s.principal, p.ID, p.Thread, p.Type, p.Value,
 					s.choice, s.round))
 			}
