@@ -254,7 +254,9 @@ func TestARules7ReversalThroughTheHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	cid := res.Challenge
-	waitFor(t, "bob's bridge reads the challenge", func() bool { return bob.State().Challenges[cid] != nil })
+	waitFor(t, "bob's and the founder's bridges read the challenge", func() bool {
+		return bob.State().Challenges[cid] != nil && fb.State().Challenges[cid] != nil
+	})
 	if _, err := bob.Challenge(ctx, in); err == nil ||
 		!strings.Contains(err.Error(), "challenge "+cid+" of "+step+" is open: confirm it instead") {
 		t.Fatalf("bob's second challenge: %v", err)
@@ -302,6 +304,7 @@ func TestARules7ReversalThroughTheHost(t *testing.T) {
 	if p.Type != "task.retract" || p.Value != step || !slices.Equal(p.Electorate, []string{"dave", "erin"}) {
 		t.Fatalf("the case: %+v", p)
 	}
+	waitFor(t, "dave's bridge reads the case", func() bool { return dave.State().Proposals[pid] != nil })
 	if v := reversal(dave); v.Case == nil || !v.Case.YourSeat || v.Case.ID != pid {
 		t.Fatalf("dave's view of the case: %+v", v.Case)
 	}
