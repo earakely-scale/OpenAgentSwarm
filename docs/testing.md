@@ -109,6 +109,29 @@ entries and lift 1 to 4 holds each. `TestHold7InPlaceMatchesCopies` replays ever
 back from their leaves; CI's property step runs them, and the race job one hand-written vector in four under the default
 profile, `TestStateVectors45` replaying the logs of another one in four there.
 
+**The auditors** (rules 7; `internal/state/audit7_vectors_test.go`, the `state7/audit/` vectors, which the Python
+checker replays): `audit` in a role is refused under rules 6 and taken under rules 7, each permission once; an auditor's
+principal's agents claim and submit nothing once its grant is final or a `role.update` gives its role `audit`, its
+claims and bids released then, at a `checkpoint.final` too when it applies the change, a drawn claim to its runner-up
+and none handed on to an auditor's agent, a send-back's claim released at once, while a provisional grant and a
+provisional revoke leave it claiming; an accept is drawn for only with auditors on and a candidate, a review's accept
+with no draw as a settled one, not when the only auditor is the worker's principal's, and dropped at its draw when its
+candidates went; the draw's round, fixed by the next tick, is forced, and the draw at the coin and one above it picks
+the candidate the auditor hash does, each hash computed in the test with `math/big` apart from the rules' code; the
+candidates, for five accepts drawn at one tick, are one agent a principal, no party's, held principal's or juror's;
+`task.audit`'s refusals, its answer, its last round and its lapse; a fail's challenge under `retract.k` 2 and 1, the
+retraction it passes dropping the audit, and a fail standing alone with retraction off, a challenge open and the filing
+cap reached; lapses costing a juror and a held auditor nothing; a revoked auditor answering; a fair reset dropping
+audits and reopening an auditor's step. Two random logs run twelve members with three auditors through 160 steps each of
+work, answers, grants, revokes and the clock, checking after each step that no auditor's principal holds a claim or a
+bid, that every audit is an accepted task's, a waiting one ahead of the clock and an open one closing ahead of it and
+drawn to no party, and that the records count at least the answers and lapses left; under the default profile seeds 1
+and 2 end with 5 and 4 passes, 2 and 3 fails that filed challenges and 1 and 2 lapses. `TestAudit7InPlaceMatchesCopies`
+replays every vector in place and on copies, and `TestAudit7Snapshots` starts a replica from a snapshot at each tick, so
+a task's `audit` and the records come back from their leaves; CI's property step runs them, and the race job one
+hand-written vector in four under the default profile, `TestStateVectors45` replaying the logs of another one in four
+there.
+
 A ring of three colluding members among nine who all vote, reviewing only each other's work and at once whenever the
 rules let them, while the founder creates the tasks and the honest members review whatever they may:
 

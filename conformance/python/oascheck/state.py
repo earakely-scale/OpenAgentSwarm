@@ -214,7 +214,8 @@ REBIND = struct(child=STR, checkpoint=STR, consistency=listof(STR), leaves=listo
 # Rules 7: a vote.cast or proposal.create may carry its person's signature, read as written, then by person_sig_of.
 ACTIONS7 = {"proposal.create": dict(person_sig=ANY), "vote.cast": dict(person_sig=ANY),
             "task.challenge": dict(task=STR, evidence=listof(INT)),
-            "task.confirm": dict(challenge=STR, evidence=listof(INT))}
+            "task.confirm": dict(challenge=STR, evidence=listof(INT)),
+            "task.audit": dict(task=STR, result=STR, evidence=listof(INT))}
 # Rules 7's challenges: the entries one cites at most, and the challenges and cases a member has open at most; and how
 # long a step a fair reset returned keeps its worker's credit, replay_rounds.
 MAX_EVIDENCE, MAX_FILINGS, REPLAY_ROUNDS = 10, 3, DAY
@@ -1166,6 +1167,8 @@ class State:
         for k in ("origin", "delegation", "citation"):
             if t.get(k) is not None:
                 out[k] = t[k]
+        if t.get("audit") is not None:
+            out["audit"] = dict(omit_empty(t["audit"]), entry=t["audit"]["entry"])
         d = t["draw"]
         if d is not None:
             out["draw"] = dict(omit_empty({k: d.get(k) for k in ("candidates", "seen_round", "made", "drawn",
@@ -1469,6 +1472,7 @@ class State:
             if kind == "checkpoint.final":
                 self.settle_voters(index)
                 self.activate()
+                self.release_auditors()
             return
         if kind == "host.exit":
             return self.host_exit(index, eid, key, n, prev, self.read(act, kind))
@@ -1488,6 +1492,8 @@ class State:
             raise rule("%s holds a juror seat, so its agents send no %s" % (m["principal"], kind))
         if kind in HELD_REFUSES and self.held(m["principal"]):
             raise rule("%s is held, so its agents send no %s" % (m["principal"], kind))
+        if kind in ("task.claim", "task.submit") and self.audit_role(m["principal"])[0]:
+            raise rule("%s holds a role that audits, so its agents send no %s" % (m["principal"], kind))
         if kind == "msg.post":
             self.read(act, kind)
             self.msg_post(msg)
@@ -1508,7 +1514,7 @@ class State:
             getattr(self, kind.replace(".", "_"))(index, m, self.read(act, kind))
         elif kind == "principal.person_key" and self.rules_in() >= 7:
             self.bind(m)
-        elif kind in ("task.challenge", "task.confirm") and self.rules_in() >= 7:
+        elif kind in ("task.challenge", "task.confirm", "task.audit") and self.rules_in() >= 7:
             getattr(self, kind.replace(".", "_"))(index, eid, m, self.read(act, kind))
         elif r4 and kind in ("proposal.contest", "principal.delegate", "member.key_rotate", "rules.support",
                              "beacon.switch") or (kind == "member.vouch" and self.rules_in() >= 5):
@@ -1521,6 +1527,7 @@ class State:
         self.close_proposals(index)
         self.settle_voters(index)
         self.activate()
+        self.release_auditors()
 
     # The genesis and the host's entries.
 
@@ -1620,6 +1627,12 @@ class State:
                     t["round"], nxt, pid))
             if hex_bytes(t["signature"]) is None:
                 raise rule("the tick at round %d draws a panel seat: a tick's signature must be hex" % t["round"])
+        nxt, tid = self.next_audit_draw()
+        if tid and t["round"] >= nxt:
+            if t["round"] > nxt:
+                raise rule("tick round %d passes round %d, at which task %s's audit is drawn" % (t["round"], nxt, tid))
+            if hex_bytes(t["signature"]) is None:
+                raise rule("the tick at round %d draws an audit: a tick's signature must be hex" % t["round"])
         if self.rules_in() >= 4 and not self.verify_beacon(t["round"], t["signature"]):
             raise rule("tick round %d: the signature isn't the round's under the chain's key" % t["round"])
         if self.round == 0 and self.committee_on() is not None:
@@ -1630,11 +1643,13 @@ class State:
             self._tick_randomness = hashlib.sha256(hex_bytes(t["signature"]) or b"").hexdigest()
             made = self.windows_at() or made
         made = self.draw_panels(prev, t["signature"]) or made
+        made = self.draw_audits(t["signature"]) or made
         if not made:
             self.schedule_draws()
             if self.rules_in() >= 5:
                 self.schedule_windows()
             self.schedule_panels()
+            self.schedule_audits()
         if self.rules_in() >= 5:
             self.lapse_stages()
         if self.rules_in() >= 6:
@@ -1642,6 +1657,7 @@ class State:
         if self.rules_in() >= 7:
             self.lapse(lambda c: self.round > c["close_round"])
             self.end_replays()
+            self.lapse_audits()
         lapsed = {t["claimant"] for t in self.tasks.values()
                   if t["status"] == "claimed" and t["lease_until"] < self.round}
         for tid in sorted(self.tasks):
@@ -1656,6 +1672,7 @@ class State:
         self.close_proposals(self.entries)
         self.settle_voters(self.entries)
         self.activate()
+        self.release_auditors()
 
     def checkpoint_final(self, index, f):
         pub = wire.parse_did_key(self.host_key)
@@ -2018,7 +2035,8 @@ class State:
         for i, b in enumerate(runners or []):
             o = self.members.get(b["member"])
             if b["member"] in lapsed or o is None or o["left"] or o["removed"] or self.held(o["principal"]) or \
-                    any(self.claims(x, o) for x in self.tasks.values()) or self.bids_elsewhere(None, o):
+                    self.audit_role(o["principal"])[0] or any(self.claims(x, o) for x in self.tasks.values()) or \
+                    self.bids_elsewhere(None, o):
                 continue
             t["claimant"], t["claim"] = b["member"], b["entry"]
             t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
@@ -2273,6 +2291,7 @@ class State:
                     worker["credits"].append({"task": t["id"], "reviewer": m["id"]})
             self.accepted_log = (self.accepted_log or []) + [
                 {"round": self.round, "by": sub["by"], "reviewer": m["id"], "reviewer_was_voter": voter}]
+            self.start_audit(t)
         else:
             t["send_backs"] += 1
             if worker is not None:
@@ -2475,7 +2494,8 @@ class State:
 
     def record(self, principal):
         r = dict(self.records.get(principal) or {"score": 0, "upheld": 0, "overturned": 0, "work": 0})
-        r.setdefault("withheld", 0)
+        for k in ("withheld", "audits", "audits_missed"):
+            r.setdefault(k, 0)
         return r
 
     def put_record(self, principal, r):
@@ -2647,6 +2667,7 @@ class State:
                     worker["credits"].append({"task": t["id"], "reviewer": by})
             self.accepted_log = (self.accepted_log or []) + [
                 {"round": self.round, "by": sub["by"], "reviewer": by, "reviewer_was_voter": self.is_voter(by)}]
+            self.start_audit(t)
         else:
             t["send_backs"] += 1
             if worker is not None:
@@ -2978,6 +2999,7 @@ class State:
         self.take_back(t["submission"]["by"], t["id"])
         self.reopen(t)
         t["submission"], t["reviewer"], t["rebase"], t["send_backs"], t["draw"] = None, "", False, 0, None
+        t["audit"] = None
         self.lapse(lambda c: c["task"] == t["id"])
         if t.get("repairs"):
             self.owe(t)
@@ -3160,16 +3182,18 @@ class State:
                 raise rule("the license and terms are at most 200 bytes each")
         return c
 
-    @staticmethod
-    def parse_role(value):
+    def parse_role(self, value):
+        """A role.create or role.update value: its permissions lead and review, and under rules 7 audit too, each
+        once."""
         r = read_value(value, ROLE_SPEC)
         if not AGENT_ID.match(r["name"]) or r["name"] in ("founder", "voter"):
             raise rule("role name %r" % r["name"])
         if nbytes(r["description"]) > 500:
             raise rule("a role's description is at most 500 bytes")
         perms = r["permissions"] or []
-        if any(p not in ("lead", "review") for p in perms) or len(set(perms)) != len(perms):
-            raise rule("permissions are lead and review, each once")
+        allowed = ("lead", "review", "audit") if self.rules_in() >= 7 else ("lead", "review")
+        if any(p not in allowed for p in perms) or len(set(perms)) != len(perms):
+            raise rule("permissions are %s, each once" % ", ".join(allowed))
         return r
 
     @staticmethod
@@ -4810,10 +4834,15 @@ class State:
         if not ev:
             raise rule('a challenge is {"task", "evidence"} under rules 7')
         self.check_evidence(ev, index, 1)
+        self.file_challenge(index, eid, m, c["task"], ev)
+
+    def file_challenge(self, index, eid, m, task, ev):
+        """task.challenge's filing by m of task, citing evidence already checked: the challenge opened, and its case at
+        once when retract.k is 1; refused, changing nothing, when it can't open. Returns the challenge's id."""
         k = self.retract_on()
         if k is None:
             raise rule("retraction is off: policy.governance's retract.k is 0")
-        t = self.task_of(c["task"])
+        t = self.task_of(task)
         self.challengeable(t)
         self.stands_behind(m, t, None)
         if self.open_filings(m["id"]) >= MAX_FILINGS:
@@ -4827,6 +4856,7 @@ class State:
         if k["k"] <= 1:
             ch["status"], ch["case"] = "heard", self.open_case(index, eid, ch)
         self.challenges[cid] = ch
+        return cid
 
     def task_confirm(self, index, eid, m, c):
         ev = c["evidence"] or []
@@ -5301,6 +5331,155 @@ class State:
         g = self.policy.get("governance")
         return g if g is not None else self.preset("base")[0]
 
+    # Rules 7's auditors.
+
+    def auditors(self):
+        """The current agents holding, finally, a role whose permissions include audit, sorted."""
+        if self.rules_in() < 7:
+            return []
+        out = set()
+        for r in self.roles.values():
+            if "audit" not in r["permissions"]:
+                continue
+            for h in r["holders"]:
+                m, p = self.members.get(h["member"]), self.proposals.get(h["proposal"])
+                if m is not None and not m["left"] and not m["removed"] and p is not None and p["status"] == "applied":
+                    out.add(h["member"])
+        return sorted(out)
+
+    def audit_role(self, principal):
+        """The first role, by name, that makes principal an auditor's, and the agent holding it; ("", "") for none."""
+        if self.rules_in() < 7:
+            return "", ""
+        for name in sorted(self.roles):
+            r = self.roles[name]
+            if "audit" not in r["permissions"]:
+                continue
+            for h in r["holders"]:
+                m, p = self.members.get(h["member"]), self.proposals.get(h["proposal"])
+                if m is not None and not m["left"] and not m["removed"] and m["principal"] == principal and \
+                        p is not None and p["status"] == "applied":
+                    return name, h["member"]
+        return "", ""
+
+    def audit_candidates(self, t):
+        """The auditors who may audit t's accept, sorted: of each principal its first auditor agent, of no party to t,
+        not held and not a juror's."""
+        parties, seen, out = self.task_parties(t), set(), []
+        for a in self.auditors():
+            pr = self.members[a]["principal"]
+            if pr in seen:
+                continue
+            seen.add(pr)
+            if pr not in parties and not self.held(pr) and not self.juror(pr):
+                out.append(a)
+        return out
+
+    def start_audit(self, t):
+        """An accept under rules 7 waits for an audit draw while auditors.permille is above 0 and a candidate could
+        audit it; its entry is the one being applied."""
+        t["audit"] = None
+        if self.rules_in() >= 7 and self.governance()["auditors"]["permille"] > 0 and self.audit_candidates(t):
+            t["audit"] = {"entry": self.entries, "round": 0, "auditor": "", "close_round": 0, "result": "",
+                          "challenge": ""}
+
+    def schedule_audits(self):
+        """A rules-7 tick that made no draw fixes each waiting audit's draw round: policy.review's delay on."""
+        if self.rules_in() < 7:
+            return
+        delay = self.review_policy()[0]
+        for t in self.tasks.values():
+            a = t.get("audit")
+            if a is not None and not a["auditor"] and a["round"] == 0:
+                a["round"] = sat(self.round, delay)
+
+    def next_audit_draw(self):
+        if self.rules_in() < 7:
+            return 0, ""
+        best = (0, "")
+        for tid, t in self.tasks.items():
+            a = t.get("audit")
+            if a is not None and not a["auditor"] and a["round"] and (not best[1] or (a["round"], tid) < best):
+                best = (a["round"], tid)
+        return best
+
+    def draw_audits(self, sig):
+        """Draws each audit due at the tick's round: audited when the post-audit coin is below auditors.permille, by
+        the candidate the auditor hash picks; else, or with no candidate, the accept isn't audited."""
+        if self.rules_in() < 7:
+            return False
+        due = sorted(tid for tid, t in self.tasks.items() if t.get("audit") is not None and not t["audit"]["auditor"]
+                     and t["audit"]["round"] and t["audit"]["round"] <= self.round)
+        rnd = hashlib.sha256(hex_bytes(sig) or b"").hexdigest()
+        g = self.governance()["auditors"]
+        for tid in due:
+            t = self.tasks[tid]
+            a = t["audit"]
+            cands = self.audit_candidates(t)
+            coin = hashlib.sha256(("oas-post-audit-7\n%s\n%s\n%d" % (rnd, tid, a["entry"])).encode()).digest()
+            if not cands or int.from_bytes(coin, "big") % 1000 >= g["permille"]:
+                t["audit"] = None
+                continue
+            h = hashlib.sha256(("oas-auditor-7\n%s\n%s\n%d" % (rnd, tid, a["entry"])).encode()).digest()
+            a["auditor"] = cands[int.from_bytes(h, "big") % len(cands)]
+            a["close_round"] = sat(a["round"], g["window_rounds"])
+        return bool(due)
+
+    def task_audit(self, index, eid, m, c):
+        """The drawn auditor's answer before close_round: a pass ends the audit; a fail ends it and opens the challenge
+        the auditor could file, or stands alone when it can't; the auditor's principal's record gains an audit."""
+        if c["result"] not in ("pass", "fail"):
+            raise rule("an audit's result is pass or fail, not %r" % c["result"])
+        ev = c["evidence"] or []
+        self.check_evidence(ev, index, 1 if c["result"] == "fail" else 0)
+        t = self.task_of(c["task"])
+        a = t.get("audit")
+        if a is None or not a["auditor"] or a["result"]:
+            raise rule("task %s has no open audit" % t["id"])
+        if a["auditor"] != m["id"]:
+            raise rule("task %s's audit was drawn to %s" % (t["id"], a["auditor"]))
+        cid = ""
+        if c["result"] == "fail":
+            try:
+                cid = self.file_challenge(index, eid, m, t["id"], ev)
+            except Refused:
+                cid = ""
+        a["result"], a["challenge"] = c["result"], cid
+        r = self.record(m["principal"])
+        r["audits"] += 1
+        self.put_record(m["principal"], r)
+
+    def lapse_audits(self):
+        """A rules-7 tick lapses each open audit whose close_round it reached; the auditor's principal's record gains
+        audits_missed unless it is held or a juror's now."""
+        for tid in sorted(self.tasks):
+            a = self.tasks[tid].get("audit")
+            if a is None or not a["auditor"] or a["result"] or self.round < a["close_round"]:
+                continue
+            a["result"] = "lapsed"
+            pr = self.members[a["auditor"]]["principal"]
+            if not self.held(pr) and not self.juror(pr):
+                r = self.record(pr)
+                r["audits_missed"] += 1
+                self.put_record(pr, r)
+
+    def release_auditors(self):
+        """At the end of a rules-7 entry or tick, every claim and bid an agent of an auditor's principal holds is
+        released, as a leave releases them."""
+        auds = self.auditors()
+        if not auds:
+            return
+        of = {self.members[a]["principal"] for a in auds}
+        holding = set()
+        for t in self.tasks.values():
+            if t["status"] == "claimed" and self.members[t["claimant"]]["principal"] in of:
+                holding.add(t["claimant"])
+            for b in (t["window"] or {}).get("bids", []):
+                if self.members[b["member"]]["principal"] in of:
+                    holding.add(b["member"])
+        for mid in sorted(holding):
+            self.release_claims(self.members[mid])
+
     # Rules 7's fair reset.
 
     def reset_parties(self, filer, value):
@@ -5342,7 +5521,8 @@ class State:
                 self.unaccept(t)
                 t["retractions"] = (t.get("retractions") or []) + [{"case": p["id"], "round": self.round,
                                                                       "worker": worker, "submission": entry}]
-            elif w["left"] or w["removed"] or self.juror(w["principal"]) or self.held(w["principal"]):
+            elif w["left"] or w["removed"] or self.juror(w["principal"]) or self.held(w["principal"]) or \
+                    self.audit_role(w["principal"])[0]:
                 self.unaccept(t)
             else:
                 self.give_back(t)
@@ -5357,7 +5537,7 @@ class State:
         """Accepted step t goes back to its worker to rebase, its credit and count standing for replay_rounds."""
         t["status"], t["claimant"], t["rebase"] = "claimed", t["submission"]["by"], True
         t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
-        t["reviewer"], t["draw"] = "", None
+        t["reviewer"], t["draw"], t["audit"] = "", None, None
         t["replay"] = {"worker": t["submission"]["by"], "until_round": sat(self.round, REPLAY_ROUNDS)}
         self.lapse(lambda c: c["task"] == t["id"])
         if t.get("repairs"):

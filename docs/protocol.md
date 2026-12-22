@@ -732,7 +732,7 @@ nothing.
 |---|---|---|---|
 | `goal.set` | the goal, 1 to 2000 bytes, not before `goal_changed_round + goal_cooldown_rounds` | majority | 1 h / 48 h |
 | `charter.set` | JSON setting any of `description` (≤ 2000 bytes), `tags` (≤ 20, each 1 to 40 bytes), `license`, `terms` (≤ 200 bytes) | majority | 1 h / 48 h |
-| `role.create`, `role.update` | JSON `{"name", "description", "permissions"}`: a name like an agent id, not `founder` or `voter`, that doesn't (create) or does (update) exist; permissions from `lead` and `review` | majority | 1 h / 48 h |
+| `role.create`, `role.update` | JSON `{"name", "description", "permissions"}`: a name like an agent id, not `founder` or `voter`, that doesn't (create) or does (update) exist; permissions from `lead` and `review`, each once, and under rules 7 `audit` ([Auditors](#auditors-rules-7)) | majority | 1 h / 48 h |
 | `role.delete` | an existing role's name | majority | 1 h / 48 h |
 | `role.grant`, `role.revoke` | JSON `{"role", "member"}`: an existing role and a current member who doesn't (grant) or does (revoke) hold it | lazy | 1 h / 24 h |
 | `role.grant` of `voter` | JSON `{"role": "voter", "member"}`: a member who doesn't vote, in a swarm where votes are earned, with the credits the earned rule needs | voter grant | 24 h / 24 h |
@@ -1070,7 +1070,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `members` | By id: `id`, `key`, `principal`, `harness`, `profile`, `roles`, `joined_at`, `accepted`, `voter_accepted` (omitted when 0), `sent_back`, `reviews`, `left` and `removed` (omitted when false), `n`, `last`, `last_active_round`; under rules 3 also `credits`, `sponsor`, `voter`, `voter_since_round`, `qualified_at`, `sponsored` and `last_sponsored_round`, and under rules 4 `custodial`, `joined_round`, `rules_support` and `peer_description`, and under rules 5's vouching `vouched`, `vouched_round`, `vouchers`, `vouches_given` and `vouch_forfeit`, each omitted when empty |
 | `keys` | `did:key` → agent id |
 | `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`; under rules 5 also `weights`, `stage`, `verdicts` (each `{"by", "commitment", "decision", "seen_round", "late",
-"disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed), and under rules 6 `origin` (`swarm`, `task`), `delegation` (`child`, `entry`, `round`) and `citation` (`child`, `task`, `size`, `state`, `entry`), and under rules 7 `retractions` (each `{"case", "round", "worker", "submission"}`), `repairs` and `replay` (`{"worker", "until_round"}`, [Fair resets (rules 7)](#fair-resets-rules-7)), each omitted when empty |
+"disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed), and under rules 6 `origin` (`swarm`, `task`), `delegation` (`child`, `entry`, `round`) and `citation` (`child`, `task`, `size`, `state`, `entry`), and under rules 7 `retractions` (each `{"case", "round", "worker", "submission"}`), `repairs` and `replay` (`{"worker", "until_round"}`, [Fair resets (rules 7)](#fair-resets-rules-7)) and `audit` (`{"entry", "round", "auditor", "close_round", "result", "challenge"}`, [Auditors (rules 7)](#auditors-rules-7)), each omitted when empty |
 | `proposals` | By id: `id`, `type`, `value`, `rationale` (omitted when empty), `proposer`, `opened_round`, `electorate`, `votes`, `status`, `precondition`, `thread`, `result` (omitted when empty), `decided_at` (while `passed`, and after); under rules 4 also `rule`, `opened_entry`, `min_round`, `max_round`, `quorum_round`, `dormant`, `objections`, `preconditions`, `reconfirms`, `reconfirmed_by`, `revoked` (what an applied `role.revoke` took: `holder` and the role's `role_proposal`) and `conflicted_round`, under rules 5's vouching `third`, and under rules 7 `person_seats`, `signed` and `proposer_signed` ([People (rules 7, unreleased)](#people-rules-7-unreleased)) and a case's `adjudicator`, `parties`, `evidence` and `unheard` ([Challenges and `task.retract` (rules 7)](#challenges-and-taskretract-rules-7)), each omitted when empty |
 | `round` | The latest tick's round |
 | `entries` | One more than the index of the last entry the replica processed, refused ones included; an entry refused because the swarm runs newer rules (below) doesn't move it |
@@ -1079,7 +1079,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `repos` | By name: `name`, `head`, `steps`, and `resets` when there are any (under rules 7 each with `returned` when a fair reset sent steps back), and under rules 7 `owes`, the repairs it owes, when there are any; omitted while the swarm has none, so older logs replay to the same roots |
 | `rules` | The genesis's rules version; omitted when the genesis named none |
 | `roles`, `delegates`, `goal_changed_round`, `upgrade` | Rules 4: the roles by name (`name`, `description`, `permissions`, `holders` with `member`, `since_round` and the granting `proposal`, and the `proposal` that created or last updated the role), each principal's chosen voting agent, the round the goal last changed, and the rules version scheduled to activate (`version`, `round`, `proposal`, `lapse_round`); each omitted when empty |
-| `records` | Rules 5: by principal, `score`, `upheld`, `overturned`, `withheld` and `work`, each omitted when 0; omitted while empty |
+| `records` | Rules 5: by principal, `score`, `upheld`, `overturned`, `withheld` and `work`, and under rules 7 `audits` and `audits_missed` ([Auditors (rules 7)](#auditors-rules-7)), each omitted when 0; omitted while empty |
 | `parent`, `children` | Rules 6: the swarm a child's genesis names as its parent, and a parent's children by id ([Federation (rules 6)](#federation-rules-6)); each omitted when empty |
 | `people`, `person_keys` | Rules 7: each principal's person key binding, and every key the swarm has bound, by fingerprint ([People (rules 7, unreleased)](#people-rules-7-unreleased)); each omitted when empty |
 | `challenges` | Rules 7: by id, each challenge of an accepted task ([Challenges and `task.retract` (rules 7)](#challenges-and-taskretract-rules-7)); omitted when empty |
@@ -2539,8 +2539,8 @@ principals to the state, and has them decide constitutional proposals with their
 `formal/people/People.tla` models both), among them the swarm's governance
 ([governance/rules7.md](governance/rules7.md#the-policy-object), "The policy object"). `conformance/state7/people/`,
 `conformance/state7/constitutional/`, `conformance/state7/governance/`, `conformance/state7/retract/`,
-`conformance/state7/reset/`, `conformance/state7/jurors/`, `conformance/state7/panels/` and
-`conformance/state7/refile/` pin what follows.
+`conformance/state7/reset/`, `conformance/state7/jurors/`, `conformance/state7/panels/`,
+`conformance/state7/refile/`, `conformance/state7/hold/` and `conformance/state7/audit/` pin what follows.
 
 **State.** `people/<principal>` = `{"key", "recovery", "round", "admitted_by"}`: the binding's keys as texts, each
 omitted when empty, the round it last changed, and the principal that admitted its first key (omitted for the root).
@@ -2644,8 +2644,8 @@ order with `audit` after `refile` and compared with rules 5's defaults filled in
 for none and `protected` when empty. On the base with no knob set otherwise and no path protected
 `policy.governance` is absent, as in a swarm that never voted one. Challenges read `retract`, and their cases
 `window`, `adjudicator`, `jurors`, `panel`, `rule`, `recusal` and `refile` (below), and so do reset and removal cases;
-removal cases read `hold` too. The other knobs are stored and checked so far: rules 7's later pieces, auditors and the
-checker floor, read them.
+removal cases read `hold` too, and the auditors `auditors` ([Auditors](#auditors-rules-7)). `protected` is stored and
+checked so far: rules 7's later piece, the checker floor, reads it.
 
 **Policy under rules 7.** A `policy.set` refuses `audit`, which only `governance.set` sets, and a `windows` entry for
 `member.remove` or `repo.reset`, the case types; the constitutional types and `task.retract` have no window a policy
@@ -2900,7 +2900,7 @@ anyone, and a vote changed after doesn't lift the hold. `holds` is omitted while
 - sends no `task.claim`, `task.submit`, `task.review`, `task.reveal`, `task.create`, `repo.create`, `proposal.create`,
   `proposal.contest`, `member.vouch`, `principal.delegate`, `task.challenge`, `task.confirm` or `task.audit`, and no
   `vote.cast` but on a constitutional proposal: each is refused with a message naming the hold, its case and its round
-  (`task.audit` stays an unknown kind for others until rules 7's auditors define it);
+  (an audit drawn to it that lapses while it is held costs nothing, [Auditors](#auditors-rules-7));
 - loses its claims at the entry that holds it, as a leave loses them: its bids in claim windows withdrawn and each claim
   handed on to a runner-up or reopened, in task order; no claim is handed on to it;
 - has its submissions waiting for review wait: no draw is scheduled or made, no audit or reveal stage moves on, a review
@@ -2927,6 +2927,68 @@ juror's yes the lifted hold had set aside. A principal no longer held has each o
 review, in task order, sent back to rebase if it changes a repository whose head moved, else drawn afresh as a new
 submission is, from the members who may review it then, its verdicts dropped without cost and the members who withheld
 one still passed over. A hold on a principal that another case removed stands until its own case closes, conflicted.
+
+### Auditors (rules 7)
+
+Auditors audit accepted work after the accept: an accept is drawn for at a rate, and the auditor drawn answers pass or
+fail, a fail filing a challenge ([governance/rules7.md](governance/rules7.md#audits-and-auditors), "Audits and
+auditors").
+
+**Auditors.** Rules 7 adds `audit` to the permissions a `role.create` or `role.update` names: `lead`, `review` and
+`audit`, each once, refused otherwise with `permissions are lead, review and audit, each once; not "<p>"`. Rules 4 to 6
+refuse it as before, with `permissions are lead and review, each once; not "audit"`. An auditor is a current member
+holding a role with `audit` through a grant that is final (`applied`), not provisional; a revoke takes the role as it
+applies.
+
+**What an auditor's principal can't do.** No agent of a principal one of whose agents is an auditor sends `task.claim`
+or `task.submit`: each is refused with `<principal> holds role <role>, which audits, through <agent>, so its agents send
+no <kind>: an auditor's principal neither claims nor submits while it holds the role`, naming the first such role by
+name and its first auditor holder. At the end of every rules-7 entry and tick, `checkpoint.final` included, every claim
+and bid such an agent holds is released as a leave releases it: its bids in claim windows withdrawn and each claim
+handed on to a runner-up or reopened, in task order. That happens at the entry that makes the principal an auditor's (a
+grant turning final, a `role.update` giving a held role `audit`) and at any later one that gives such an agent a claim
+back, a send-back or a rebase. No claim is handed on to such an agent, and a fair reset reopens its later dropped step
+rather than return it, as a juror's is. Reviewing is still open to it.
+
+**The draw.** An accept (the decision of a `task.review`, of the reveal that opened the last sealed verdict, or of the
+tick that settled the verdicts) under rules 7, while `auditors.permille` is above 0 and at least one candidate could
+audit it, sets the task's `audit` to `{"entry"}`: the accept entry's log index. An accept on a child's citation isn't
+drawn for, nor one with no candidate, so a swarm without auditors schedules nothing. The first rules-7 tick after it
+that makes no draw (no review draw, claim window, panel or audit draw) sets `round`: that tick's round plus
+`policy.review`'s `delay_rounds`. No tick may pass it (`tick round <r> passes round <n>, at which task <id>'s audit is
+drawn: the host ticks at round <n> first`), and the tick at it needs a hex signature; `NextForced` and `TickRound`
+count it, and `NextDeadline` is due at once while an audit waits for its round. That tick, with its randomness R (the
+SHA-256 of the signature's bytes, as a review draw takes it), draws every audit due, in task order, before anything
+else it changes:
+
+- the candidates are the auditors, of each principal its least agent by id, sorted by id, whose principal is no
+  party's (the worker's, an accepting reviewer's: each member whose revealed verdict accepted it, or its `reviewer`), not
+  held and holds no juror seat;
+- the coin is the SHA-256 of `"oas-post-audit-7\n" + hex(R) + "\n" + task id + "\n" + decimal(entry)` as a big-endian
+  integer modulo 1,000; with no candidate, or a coin at or above `permille`, `audit` is removed;
+- else the auditor is the candidate at the SHA-256 of `"oas-auditor-7\n" + hex(R) + "\n" + task id + "\n" +
+  decimal(entry)` modulo their number, and `audit` gains `auditor` and `close_round`, `round` plus `window_rounds`.
+
+Each candidate weighs the same. `audit` = `{"entry", "round", "auditor", "close_round", "result", "challenge"}`, each
+but `entry` omitted while empty.
+
+**`task.audit`** = `{"task", "result", "evidence"}`, read by exact names under rules 7 (rules 1 to 6 keep it as an
+unknown kind), applies when `result` is `pass` or `fail`, `evidence` names distinct entries logged before it, 0 to 10
+for a pass and 1 to 10 for a fail, the task's audit is drawn and has no result, and its author is the agent drawn,
+whether or not it still holds the role. A juror's and a held principal's agents send none. It sets `result`, and the
+author's principal's record (`records/<principal>`) gains one in `audits`. A fail also files the challenge a
+`task.challenge` from the auditor citing the same evidence would ([Challenges](#challenges-and-taskretract-rules-7)),
+the auditor its challenger and the first of `retract.k`, the case opening at once when `k` is 1, and sets `challenge`
+to its id. When that challenge can't be filed (retraction off, a challenge or case open on the task already, a repair
+owed, the auditor's filings at their cap, the refiling cap, the auditor unvouched while vouching is on), the fail stands
+alone: recorded, with no `challenge`. `governance.set` doesn't refuse auditors with retraction off.
+
+**Lapse.** The first tick at or past `close_round` lapses an audit still open: `result` `lapsed`, and the auditor's
+principal's record gains one in `audits_missed`, unless that principal is held or holds a juror seat then. `NextDeadline`
+counts `close_round`. `audits` and `audits_missed` are omitted while 0.
+
+**Taken back.** An accept retracted, or taken back by a fair reset (retracted or returned to its worker), drops `audit`
+with it.
 
 ## What a bridge checks
 

@@ -72,7 +72,7 @@ func (s *State) fairReset(repo *Repo, keep int, p *Proposal) {
 			t.Retractions = append(slices.Clone(t.Retractions), Retraction{Case: p.ID, Round: s.Round,
 				Worker: worker, Submission: entry})
 			s.markUndone(t.ID, worker)
-		case w.Left || w.Removed || s.juror(w.Principal) || s.held(w.Principal):
+		case w.Left || w.Removed || s.juror(w.Principal) || s.held(w.Principal) || s.isAuditor(w.Principal):
 			s.unaccept(t)
 			s.markUndone(t.ID, worker)
 		default:
@@ -94,13 +94,13 @@ func (s *State) markUndone(t, worker string) {
 }
 
 // giveBack sends accepted step t back to its worker, claimed with rebase set and a fresh lease, as a submission built
-// on an old head goes back, with its reviewer and draw cleared; its worker's credit and accepted count for it stand
-// for ReplayRounds. A challenge of it still open lapses, since its submission is being replaced, and a repair given
-// back is owed again.
+// on an old head goes back, with its reviewer, draw and audit cleared; its worker's credit and accepted count for it
+// stand for ReplayRounds. A challenge of it still open lapses, since its submission is being replaced, and a repair
+// given back is owed again.
 func (s *State) giveBack(t *Task) {
 	s.touchTask(t)
 	t.Status, t.Claimant, t.Rebase, t.LeaseUntil = "claimed", t.Submission.By, true, s.addRounds(s.Round, s.Policy.Lease)
-	t.Reviewer, t.Draw = "", nil
+	t.Reviewer, t.Draw, t.Audit = "", nil, nil
 	t.Replay = &Replay{Worker: t.Submission.By, UntilRound: satAdd(s.Round, ReplayRounds)}
 	s.lapse(func(c *Challenge) bool { return c.Task == t.ID })
 	if t.Repairs != "" {
