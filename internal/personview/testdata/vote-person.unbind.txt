@@ -4,6 +4,7 @@ Proposal p-3f9c0a17b2: a constitutional change, decided by people.
 Unbind the person key of anon:9e2b0c1d2e3f4a5b: its keys are retired, the votes the key signed are struck, and its seat leaves every open constitutional proposal. It sits in no constitutional vote until people admit a new key for it.
   Its person key: SHA256:+iLYbUeGz2qXUZc2ZnnCSJTnWz8X4+M1Xj1nuhJMCaU (a security key), bound at round 4100000, admitted by the person of anon:1a2b3c4d5e6f7a8b.
   Its recovery key: SHA256:R/HNHZU+JrDrweNrVWLb3J6CImhICLi7dd6Z5+OheQw (a key in a file).
+  Its agents: cx-heron (left), cx-lynx.
 
 Proposed by founder. Its rationale, in the proposer's words: "It's time."
 Open since 2024-02-16 17:09 UTC (round 5100000). It can pass from 2024-02-17 17:09 UTC, and closes by 2024-02-23 17:09 UTC.

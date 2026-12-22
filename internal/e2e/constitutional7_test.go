@@ -16,6 +16,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/index"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person/persontest"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/personview"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
@@ -91,6 +92,18 @@ func TestConstitutionalVoteThroughTheHost(t *testing.T) {
 	}
 	pid := opened.Proposal
 	waitFor(t, "the unbind open on bob's replica", func() bool { return bob.State().Proposals[pid] != nil })
+	var shown string
+	waitFor(t, "a device reading the unbind through the host", func() bool {
+		v, err := personview.Read(ctx, &http.Client{Timeout: 10 * time.Second}, url, id, personview.Query{Proposal: pid})
+		if err == nil {
+			shown = personview.Render(v, personview.Act{Principal: bp, Choice: "yes"})
+		}
+		return err == nil
+	})
+	if !strings.Contains(shown, "Unbind the person key of "+cp) || !strings.Contains(shown, "  Its agents: carol.\n") ||
+		!strings.Contains(shown, "admitted by the person of "+fp) {
+		t.Fatalf("the device shows the unbind as:\n%s", shown)
+	}
 	p := fb.State().Proposals[pid]
 	if p.Status != "open" || !p.ProposerSigned || !slices.Equal(p.Electorate, []string{"bob", "founder"}) ||
 		!slices.Equal(p.PersonSeats, p.Electorate) || p.MinRound != p.OpenedAt+state.DayRounds ||
