@@ -450,6 +450,9 @@ func TestExact6Vectors(t *testing.T) {
 // whatever its kind, a host's, a member's, a newcomer's or the genesis, rules 6 refuses it for its form. Logs of
 // earlier rules apply every such form as they apply the entry.
 func TestExact6EveryKind(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the state machine is single-threaded: CI's property step runs this without -race")
+	}
 	kinds := map[int]map[string]int{4: {}, 5: {}, 6: {}}
 	for rules, seeds := range map[int][]uint64{6: vectorSeeds6, 5: vectorSeeds5, 4: vectorSeeds4} {
 		for _, seed := range seeds {
