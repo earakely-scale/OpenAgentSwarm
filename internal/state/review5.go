@@ -59,6 +59,9 @@ type ReviewRecord struct {
 	Overturned uint64 `json:"overturned,omitempty"`
 	Withheld   uint64 `json:"withheld,omitempty"`
 	Work       int64  `json:"work,omitempty"`
+	// Audits and AuditsMissed count a rules-7 auditor's answered and lapsed post-accept audits (auditors7.go).
+	Audits       uint64 `json:"audits,omitempty"`
+	AuditsMissed uint64 `json:"audits_missed,omitempty"`
 }
 
 // Scored is s after one audited verdict, an accept or a send back, that the settled outcome upheld or overturned: up

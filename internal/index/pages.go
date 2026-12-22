@@ -39,6 +39,7 @@ func taskRow(st *state.State, l *threadLog, tk *state.Task) Task {
 		}
 		v.ReviewersTotal = n
 	}
+	v.Retracted, v.Repairs = len(tk.Retractions), tk.Repairs
 	return v
 }
 
@@ -59,6 +60,11 @@ type TaskDetail struct {
 	Reviewers []Reviewer `json:"reviewers,omitempty"`
 	// Undone is each voted reset that took the task's accepted change back out of its repository, oldest first.
 	Undone []Undo `json:"undone,omitempty"`
+	// Under rules 7 (cases.go): each case that retracted it, oldest first; its challenges, newest first; and, while a
+	// fair reset has sent it back to its worker to rebase, whose credit for it stands and until when.
+	Retractions []Retraction `json:"retractions,omitempty"`
+	Challenges  []Challenge  `json:"challenges,omitempty"`
+	Replay      *Replay      `json:"replay,omitempty"`
 }
 
 // Undo is a voted reset that dropped a task's accepted change.
@@ -193,6 +199,10 @@ func (x *Index) Task(id, task string) (TaskDetail, bool) {
 	}
 	d.Related = related(st, tk, d.Thread)
 	d.Reviewers, _ = reviewers(st, tk)
+	d.Retractions, d.Challenges = retractionsOf(tk), challengesOf(st, tk.ID, MaxChallenges)
+	if r := tk.Replay; r != nil {
+		d.Replay = &Replay{Worker: r.Worker, Until: roundTime(r.UntilRound)}
+	}
 	if r := st.Repos[tk.Repo]; r != nil {
 		for _, rs := range r.Resets {
 			for _, s := range rs.Dropped {
@@ -468,7 +478,8 @@ func (x *Index) Proposal(id, proposal string) (ProposalDetail, bool) {
 	yes, no, abst, out := p.Tally()
 	d.Proposal = Proposal{ID: p.ID, Type: p.Type, Value: clip(p.Value, 4000), Status: p.Status, Yes: yes, No: no,
 		Abstain: abst, Outstanding: out, Proposer: p.Proposer, Rationale: clip(p.Rationale, 4000),
-		Opened: roundTime(p.OpenedAt), Electorate: len(p.Electorate), Result: clip(p.Result, 1000)}
+		Opened: roundTime(p.OpenedAt), Electorate: len(p.Electorate), Result: clip(p.Result, 1000),
+		Case: caseOf(p, heardBy(st))}
 	d.Voted, d.Thread = len(p.Electorate)-out, thread
 	if until := tallyHiddenUntil(st, p); until > 0 {
 		d.Yes, d.No, d.Abstain, d.TallyHiddenUntil, d.TallyShowsAt = 0, 0, 0, until, roundTime(until)

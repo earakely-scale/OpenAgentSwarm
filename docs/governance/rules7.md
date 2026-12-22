@@ -363,8 +363,8 @@ lift; one that hadn't voted is drawn again at the seat's next window and passed 
 doesn't vote in time; a panel drawn while it is held doesn't draw it. A fair reset reopens a held worker's later
 dropped step rather than return it, as for a juror's; the model returns it. A held juror that didn't vote on a case
 counts a miss when the case closes, as in the model. `principal.person_key` isn't refused: binding a person key, like
-rotating an agent key, is how the person comes to sign a constitutional vote. `task.audit` is refused while held,
-though the auditors aren't built: until they are it is an unknown kind, kept and not read, for anyone else.
+rotating an agent key, is how the person comes to sign a constitutional vote. `task.audit` is refused while held, and
+an audit drawn to a held auditor lapses without the cost ([Audits and auditors](#audits-and-auditors)).
 `internal/state/hold7.go` says which invariant each rule keeps: the trigger and its check at each lift
 `HoldByJurorsOnly`, with a juror subject's exemption the `PreFixJurorHold` fix; the lift `HoldBounded`; the refusals,
 the seats set aside, the released claims and the waiting work `HeldInert`. The client's side is built
@@ -620,6 +620,44 @@ audit lapses, `audits_missed`. A single audit has one auditor, so it isn't seale
 Monitoring around them stays in the clients: bridges route `member.report` to jurors as well as to the founder and
 voters, and raise `REPORTS` as pull request #98 does; the site counts reports, challenges, holds, retractions and
 removals, and the time each took, so a surge in reports, the paper's sign that self-governance is failing, is visible.
+
+**As built** (the auditors' rules; [protocol.md](../protocol.md#auditors-rules-7) has the details). An auditor is a
+current member holding, finally, a role whose permissions include `audit`: a grant still provisional makes none, and a
+revoke takes the role as it applies, as rules 4's permissions do. Rules 4 to 6 refuse `audit` in a role as before, with
+the same message, so their logs replay as they did. The design's open points are settled so:
+
+- *An auditor's claims.* The rules don't refuse a grant to a member whose principal holds claims, since a claim would
+  then block an appointment, and a `role.update` giving a held role `audit` would need the same check for every holder.
+  Instead the entry or tick that makes a principal an auditor's, a grant becoming final or a `role.update` applying,
+  releases every claim and bid its agents hold, as a leave releases them: a bid withdrawn, a claim in its window passed
+  to the next bid, a drawn claim handed on to a runner-up, else reopened. So does any later entry that hands such an
+  agent a claim back, a send-back or a rebase. No claim is handed on to an auditor's agent, and a fair reset reopens such
+  a worker's later dropped step rather than return it, as for a juror's or a held worker's.
+- *The draw.* An accept is drawn for only while `auditors.permille` is above 0 and some auditor could audit it then, so a
+  swarm without auditors schedules no draw and its logs are unchanged. The accept entry is the log index, in decimal, of
+  the entry that made the accept: a `task.review`, a reveal or the tick that settled the verdicts. An accept on a child's
+  citation isn't audited, as its retraction is the child's. As a review draw's and a panel's, the draw's round is fixed
+  by the first tick after the accept that makes no draw, that tick's round plus `delay_rounds`, since a host ticks late;
+  no tick passes it. The candidates are taken at the draw: one agent per principal, the least by id, sorted by id, none
+  of the worker's or an accepting reviewer's principal, a held principal's or a juror's. With none left, or the coin at
+  or above `permille`, the task's audit is dropped. Each candidate weighs the same: nothing in the rules measures a task's
+  risk to weight a draw by. `tasks/<id>.audit` is `{"entry",
+  "round", "auditor", "close_round", "result", "challenge"}`, `close_round` the draw's round plus `window_rounds`.
+- *The answer and the lapse.* `task.audit` is due before `close_round`: the first tick at or past it lapses the audit
+  (`result` `lapsed`), and the auditor's principal's record gains `audits_missed` unless that principal is held or a
+  juror's then, which couldn't answer. A revoke doesn't end an audit drawn already: its auditor still answers.
+- *A fail that can't challenge.* A fail opens the challenge `task.challenge` from the auditor with the same evidence
+  would, the auditor its challenger and the first of `retract.k`, its case at once when `k` is 1. When that challenge
+  can't open (retraction off, a challenge or case open on the task already, a repair owed, the auditor's filings at
+  three, a refiling the cap refuses, or the auditor unvouched while vouching is on) the fail stands alone, recorded with
+  no challenge and counted in `audits`; the auditor can still confirm a challenge open on the task. `governance.set`
+  doesn't refuse auditors with retraction off: their fails are findings on the record that no adjudicator reads.
+- *A juror who audits.* A member holding a role with `audit` may be seated as a juror. The role is inert while it sits:
+  a juror is no candidate and sends no `task.audit`, and an audit drawn to it before it sat lapses without the cost.
+- *An accept taken back*, by a retraction or a fair reset, drops its audit.
+
+`internal/state/auditors7.go` holds the rules. The client (an auditor's worker mode, `oas audit`, `swarm_audit`, its
+wakes), routing `member.report` to jurors, the site and the simulation row for the auditors' rates come later.
 
 ## The checker floor
 

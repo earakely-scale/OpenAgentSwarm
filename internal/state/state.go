@@ -798,6 +798,8 @@ type Task struct {
 	Retractions []Retraction `json:"retractions,omitempty"`
 	Repairs     string       `json:"repairs,omitempty"`
 	Replay      *Replay      `json:"replay,omitempty"`
+	// Audit is the rules-7 audit of the task's accept (auditors7.go), until the accept is taken back.
+	Audit *TaskAudit `json:"audit,omitempty"`
 }
 
 // Submitted is a task submission.
@@ -1299,6 +1301,11 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	if h := s.Holds[mem.Principal]; h != nil && heldRefuses(act.Kind) {
 		return eff, heldError(mem, h, act.Kind)
 	}
+	if act.Kind == "task.claim" || act.Kind == "task.submit" {
+		if role, agent := s.auditRole(mem.Principal); role != "" {
+			return eff, auditorError(mem, role, agent, act.Kind)
+		}
+	}
 	switch act.Kind {
 	case "msg.post":
 		err = s.post(m, meta)
@@ -1334,6 +1341,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	case "task.confirm":
 		if s.RulesIn() >= 7 {
 			eff.Task, eff.Summary, err = s.confirm(index, id, mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case "task.audit":
+		if s.RulesIn() >= 7 {
+			eff.Task, eff.Summary, err = s.audit(index, id, mem, act)
 		} else {
 			err = s.read(act, &struct{}{})
 		}
@@ -1424,6 +1437,7 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	s.closeProposals(index)
 	s.settleVoters(index)
 	s.activate()
+	s.releaseAuditors()
 	return eff, nil
 }
 
@@ -1604,6 +1618,9 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	if err := s.checkPanelTick(t.Round, t.Sig); err != nil {
 		return err
 	}
+	if err := s.checkAuditTick(t.Round, t.Sig); err != nil {
+		return err
+	}
 	if s.RulesIn() >= 4 {
 		if _, err := s.VerifyBeacon(t.Round, t.Sig); err != nil {
 			return err
@@ -1623,10 +1640,14 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	if s.drawPanels(prev, t.Sig) {
 		drew = true
 	}
+	if s.drawAudits(t.Sig) {
+		drew = true
+	}
 	if !drew {
 		s.scheduleDraws()
 		s.scheduleWindows()
 		s.schedulePanels()
+		s.scheduleAudits()
 	}
 	if s.RulesIn() >= 5 {
 		s.lapseStages()
@@ -1637,6 +1658,7 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	if s.RulesIn() >= 7 {
 		s.lapse(func(c *Challenge) bool { return s.Round > c.CloseRound })
 		s.endReplays()
+		s.lapseAudits()
 	}
 	s.lapseClaims()
 	cut := 0
@@ -1647,6 +1669,7 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 	s.closeProposals(s.Entries)
 	s.settleVoters(s.Entries)
 	s.activate()
+	s.releaseAuditors()
 	return nil
 }
 
@@ -2141,6 +2164,7 @@ func (s *State) decide(t *Task, rev *Member, decision string) {
 		}
 		s.AcceptedLog = append(s.AcceptedLog, AcceptRecord{Round: s.Round, By: t.Submission.By, Reviewer: mem.ID,
 			Voter: byVoter})
+		s.startAudit(t)
 	case "send_back":
 		t.SendBacks++
 		if worker != nil {
@@ -2966,6 +2990,7 @@ func (s *State) final(index int64, id string, meta proto.Meta, act proto.Action)
 	}
 	s.settleVoters(index)
 	s.activate()
+	s.releaseAuditors()
 	return nil
 }
 
