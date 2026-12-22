@@ -142,7 +142,10 @@ export type Person = {
 export type VotePerson = { key: string; round: number; entry: number };
 /** A two-thirds vote's electorate, as a removal's is: the seats whose no stops a removal, against the most one bloc holds. */
 export type BlockLine = {
-  proposal: string;
+  /** Under rules 4 and later, the member whose removal, opened now, the line seats. */
+  subject?: string;
+  /** Before rules 4, the latest vote decided by two thirds, whose seats a removal's are less the accused's. */
+  proposal?: string;
   opened?: string;
   electorate: number;
   blocks: number;
@@ -151,10 +154,6 @@ export type BlockLine = {
   dormant?: number;
   awake_blocks?: number;
   largest_awake?: number;
-  /** When the vote seated a third under vouching: its vouched seats, which are a removal's, and the fewest of them that block one. */
-  vouched?: number;
-  vouched_blocks?: number;
-  largest_vouched?: number;
 };
 
 export type Commit = {

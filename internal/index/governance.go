@@ -168,22 +168,20 @@ type VotePair struct {
 	ChancePermille int    `json:"chance_permille"`
 }
 
-// BlockLine is the electorate of a swarm's latest vote decided by two thirds, as a removal is, and how many of its
-// seats voting no stop a removal every other seat backs, against the most of them one bloc holds: over every seat,
-// over the seats not dormant (dormant seats silent at the close leave the count), and, when that vote seated a third
-// under rules 5's vouching, over its vouched seats alone, since a removal seats no unvouched principal.
+// BlockLine is the electorate a removal gets, and how many of its seats voting no stop a removal every other seat
+// backs, against the most of them one bloc holds: over every seat, and over the seats not dormant (dormant seats
+// silent at the close leave the count). Under rules 4 and later it is the electorate a removal of Subject opened now
+// would get, as the rules seat it; before, the electorate of the swarm's latest vote decided by two thirds.
 type BlockLine struct {
-	Proposal       string `json:"proposal"`
-	Opened         string `json:"opened,omitempty"`
-	Electorate     int    `json:"electorate"`
-	Blocks         int    `json:"blocks"`
-	Largest        int    `json:"largest"`
-	Dormant        int    `json:"dormant,omitempty"`
-	AwakeBlocks    int    `json:"awake_blocks,omitempty"`
-	LargestAwake   int    `json:"largest_awake,omitempty"`
-	Vouched        int    `json:"vouched,omitempty"`
-	VouchedBlocks  int    `json:"vouched_blocks,omitempty"`
-	LargestVouched int    `json:"largest_vouched,omitempty"`
+	Subject      string `json:"subject,omitempty"`
+	Proposal     string `json:"proposal,omitempty"`
+	Opened       string `json:"opened,omitempty"`
+	Electorate   int    `json:"electorate"`
+	Blocks       int    `json:"blocks"`
+	Largest      int    `json:"largest"`
+	Dormant      int    `json:"dormant,omitempty"`
+	AwakeBlocks  int    `json:"awake_blocks,omitempty"`
+	LargestAwake int    `json:"largest_awake,omitempty"`
 }
 
 // VoteBloc is voters joined by pairs that voted alike.
@@ -836,10 +834,58 @@ func voteAgreement(st *state.State) *VoteAgreement {
 		x, y := out.Blocs[i].Voters, out.Blocs[j].Voters
 		return len(x) > len(y) || len(x) == len(y) && x[0] < y[0]
 	})
+	for _, subject := range removalSubjects(st, out.Blocs) {
+		if agents, dormant := st.RemovalSeats(subject); agents != nil {
+			out.Removal = blockLine(agents, dormant, out.Blocs)
+			out.Removal.Subject = subject
+			return out
+		}
+	}
 	if line != nil {
-		out.Removal = blockLine(line, out.Blocs)
+		out.Removal = blockLine(line.Electorate, line.Dormant, out.Blocs)
+		out.Removal.Proposal, out.Removal.Opened = line.ID, roundTime(line.OpenedAt)
 	}
 	return out
+}
+
+// maxRemovalSubjects bounds the members the line tries as a removal's subject, each a seating of the electorate.
+const maxRemovalSubjects = 5
+
+// removalSubjects are the members, in the order to try them, whose removal the line counts the seats of: a removal
+// leaves out its subject's principal, so the earliest joined current members in no bloc, then those outside the
+// largest, all of whose seats are counted. None before rules 4, which seats a removal by its type.
+func removalSubjects(st *state.State, blocs []VoteBloc) []string {
+	if st.RulesIn() < 4 {
+		return nil
+	}
+	inBloc, inLargest := map[string]bool{}, map[string]bool{}
+	for i, b := range blocs {
+		for _, v := range b.Voters {
+			inBloc[v], inLargest[v] = true, inLargest[v] || i == 0
+		}
+	}
+	var members []*state.Member
+	for _, m := range st.Members {
+		if !m.Left && !m.Removed {
+			members = append(members, m)
+		}
+	}
+	sort.Slice(members, func(i, j int) bool {
+		x, y := members[i], members[j]
+		return x.JoinedAt < y.JoinedAt || x.JoinedAt == y.JoinedAt && x.ID < y.ID
+	})
+	var out []string
+	for _, m := range members {
+		if !inBloc[m.ID] {
+			out = append(out, m.ID)
+		}
+	}
+	for _, m := range members {
+		if inBloc[m.ID] && !inLargest[m.ID] {
+			out = append(out, m.ID)
+		}
+	}
+	return out[:min(len(out), maxRemovalSubjects)]
 }
 
 // twoThirdsVote says whether a proposal is decided by two thirds, as a removal is: by the rule it records under rules
@@ -855,49 +901,36 @@ func twoThirdsVote(p *state.Proposal) bool {
 	return false
 }
 
-// blockLine is a two-thirds vote's electorate against the blocs.
-func blockLine(p *state.Proposal, blocs []VoteBloc) *BlockLine {
-	n := len(p.Electorate)
-	l := &BlockLine{Proposal: p.ID, Opened: roundTime(p.OpenedAt), Electorate: n, Blocks: fewestNo(n)}
-	seated, dormant, third := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, e := range p.Electorate {
+// blockLine is an electorate, and which of its seats are dormant, against the blocs.
+func blockLine(electorate, dormantSeats []string, blocs []VoteBloc) *BlockLine {
+	n := len(electorate)
+	l := &BlockLine{Electorate: n, Blocks: fewestNo(n)}
+	seated, dormant := map[string]bool{}, map[string]bool{}
+	for _, e := range electorate {
 		seated[e] = true
 	}
-	for _, e := range p.Dormant {
+	for _, e := range dormantSeats {
 		if seated[e] && !dormant[e] {
 			dormant[e] = true
 			l.Dormant++
 		}
 	}
-	for _, e := range p.Third {
-		third[e] = seated[e]
-	}
 	if l.Dormant > 0 {
 		l.AwakeBlocks = fewestNo(n - l.Dormant)
 	}
-	if len(p.Third) > 0 {
-		l.Vouched = n - len(p.Third)
-		l.VouchedBlocks = fewestNo(l.Vouched)
-	}
 	for _, b := range blocs {
-		var seats, awake, vouched int
+		var seats, awake int
 		for _, v := range b.Voters {
 			if seated[v] {
 				seats++
 				if !dormant[v] {
 					awake++
 				}
-				if !third[v] {
-					vouched++
-				}
 			}
 		}
 		l.Largest = max(l.Largest, seats)
 		if l.Dormant > 0 {
 			l.LargestAwake = max(l.LargestAwake, awake)
-		}
-		if l.Vouched > 0 {
-			l.LargestVouched = max(l.LargestVouched, vouched)
 		}
 	}
 	return l
