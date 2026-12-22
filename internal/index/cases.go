@@ -52,7 +52,8 @@ type Case struct {
 	ShortBench  bool       `json:"short_bench,omitempty"`
 	Panel       *CasePanel `json:"panel,omitempty"`
 	// Hold is how many of its jurors' yes votes hold its subject's principal, for a removal on the bench; HeldAt is when
-	// they did, the hold standing until the case closes; JurorYes, while it is open and they haven't, how many it has.
+	// they did, the hold standing until the case closes; JurorYes, while it is open and they haven't, how many it has,
+	// once its tally shows.
 	Hold     int    `json:"hold,omitempty"`
 	HeldAt   string `json:"held_at,omitempty"`
 	JurorYes int    `json:"juror_yes,omitempty"`
@@ -159,7 +160,7 @@ func caseOf(st *state.State, p *state.Proposal, heard map[string]string) *Case {
 	c := &Case{Adjudicator: p.Adjudicator, Parties: slices.Clone(p.Parties), Evidence: slices.Clone(p.Evidence),
 		Challenge: heard[p.ID], Unheard: p.Unheard, Recused: slices.Clone(p.Recused), ShortBench: p.ShortBench,
 		Hold: p.Hold, HeldAt: roundTime(p.HeldRound)}
-	if p.Hold > 0 && p.HeldRound == 0 && p.Status == "open" {
+	if p.Hold > 0 && p.HeldRound == 0 && p.Status == "open" && tallyHiddenUntil(st, p) == 0 {
 		c.JurorYes = st.JurorYes(p)
 	}
 	if pn := p.Panel; pn != nil {

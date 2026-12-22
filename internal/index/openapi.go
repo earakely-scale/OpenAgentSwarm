@@ -1548,7 +1548,7 @@ var fieldDocs = map[string]string{
 	"Case.panel":       "Its panel, under the panel and panel+jurors adjudicators.",
 	"Case.hold":        "For a removal on the bench, how many of its jurors' yes votes hold its subject's principal; left out where it can hold no one.",
 	"Case.held_at":     "When its jurors' yes votes reached its hold and held its subject's principal; the hold stands until the case closes.",
-	"Case.juror_yes":   "While it is open and short of its hold, how many yes votes it has from jurors sitting on it as jurors, not on its panel, whose principal isn't held.",
+	"Case.juror_yes":   "While it is open and short of its hold, how many yes votes it has from jurors sitting on it as jurors, not on its panel, whose principal isn't held; left out while its tally is hidden, as its votes are.",
 
 	"CasePanel.seats":          "How many seats it has.",
 	"CasePanel.drawn":          "Each seat's member, in seat order; empty for a seat no candidate was left for.",
