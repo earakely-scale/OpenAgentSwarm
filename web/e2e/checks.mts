@@ -317,7 +317,9 @@ export async function violations(page: Page, name: string, skips?: string): Prom
   // A row the live feed brought after the page settled is still sliding in: axe measures what stays, and
   // contrastAsItArrives what a row says as it arrives.
   await settle(page);
-  const axe = new AxeBuilder({ page }).options({ rules: { "target-size": { enabled: true } } });
+  // In one pass in the page, keeping one node of each passing rule: axe's partial run hands every node of every result
+  // to a blank page to aggregate, which on a long diff in WebKit took past the test's three minutes.
+  const axe = new AxeBuilder({ page }).setLegacyMode(true).options({ resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
   if (skips) axe.exclude(skips);
   const r = await axe.analyze();
   const out: string[] = [];

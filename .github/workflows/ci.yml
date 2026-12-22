@@ -307,7 +307,7 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
       options: --user 1001
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -341,7 +341,7 @@ jobs:
           key: next-${{ hashFiles('web/package-lock.json') }}-${{ steps.day.outputs.week }}-${{ steps.day.outputs.day }}
           restore-keys: next-${{ hashFiles('web/package-lock.json') }}-${{ steps.day.outputs.week }}-
       - name: pages
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: node e2e/run.mjs ${{ matrix.modes }} -- --shard=${{ matrix.shard }}
       - name: budgets
         if: github.job == 'web-e2e-current' && strategy.job-index == 0 && (success() || failure())
@@ -402,7 +402,7 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
       options: --user 1001
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -430,7 +430,7 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
       options: --user 1001
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -461,7 +461,7 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
       options: --user 1001
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
