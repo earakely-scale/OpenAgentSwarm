@@ -610,6 +610,8 @@ func (b *Bridge) api() http.Handler {
 			Reconfirms string `json:"reconfirms"`
 			// Force sends a policy.set the committee guard refuses (committeeGuard): the person's call, from a terminal.
 			Force bool `json:"force"`
+			// Evidence names the entries a rules-7 member.remove is about, by index or id.
+			Evidence []string `json:"evidence"`
 		}
 		if err := decode(r, &in); err != nil {
 			fail(w, err)
@@ -623,6 +625,10 @@ func (b *Bridge) api() http.Handler {
 		err := CheckProposal(b.st.RulesIn(), in.Type, in.Reconfirms)
 		if err == nil && in.Reconfirms != "" {
 			in.Type, in.Value, err = b.reconfirmChangeLocked(in.Reconfirms, in.Type, in.Value)
+		}
+		var evidence []int64
+		if err == nil {
+			evidence, err = b.proposalEvidenceLocked(in.Type, in.Evidence)
 		}
 		b.mu.Unlock()
 		if err != nil {
@@ -648,6 +654,9 @@ func (b *Bridge) api() http.Handler {
 			"value": in.Value}, "rationale": in.Rationale}
 		if in.Reconfirms != "" {
 			action["reconfirms"] = in.Reconfirms // only then, so a proposal's bytes stay as before rules 4
+		}
+		if evidence != nil {
+			action["evidence"] = evidence
 		}
 		res, err := b.Send(r.Context(), action, in.Rationale, nil, "")
 		if err != nil {
@@ -1058,7 +1067,40 @@ func (b *Bridge) api() http.Handler {
 	})
 	mux.HandleFunc("GET /challenges", func(w http.ResponseWriter, r *http.Request) {
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		j(w, b.Challenges(r.Context(), limit))
+		// Rules 3's challenges, then rules 7's (reversals7.go), each marked rules 7: a swarm logs rules 7's only once
+		// it runs rules 7, after any of rules 3's, so this is one list in log order.
+		var out []any
+		for _, c := range b.Challenges(r.Context(), limit) {
+			out = append(out, c)
+		}
+		for _, c := range b.Reversals(limit) {
+			out = append(out, c)
+		}
+		if limit > 0 && len(out) > limit {
+			out = out[len(out)-limit:]
+		}
+		if out == nil {
+			out = []any{}
+		}
+		j(w, out)
+	})
+	mux.HandleFunc("POST /confirm", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Challenge string `json:"challenge"`
+		}
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		res, err := b.Confirm(r.Context(), in.Challenge)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, res)
+	})
+	mux.HandleFunc("GET /governance", func(w http.ResponseWriter, r *http.Request) {
+		j(w, b.Governance())
 	})
 	mux.HandleFunc("POST /challenge-verdict", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

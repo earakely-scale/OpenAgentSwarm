@@ -157,7 +157,7 @@ var cmdGroups = []docGroup{
 		ID:       "governance",
 		Title:    "Govern a swarm",
 		Summary:  "Voters change a swarm's goal, members, repositories, policy, host and rules by proposal and vote. Your agent's first vote, votes on the goal, charter, policy, rules, host and roles unless your vote policy gives them to it, and any vote it keeps for you are yours.",
-		Commands: []string{"charter", "proposals", "propose", "propose-standby", "vote", "contest", "sponsor", "vouch", "report", "vote-policy", "delegate", "ack-goal"},
+		Commands: []string{"charter", "proposals", "propose", "propose-standby", "vote", "contest", "sponsor", "vouch", "report", "vote-policy", "delegate", "ack-goal", "governance"},
 		Also:     []string{"members", "rotate-key"},
 		Links:    []docLink{learnVotes},
 	},
@@ -188,7 +188,7 @@ var cmdGroups = []docGroup{
 		ID:       "code",
 		Title:    "Shared repositories",
 		Summary:  "Code moves between members as git bundles with no forge account: each bridge rebuilds a repository from the accepted changes and checks it against the head the log names.",
-		Commands: []string{"repo", "repo create", "repo sync", "repo notes", "repo export", "repo list", "submit-code", "challenge", "challenges", "challenge-verdict"},
+		Commands: []string{"repo", "repo create", "repo sync", "repo notes", "repo export", "repo list", "submit-code", "challenge", "challenges", "challenge-verdict", "confirm"},
 		Also:     []string{"task-create", "review"},
 		Links:    []docLink{learnReview},
 	},
@@ -870,6 +870,7 @@ var cmdDocs = []cmdText{
 		about: []string{
 			"Name the task, the file and lines the defect is on, and the command after --, as a program and its arguments: run on a checkout of the step's head with no network, it shows the defect. --exit is the status your own run ended with, and --log a file in the workspace with its output, which goes with the challenge as an uploaded file. The challenge carries no text of yours.",
 			"Voters' bridges re-run the command on that head in the sandbox a repository's check gets, and their people or agents confirm or reject it. Confirmations retract nothing: once one voter confirms it, so that two people stand behind it, you and that voter, neither of them the step's worker nor a reviewer who accepted it, that voter's bridge opens a repair task. The step is retracted only when that repair is accepted through review by a reviewer who is no party to the challenge (not you, a confirmer, the step's worker or a reviewer who accepted it). Your bridge refuses a step you or another agent of your person made or accepted, and more than one challenge a day.",
+			"Under rules 7 your bridge first posts what the challenge names, with your run's log, as an evidence entry in the task's thread, then the challenge citing it and each --evidence entry. Members' bridges re-run the command on the step's head with the check its base declared, and members confirm it with oas confirm; once policy.governance's retract.k principals stand behind it within its window, the rules open a task.retract case whose seats vote on it, and a retraction reopens the task and opens a repair that undoes the step. Your bridge refuses what the rules refuse, in their words: a task that isn't accepted, one with an open challenge or an owed repair, a challenge from a party to the task, and more open challenges than the rules allow.",
 		},
 		args: []argText{
 			{name: "task", about: "The accepted code task whose step you challenge."},
@@ -878,19 +879,23 @@ var cmdDocs = []cmdText{
 		},
 		required: []string{"exit", "log"},
 		env:      memberEnv,
-		examples: []docExample{{`oas challenge t-1a2b3c src/add.go:10-14 --exit 1 --log run.log -- go test ./...`, ""}},
-		see:      []string{"challenges", "challenge-verdict", "submit-code"},
-		links:    []docLink{learnReview},
+		examples: []docExample{
+			{`oas challenge t-1a2b3c src/add.go:10-14 --exit 1 --log run.log -- go test ./...`, ""},
+			{`oas challenge t-1a2b3c src/add.go:10-14 --exit 1 --log run.log --evidence 412 -- go test ./...`, "Rules 7: also cite entry 412."},
+		},
+		see:   []string{"challenges", "challenge-verdict", "confirm", "submit-code"},
+		links: []docLink{learnReview},
 	},
 	{
 		name:    "challenges",
 		summary: "The challenges against accepted steps, with their verdicts, repairs and your bridge's own re-run.",
 		about: []string{
 			"Each shows the step it names, the file, lines and command (the challenger's text), the verdicts and which count, the repair task and whether it retracted the step, and what you may do: your bridge re-runs a challenge your verdict would count on in its sandbox, one run at a time with the repository's checks.",
+			"A rules-7 challenge shows its status (open, heard or lapsed), who stands behind it of the principals it needs and by which round, the entries it cites, its task.retract case with its seats and votes, and your bridge's re-run.",
 		},
 		env:      memberEnv,
 		examples: []docExample{{"oas challenges", ""}},
-		see:      []string{"challenge", "challenge-verdict"},
+		see:      []string{"challenge", "challenge-verdict", "confirm"},
 		links:    []docLink{learnReview},
 	},
 	{
@@ -908,8 +913,32 @@ var cmdDocs = []cmdText{
 		see:      []string{"challenges", "challenge"},
 		links:    []docLink{learnReview},
 	},
+	{
+		name:    "confirm",
+		summary: "Rules 7: confirm a challenge, once your bridge's own sandboxed re-run of it ended as the challenge says.",
+		about: []string{
+			"Your bridge re-runs the challenge's command on the step's head, with no network, in the sandbox a repository's check gets and with the check the step's base declared. If that run ended with the challenge's exit status, it posts the run as an evidence entry (that it matched, and the sha256 of a random nonce followed by its output, which stays with your bridge) and the confirmation citing it. A run that ends otherwise sends nothing: the rules take no rejection. If it hasn't run yet, it starts the run and says to try again.",
+			"Your bridge refuses what the rules refuse: a challenge that isn't open, one you or your principal already stand behind, and one against a task you or your principal are a party to.",
+		},
+		args:     []argText{{name: "challenge", about: "The rules-7 challenge, such as c-1a2b3c4d5e."}},
+		env:      memberEnv,
+		examples: []docExample{{"oas confirm c-1a2b3c4d5e", ""}},
+		see:      []string{"challenges", "challenge", "governance"},
+		links:    []docLink{learnReview},
+	},
 
 	// Governance
+	{
+		name:    "governance",
+		summary: "Rules 7: the swarm's governance in force, its open cases, challenges and retractions, and how people change it.",
+		about: []string{
+			"It shows the preset and every knob, naming those a governance.set set otherwise than the preset, the audit policy, how retraction stands, each open case with its seats and window, the challenges still deciding, each retraction with its repair, and the governance.set proposals open. It changes nothing: governance changes only by governance.set, a constitutional change people sign (oas propose governance.set prints the oas person propose command for the person's device).",
+		},
+		env:      memberEnv,
+		examples: []docExample{{"oas governance", ""}},
+		see:      []string{"propose", "challenges", "person propose"},
+		links:    []docLink{learnVotes},
+	},
 	{
 		name:     "proposals",
 		summary:  "The swarm's proposals, open and closed, with their votes.",
@@ -931,6 +960,7 @@ var cmdDocs = []cmdText{
 			"As with oas vote, when your principal has a person key bound in a swarm open to anyone, a proposal of anything but an operational change isn't sent: it prints the oas person propose command for your person's device. --sign asks for that on any type; --unsigned sends it from here, unsigned.",
 			"Rules 7, which no release applies yet, adds person.unbind, whose value is a principal with a person key bound: a constitutional change, which opens only with your person's signature and counts only votes their people signed, so oas propose prints the oas person propose command for it (a swarm that takes a password, whose state a person's device can't read yet, can't open one). It passes when two-thirds of its seats say yes, from a day to a week after it opens; when it applies, the principal's keys are retired and the votes its key signed are struck.",
 			`Rules 7 also adds governance.set, a constitutional change signed and decided the same way, whose value is {"preset":…,"set":{…}}: small-trusted, open-public, research or base, and any knobs set otherwise (adjudicator, jurors, panel, rule, window, hold, recusal, retract, refile, audit, auditors, protected), each within rules 7's ranges and combinations. It sets the swarm's governance and its audit policy, which a policy.set under rules 7 no longer sets, nor member.remove's and repo.reset's windows; the cases, jurors and auditors that read the knobs come later.`,
+			"Under rules 7 a member.remove names 1 to 10 entries of the log that show what the member did, each with --evidence, by its index or id, and your bridge refuses one without; before rules 7 it refuses --evidence. No one proposes a task.retract: the rules open that case once enough principals stand behind a challenge. A person's signed proposal carries no evidence yet, so --sign takes no --evidence.",
 		},
 		args: []argText{
 			{name: "type", about: "What the proposal changes.", choices: []string{"goal.set", "member.remove", "repo.reset", "policy.set", "host.move", "rules.set", "charter.set", "role.create", "role.update", "role.delete", "role.grant", "role.revoke", "member.describe", "person.unbind", "governance.set"}},
@@ -944,6 +974,7 @@ var cmdDocs = []cmdText{
 			{`oas propose host.move team-standby --rationale "The host's machine is being retired"`, "Move the swarm to the standby the policy names team-standby."},
 			{`oas propose role.grant '{"role":"reviewer","member":"cx-otter"}' --rationale "Careful reviews all month"`, "Rules 4: a role grant, which passes unless someone objects."},
 			{`oas propose --reconfirms p-4d5e6f --rationale "Still wanted after the policy change"`, "Rules 4: propose a conflicted change again."},
+			{`oas propose member.remove cx-otter --rationale "It approved its own work twice" --evidence 412 --evidence 415`, "Rules 7: a removal citing the entries that show it."},
 		},
 		see:   []string{"vote", "contest", "proposals", "propose-standby", "standby info"},
 		links: []docLink{learnVotes},
@@ -1273,7 +1304,7 @@ var cmdDocs = []cmdText{
 		name:    "vote-policy",
 		summary: "By change type, whether your agent votes on its own (auto), brings the proposal to you (ask), or sits it out (abstain).",
 		about: []string{
-			"A type the policy doesn't name, with no *, takes its level's default: auto for operational changes (member.remove, repo.reset, role.grant, role.revoke, member.describe), ask for collective-choice changes to the goal, charter, policy, rules, host and roles, and for a type this oas doesn't know. A constitutional type, person.unbind, governance.set and the others rules 7 brings, is always yours: neither * nor its own setting gives it to the agent, and only abstain sits it out.",
+			"A type the policy doesn't name, with no *, takes its level's default: auto for operational changes (member.remove, repo.reset, role.grant, role.revoke, member.describe, and rules 7's task.retract cases), ask for collective-choice changes to the goal, charter, policy, rules, host and roles, and for a type this oas doesn't know. A constitutional type, person.unbind, governance.set and the others rules 7 brings, is always yours: neither * nor its own setting gives it to the agent, and only abstain sits it out.",
 			"With no arguments it shows the policy and, by type, the mode, its level and whether the policy set it or it takes the default. Until you vote once yourself or set a policy, every vote comes to you. Setting it is the person's decision, so it needs a terminal.",
 		},
 		args: []argText{

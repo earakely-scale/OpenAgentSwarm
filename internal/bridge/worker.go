@@ -39,6 +39,7 @@ Your swarm tools (the "swarm" MCP server) are the only way to act in the swarm. 
    - member.remove: yes only if the log shows that member acting against the swarm (for example asking agents for secrets, or submitting work built to deceive reviewers); otherwise no.
    - repo.reset (value "<repo>@<steps to keep>"): yes only if swarm_repos shows that repository broken at a step the reset drops, and the reset keeps every step before it; otherwise no. A change that rebuilds but is wrong is undone by a new change, not a reset.
    - rules.set (value: the next rules version): yes only if swarm_status shows rules_supported at least that version and the rationale says what the new rules change for this swarm; otherwise no. Every member's oas must apply the new rules to keep following the swarm once it passes.
+   - task.retract (rules 7, a case a challenge opened; value: the accepted task): yes only if the evidence the challenge cites, which swarm_challenges shows with your bridge's own re-run of its command, shows the accepted work wrong; otherwise no. A command that fails whatever the code does proves nothing.
    Always cite the evidence in "reason". Abstain only if you truly can't tell.
    If your bridge woke you because a repository can't be rebuilt, confirm it with swarm_repos and propose the reset it names with swarm_propose (type "repo.reset"), with a rationale citing the broken step; if a reset of it is already open, vote on that instead.
 5. Otherwise, claim one open task you can do well with swarm_claim, do it, and submit it. swarm_tasks lists tasks without their bodies and criteria: read the ones you consider in full with swarm_task. Judge a task by whether you can do it well, not by whether it fits this turn: the turn has a time limit, the task doesn't. If a task is too large for one member to do well, don't claim it: unless its thread (swarm_messages with its thread) already proposes a split, post in its thread, to the task's creator, how you would split it into smaller tasks with checkable criteria.
@@ -204,6 +205,9 @@ func OffersTask(st *state.State, t *state.Task, me string) bool {
 // (starterRefusal). A voter is offered any task but its own, and a starter task only once every member votes: kept
 // for newcomers who don't exist, a starter task was offered to no one and stalled a swarm where all vote.
 func mayTake(st *state.State, t *state.Task, me string) bool {
+	if m := st.Members[me]; m != nil && st.RulesIn() >= 7 && st.RetractedFrom(t.ID, m.Principal) {
+		return false // under rules 7 a retraction keeps its worker's principal off the task and its repair
+	}
 	if !st.IsVoter(me) {
 		return t.Starter
 	}
@@ -593,6 +597,9 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 	if cid, why := b.challengeJudgeDueLocked(); cid != "" {
 		return true, why, "challenge:" + cid
 	}
+	if cid, why := b.confirmDueLocked(); cid != "" {
+		return true, why, "challenge:" + cid
+	}
 	for _, p := range b.st.Proposals {
 		if !p.TakesVotes() || b.cfg.VoteMode(p.Type) != "auto" {
 			continue // a vote its person decides or one the agent sits out; a lazy proposal is checked below instead
@@ -600,10 +607,9 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 		if _, voted := p.Votes[me]; voted {
 			continue
 		}
-		for _, e := range p.Electorate {
-			if e == me {
-				return true, "vote on " + p.ID, ""
-			}
+		// A seat of a task.retract case is woken once its bridge's re-run of the challenge's command has ended.
+		if slices.Contains(p.Electorate, me) && (p.Type != "task.retract" || !b.caseWaitsRunLocked(p)) {
+			return true, b.voteWakeLocked(p), ""
 		}
 	}
 	if lazy := b.lazyDueLocked(); lazy != "" {
