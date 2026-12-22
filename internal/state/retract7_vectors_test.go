@@ -12,9 +12,9 @@ import (
 
 // Rules 7's challenges and task.retract (retract7.go): the vectors here drive task.challenge and task.confirm to each
 // boundary: k reached and one short, the confirm window's last round and the lapse past it, who may stand behind a
-// challenge, evidence, the filing cap, one challenge or case per task, retraction off, a cited task, and a case
-// applied, passed, dismissed, unheard and conflicted, with a code task's repair. vectors45_test.go writes their logs to
-// conformance/state7/retract/.
+// challenge, evidence, the filing cap, one challenge or case per task, retraction off, a cited task, a case applied,
+// passed, dismissed, unheard and conflicted, with a code task's repair, and a case's rule by its adjudicator.
+// vectors45_test.go writes their logs to conformance/state7/retract/.
 
 func retractKey(name string) persontest.Signer { return personKey("r7 " + name) }
 
@@ -108,6 +108,23 @@ func (w *pw) decideCase(pid, choice string) {
 		}
 	}
 	w.forced(w.p(pid).MinRound)
+}
+
+// split has a quorum of case pid's seats vote yes and the others no: a majority, short of two-thirds.
+func (w *pw) split(pid string) {
+	w.t.Helper()
+	seats := w.voters(pid)
+	yes := Quorum(len(seats))
+	if no := len(seats) - yes; yes <= no || yes >= 2*no {
+		w.t.Fatalf("%d seats split %d to %d: not a majority short of two-thirds", len(seats), yes, no)
+	}
+	for i, a := range seats {
+		choice := "no"
+		if i < yes {
+			choice = "yes"
+		}
+		mustOK(w.t, w.vote(a, pid, choice))
+	}
 }
 
 func retractVectors() []vector {
@@ -470,6 +487,57 @@ func retractVectors() []vector {
 			f.final()
 			w.want(pid, "applied")
 			w.heard(w.challenged(o[0], ts[3]))
+		}},
+		{"retract/under the electorate adjudicator a case decides by the governance's rule, majority here, and keeps " +
+			"it when the rule changes", func(c *vctx) {
+			w := c.retractWorld(9, 0)
+			retract, window := Retract{K: 1, ConfirmRounds: DayRounds}, Window{Min: 2 * DayRounds, Max: 3 * DayRounds}
+			w.govern(gov("base", map[string]any{"rule": "majority", "retract": retract, "window": window}))
+			tid := w.done(w.by["m00"])
+			o := w.outsiders(tid)
+			pid := w.heard(w.challenged(o[0], tid))
+			if p := w.p(pid); p.Rule != ruleMajority || p.Adjudicator != "electorate" {
+				c.t.Fatalf("the case: rule %s, adjudicator %s", p.Rule, p.Adjudicator)
+			}
+			w.split(pid)
+			w.govern(gov("base", map[string]any{"retract": retract, "window": window}))
+			if w.st.Policy.Governance.Rule != ruleMargin {
+				c.t.Fatalf("the governance's rule is %s", w.st.Policy.Governance.Rule)
+			}
+			w.want(pid, "open")
+			w.forced(w.p(pid).MinRound)
+			w.want(pid, "applied")
+			if t := w.st.Tasks[tid]; t.Status != "open" || len(t.Retractions) != 1 {
+				c.t.Fatalf("the task the majority retracted: %+v", t)
+			}
+		}},
+		{"retract/under a jurors or a panel adjudicator, with no juror or panel to sit yet, a case is a short " +
+			"bench's, two-thirds, whatever the governance's rule", func(c *vctx) {
+			w := c.retractWorld(9, 0)
+			retract := Retract{K: 1, ConfirmRounds: DayRounds}
+			w.govern(gov("small-trusted", map[string]any{"retract": retract}))
+			if g := w.st.Policy.Governance; g.Adjudicator != "jurors" || g.Rule != ruleMajority {
+				c.t.Fatalf("the governance: %+v", g)
+			}
+			t1, t2 := w.done(w.by["m00"]), w.done(w.by["m00"])
+			o := w.outsiders(t1, t2)
+			for _, tid := range []string{t1, t2} {
+				if tid == t2 {
+					w.govern(gov("base", map[string]any{"adjudicator": "panel", "panel": 5, "rule": "majority",
+						"refile": map[string]any{"max": 1, "rounds": DayRounds}, "retract": retract}))
+				}
+				pid := w.heard(w.challenged(o[0], tid))
+				if p := w.p(pid); p.Rule != ruleMargin || p.Adjudicator != "electorate" {
+					c.t.Fatalf("the case under %s: rule %s, adjudicator %s", w.st.Policy.Governance.Adjudicator,
+						p.Rule, p.Adjudicator)
+				}
+				w.split(pid)
+				w.forced(w.p(pid).MinRound)
+				w.want(pid, "rejected")
+				if p := w.p(pid); p.Unheard || w.st.Tasks[tid].Status != "accepted" {
+					c.t.Fatalf("the case a majority short of two-thirds voted for: %s", p.Result)
+				}
+			}
 		}},
 	}
 }

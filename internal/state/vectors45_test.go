@@ -160,7 +160,8 @@ func vectorGroups() []vectorGroup {
 			"takes over"},
 		{"retract", 7, retractVectors, "rules 7's challenges and task.retract: k reached and one short, the confirm " +
 			"window and the lapse past it, who stands behind a challenge, evidence, the filing cap, retraction off, " +
-			"a cited task, and cases applied, passed, dismissed, unheard and conflicted, with a code task's repair"},
+			"a cited task, cases applied, passed, dismissed, unheard and conflicted, with a code task's repair, and a " +
+			"case's rule by its adjudicator"},
 	}
 }
 

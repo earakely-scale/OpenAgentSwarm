@@ -2627,10 +2627,10 @@ alone needs a `refile` with `max` at most 1. Applied, it sets `policy.audit`, ab
 "retract", "refile", "auditors", "protected"}`: `overrides` the knobs whose value differs from the preset's, in that
 order with `audit` after `refile` and compared with rules 5's defaults filled in, omitted when none; `refile` omitted
 for none and `protected` when empty. On the base with no knob set otherwise and no path protected
-`policy.governance` is absent, as in a swarm that never voted one. Challenges read `retract`, and their cases `window`
-(below). The other knobs are stored and checked so far: rules 7's later pieces, panels, jurors, holds, refiling,
-recusal, fair resets, auditors and the checker floor, read them, and until they are built every case is seated and
-decided as on the base.
+`policy.governance` is absent, as in a swarm that never voted one. Challenges read `retract`, and their cases
+`window`, `adjudicator` and `rule` (below). The other knobs are stored and checked so far: rules 7's later pieces,
+panels, jurors, holds, refiling, recusal, fair resets, auditors and the checker floor, read them, and until they are
+built a case whose adjudicator would draw a panel or seat jurors sits as a short bench does.
 
 **Policy under rules 7.** A `policy.set` refuses `audit`, which only `governance.set` sets, and a `windows` entry for
 `member.remove` or `repo.reset`, the case types; the constitutional types and `task.retract` have no window a policy
@@ -2689,14 +2689,16 @@ a repository reset.
 short form, `value` the task, `proposer` the challenger and `thread` the entry. The challenge becomes `heard`, with
 `case` the proposal's id. `proposal.create` never opens one, and one case per task is open at a time. The case records
 `adjudicator` (`electorate`), `parties` (the principals behind the challenge, the worker's and each accepting
-reviewer's, sorted) and `evidence` (the challenge's). Until panels and jurors are built, every case is seated as a
-short bench is: `member.remove`'s seats, custodial and unvouched principals left out, less the parties' agents. A
-case left with no seat is refused, and with it the entry. A party's vote is refused. Its rule is two-thirds, its
-window the governance's `window`, and it is decided as any rules-4 proposal, with the late quorum's extension. Its
-precondition leaf is `task/<id>` = `{"status", "submission"}`, so a case whose task changed meanwhile, by a reset for
-one, is conflicted. A case rejected at `max_round` with neither yes nor no at a quorum of its seats, Q of all of them,
-is unheard: `unheard` true, result `unheard: <answered> of <seats> seats voted`. Any other rejection reads `yes Y, no
-Z`.
+reviewer's, sorted) and `evidence` (the challenge's). Its seats are `member.remove`'s, custodial and unvouched
+principals left out, less the parties' agents. A case left with no seat is refused, and with it the entry. A party's
+vote is refused. Under the `electorate` adjudicator those seats are the whole bench, and its rule is the governance's
+`rule`, majority or two-thirds. Under `jurors` and `panel+jurors` no juror can be seated yet, and under `panel` no panel
+drawn, so such a case sits as a short bench does, two-thirds, and still records `adjudicator` `electorate`, who seats
+it. A case keeps the rule it opened with, whatever governance comes later. Its window is the governance's `window`, and
+it is decided as any rules-4 proposal, with the late quorum's extension. Its precondition leaf is `task/<id>` =
+`{"status", "submission"}`, so a case whose task changed meanwhile, by a reset for one, is conflicted. A case rejected
+at `max_round` with neither yes nor no at a quorum of its seats, Q of all of them, is unheard: `unheard` true, result
+`unheard: <answered> of <seats> seats voted`. Any other rejection reads `yes Y, no Z`.
 
 **An applied retraction** reopens the task, with its claim, submission, reviewer and draw cleared. It takes back its
 worker's `accepted` count and the credit the accept gave, as a reset does, and moves records as a reset's first

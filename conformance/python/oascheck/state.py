@@ -4686,14 +4686,15 @@ class State:
 
     def open_case(self, index, eid, c):
         """Opens challenge c's task.retract case at the entry eid, with the challenger as its filer and the parties
-        left out of its seats, and returns its id; a case no seat could pass is refused, and with it the entry."""
+        left out of its seats, deciding by the governance's rule under the electorate adjudicator and else as a short
+        bench (two-thirds), and returns its id; a case no seat could pass is refused, and with it the entry."""
         t = self.tasks[c["task"]]
         parties = sorted(set(self.behind(c) + self.task_parties(t)))
-        w = self.policy["governance"]["window"]
-        mn, mx = w["min"], w["max"]
+        g = self.policy["governance"]
+        mn, mx = g["window"]["min"], g["window"]["max"]
         pid = "p-" + eid[7:17]
         p = self.new_proposal(pid, "task.retract", t["id"], "", self.members[c["by"]], eid)
-        p.update(rule=TWO_THIRDS, opened_entry=index, min_round=sat(self.round, mn), max_round=sat(self.round, mx),
+        p.update(rule=g["rule"] if g["adjudicator"] == "electorate" else TWO_THIRDS, opened_entry=index, min_round=sat(self.round, mn), max_round=sat(self.round, mx),
                  preconditions={k: self.leaf_hash(k) for k in self.leaf_keys("task.retract", t["id"])},
                  adjudicator="electorate", parties=parties, evidence=list(c["evidence"]))
         agents, dormant, _ = self.electorate4("task.retract", "", p["min_round"])

@@ -421,14 +421,17 @@ audit is its only second look.
 **As built** (challenges and `task.retract`; [protocol.md](../protocol.md#challenges-and-taskretract-rules-7) has the
 details). `evidence` names entries by log index, which a replica checks against the citing entry's own index: the state
 keeps no entry ids. A challenge's id is `c-` and its entry's short id, its case's `p-` and the entry's that opened it,
-and the repair's `t-` and the case's. Until panels and jurors are built every case sits as a short bench does, its
-window the governance's. A case records `adjudicator`, `parties` and `evidence`, and `unheard` when it is. A challenge
-lapses at the first tick past its `close_round`, with retraction on or off, and also when a reset takes its task's
-accept back. A member's three filings are its open challenges and its cases open or passed. A task accepted on a child's
-citation can't be challenged: its work is the child's, which retracts it there (`task.uncite` is the federation
-floor's). A dismissed or unheard case doesn't stop a new challenge of the task: the refiling cap comes with the
-adjudicators' piece. A repository owes each repair not accepted, so a reset that takes a repair's accept back owes it
-again. The bridges' earlier `task.challenge`, which names no `evidence`, is refused under rules 7.
+and the repair's `t-` and the case's. Under the electorate adjudicator a case's seats are the electorate less the
+parties, which is the whole bench, and its rule is the governance's `rule`. Until jurors and panels are built, a case
+under `jurors`, `panel+jurors` or `panel` sits as a short bench does, two-thirds, and records `adjudicator`
+`electorate`, who seats it. A case keeps the rule and window it opened with. A case records `adjudicator`, `parties` and
+`evidence`, and `unheard` when it is. A challenge lapses at the first tick past its `close_round`, with retraction on or
+off, and also when a reset takes its task's accept back. A member's three filings are its open challenges and its cases
+open or passed. A task accepted on a child's citation can't be challenged: its work is the child's, which retracts it
+there (`task.uncite` is the federation floor's). A dismissed or unheard case doesn't stop a new challenge of the task:
+the refiling cap comes with the adjudicators' piece. A repository owes each repair not accepted, so a reset that takes a
+repair's accept back owes it again. The bridges' earlier `task.challenge`, which names no `evidence`, is refused under
+rules 7.
 
 ### Fair resets
 

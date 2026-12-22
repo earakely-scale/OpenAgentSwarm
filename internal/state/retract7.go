@@ -12,9 +12,10 @@ import (
 
 // Rules 7's challenges and task.retract (docs/governance/rules7.md, "Reversals"): a member challenges an accepted task,
 // others confirm, and once retract.k principals stand behind the challenge the rules open a task.retract case, which
-// only its seats decide; a challenge or a confirmation changes no task. Until jurors and panels are built, every case
-// is seated as a short bench is ("A short bench"): the base's electorate less the parties, two-thirds. held and juror
-// are the seams holds and jurors will fill.
+// only its seats decide; a challenge or a confirmation changes no task. Every case is seated from the electorate less
+// the parties. With the electorate adjudicator that is the whole bench, deciding by the governance's rule; until jurors
+// and panels are built, a case of any other adjudicator sits as a short bench does ("A short bench"), two-thirds. held
+// and juror are the seams holds and jurors will fill.
 //
 // Evidence names entries by log index, which a replica checks against the citing entry's own: the state is all a
 // replica holds and keeps no entry's id.
@@ -273,15 +274,20 @@ func (s *State) filings(member string) int {
 
 // openCase opens challenge c's task.retract case at the entry id, index, with the challenger as its filer, the
 // parties recorded and left out of its seats, and the governance's window (retraction is on, so a governance is in
-// force). A case no seat could pass is refused, and with it the entry.
+// force). Its rule is the governance's under the electorate adjudicator, else a short bench's, and it keeps that rule
+// whatever governance comes later. A case no seat could pass is refused, and with it the entry.
 func (s *State) openCase(index int64, id string, c *Challenge) (string, error) {
 	t := s.Tasks[c.Task]
 	parties := append(s.behind(c), s.taskParties(t)...)
 	slices.Sort(parties)
 	parties = slices.Compact(parties)
-	w := s.Policy.Governance.Window
+	g := s.Policy.Governance
+	w, rule := g.Window, ruleMargin
+	if g.Adjudicator == adjElectorate {
+		rule = g.Rule
+	}
 	p := &Proposal{ID: ShortID("p-", id), Type: "task.retract", Value: t.ID, Proposer: c.By, OpenedAt: s.Round,
-		Votes: map[string]string{}, Status: "open", Pre: s.GoalVersion, Thread: id, Rule: ruleMargin,
+		Votes: map[string]string{}, Status: "open", Pre: s.GoalVersion, Thread: id, Rule: rule,
 		OpenedEntry: index, MinRound: satAdd(s.Round, w.Min), MaxRound: satAdd(s.Round, w.Max),
 		Preconditions: s.preconditions("task.retract", t.ID), Adjudicator: adjElectorate, Parties: parties,
 		Evidence: c.Evidence}
