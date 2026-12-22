@@ -435,7 +435,16 @@ async function main() {
   const reads = async (name) => (await (await fetch(`${INDEX}/_count`)).json()).endpoints[name] ?? 0;
   const hex = () => Array.from({ length: 40 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
   const heavyReads = async () => (await reads("/v1/swarms/:id/search")) + (await reads("/v1/swarms/:id/repos/:repo/commits/:x"));
-  const searched = await heavyReads();
+  // The searches above answer by their budgets, leaving index reads they started to run on until the site's timeout
+  // for one, and a busy index may count those late: count from when none is left, past that timeout and a quiet second.
+  const readTimeout = Math.max(...["find.ts", "api.ts"].map((f) => Number(/^const TIMEOUT_MS = (\d+);/m.exec(readFileSync(join(WEB, "lib", f), "utf8"))[1])));
+  const earlyReads = await heavyReads();
+  let searched = earlyReads;
+  for (let since = performance.now(), quiet = since; performance.now() - since < 20_000 && (performance.now() - since < readTimeout || performance.now() - quiet < 1000); ) {
+    await new Promise((r) => setTimeout(r, 250));
+    const n = await heavyReads();
+    if (n !== searched) [searched, quiet] = [n, performance.now()];
+  }
   const t0v1 = performance.now();
   const busted = await Promise.all(Array.from({ length: 80 }, (_, i) => send({ path: `/v1/swarms/${id}/search?q=lemma&bust=${i}`, headers: { "x-real-ip": "198.51.100.4" } })));
   const lemma = `/v1/swarms/${id}/search?q=lemma`;
@@ -449,7 +458,7 @@ async function main() {
   const [, heavyRate, heavyBurst] = /HEAVY = upstreamGate\(\{ rate: \d+, burst: \d+ \}, \{ rate: (\d+), burst: (\d+) \}\)/.exec(readFileSync(join(WEB, "app", "v1", "[...path]", "route.ts"), "utf8")).map(Number);
   const v1allowed = heavyBurst + Math.ceil(((performance.now() - t0v1) / 1000) * heavyRate) + 2;
   if (passed > v1allowed) failures.push(`460 heavy reads of /v1 at once reached the index ${passed} times, past the ${v1allowed} its buckets allow`);
-  console.log(`\nfuzz: 460 heavy reads of /v1 at once reached the index ${passed} times (its buckets allowed ${v1allowed})`);
+  console.log(`\nfuzz: 460 heavy reads of /v1 at once reached the index ${passed} times (its buckets allowed ${v1allowed}; ${searched - earlyReads} late reads of the searches before were left out)`);
 
   // Made-up members, commits and paths of a listed swarm: read only within their shared budget, and past it turned away
   // uncached, never a 404. The newcomer on newborn is real but in none of its shared reads yet: asked of the index first
