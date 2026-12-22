@@ -861,7 +861,7 @@ export function build(now = new Date(), { scale = false } = {}) {
       const hidden = !!p.tally_hidden_until_round;
       const choices = [...signed.keys()].map((m) => ballots.find((b) => b.member === m).choice);
       const count = (c) => (hidden ? 0 : choices.filter((x) => x === c).length);
-      p.people = { constitutional: false, proposed_by_person: p === byPeople, seats: persons.length, yes: count("yes"), no: count("no"), abstain: count("abstain") };
+      p.people = { constitutional: false, proposed_by_person: p === byPeople, seats: persons.length, yes: count("yes"), no: count("no"), abstain: count("abstain"), checked_by: "index" };
       if (p.status !== "open") p.people.decided_by = p === byPeople ? "people" : "agents";
     }
     s.peopleLog = {

@@ -117,6 +117,9 @@ export type ProposalPeople = {
   no: number;
   abstain: number;
   decided_by?: "people" | "agents";
+  /** Who checked its seats and signatures: its rules when it opened under rules 7, this index before; absent from an
+   * index from before it said. */
+  checked_by?: "index" | "rules";
 };
 
 /** A swarm's people: the principals whose person key its log binds, as the index or, from rules 7, the rules check them. */
