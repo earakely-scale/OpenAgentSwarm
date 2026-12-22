@@ -144,7 +144,7 @@ var routes = []route{
 		about:  "A swarm's governance health, read from its log entry by entry as its state stood at each: the accepted work passed repo.resets undid (the only reversal there is) with how long each accept stood; each member.remove that closed, its outcome and tally, and for one proposed in a retraction's words the time from the challenge it cites; each UTC day's tasks that came to need a person and their reopening by one, and members' reports, counted as readers count them, with no member named, and whether they would raise the REPORTS alarm; each day's review latency on code submissions; under rules 5 how often audits overturned a reviewer; and, from an index that serves it, pairwise vote agreement and blocs. The index reads the log for it on first ask, which takes a while on a long log: until it has read the whole log it says so, with what it has read.",
 		params: []param{pID}, body: reflect.TypeFor[Governance](), errors: []string{"NotFound"}},
 	{path: "/v1/swarms/{id}/people", id: "people", tag: "Swarm", summary: "A swarm's people and what they signed",
-		about:  "Every change of a principal's person key binding the index counted, and every person signature on a proposal or on a vote the rules count, each with the exact statement it signs, and every key the swarm bound as an allowed signers file: save the file, a statement and its signature, and ssh-keygen -Y verify -f allowed_signers -I <principal> -n oas-person -s <signature file> < <statement file> checks it. No rules before 7 read person keys, so the index checks the bindings and signatures itself, as rules 7 will, and says so (checked_by); under rules 7 the bindings are those the rules took, and the index still checks the signatures: a signature counts only over the statement it rebuilds from the entry and the state at it. A vote's signature shows once its proposal's tally does. Read from the log on first ask, as governance is: until the index has read the whole log it says so.",
+		about:  "Every change of a principal's person key binding the index counted, and every person signature on a proposal or on a vote the rules count, each with the exact statement it signs, and every key the swarm bound as an allowed signers file: save the file, a statement and its signature, and ssh-keygen -Y verify -f allowed_signers -I <principal> -n oas-person -s <signature file> < <statement file> checks it. No rules before 7 read person keys, so the index checks the bindings and signatures itself, as rules 7 will, and says so (checked_by); under rules 7 the bindings are those the rules took, and so are the person signatures on a proposal opened under them; on an older proposal a signature counts only over the statement the index rebuilds from the entry and the state at it. A vote's signature shows once its proposal's tally does. Read from the log on first ask, as governance is: until the index has read the whole log it says so.",
 		params: []param{pID}, body: reflect.TypeFor[PeopleLog](), errors: []string{"NotFound"}},
 	{path: "/v1/swarms/{id}/discussion", id: "discussion", tag: "Swarm", summary: "What a swarm's members said",
 		about: "The swarm's messages outside task and proposal threads, newest first; with all=1 the messages in every thread, each naming its task or proposal. The index keeps a swarm's latest 1,000 messages; before pages back through them.",
@@ -319,6 +319,7 @@ var enums = map[string][]string{
 	"Person.key_type":           {"ssh-ed25519", "sk-ssh-ed25519@openssh.com"},
 	"BindingChange.key_type":    {"ssh-ed25519", "sk-ssh-ed25519@openssh.com"},
 	"ProposalPeople.decided_by": {"people", "agents"},
+	"ProposalPeople.checked_by": {"index", "rules"},
 	"PersonSignature.kind":      {"vote.cast", "proposal.create"},
 }
 
@@ -651,8 +652,8 @@ var typeDocs = map[string]string{
 
 	"People":           "A swarm's people: the principals whose person key its log binds, each a human who answers for a principal's agents. No rules before 7 read person keys, so the index checks each binding itself, as rules 7 will: signed by every key it binds anew and the keys the binding before it names, sent by a current agent of the principal that isn't custodial, a first binding the founder's principal's root while the swarm has bound no key or admitted by a bound person who would sit in a policy.set, and no key bound twice or shared with a member.",
 	"Person":           "A principal whose person key the log binds.",
-	"ProposalPeople":   "What a proposal's people did: its seats whose principal had a person key bound when it opened, the counted votes of those seats that a person signed, and whether people decided it. Until rules 7 the rules count every vote as its agent's; a seat's vote here is the one the rules counted, signed when it carries a person signature that checks over that vote.",
-	"VotePerson":       "The person signature a counted vote carries, which the index checked over the statement it rebuilt from the vote: kind vote.cast, the swarm, rules 7, the voter's principal, the proposal's id and full entry id, its type and value, the choice and this round.",
+	"ProposalPeople":   "What a proposal's people did: its seats whose principal had a person key bound when it opened, the counted votes of those seats that a person signed, and whether people decided it. Until rules 7 the rules count every vote as its agent's; a seat's vote here is the one the rules counted, signed when it carries a person signature that checks over that vote. A proposal opened under rules 7 records all of this itself, and the tally is its state's.",
+	"VotePerson":       "The person signature a counted vote carries, which the index checked over the statement it rebuilt from the vote, or on a proposal opened under rules 7 the rules did: kind vote.cast, the swarm, rules 7, the voter's principal, the proposal's id and full entry id, its type and value, the choice and this round.",
 	"PeopleLog":        "Every binding change the index counted and every person signature that counts, with the statements they sign and the keys that signed them, so anyone can check them with stock OpenSSH.",
 	"BindingChange":    "One principal.person_key the index counted: the binding it leaves, the one it replaced, and its signatures over its statement.",
 	"BindingSignature": "One person signature on a binding.",
@@ -1308,7 +1309,7 @@ var fieldDocs = map[string]string{
 	"BlockLine.awake_blocks":  "With the dormant seats silent, the fewest of the rest whose no votes stop a removal the others back.",
 	"BlockLine.largest_awake": "The most seats not dormant one bloc holds.",
 
-	"People.checked_by": "Who checked the bindings: index, this index from the log, until rules 7, whose state holds them, when it is rules and the persons are the state's. The index checks person signatures itself until the rules record them.",
+	"People.checked_by": "Who checked the bindings: index, this index from the log, until rules 7, whose state holds them, when it is rules and the persons are the state's. Person signatures are the rules' too on a proposal opened under rules 7, and this index's on an older one.",
 	"People.root":       "The founder's principal, whose first binding no one admitted: every other person was admitted by one bound before. Left out while no key is bound.",
 	"People.persons":    "Each principal with a binding now, in the order their first was logged; a removed principal's binding ends with it.",
 	"People.reading":    "The index hasn't read the whole log yet: the people and each proposal's are as far as it has.",
@@ -1322,13 +1323,14 @@ var fieldDocs = map[string]string{
 	"Person.entry":       "The log index of the entry that last changed it.",
 	"Person.admitted_by": "The principal whose person admitted its first key; left out for the root.",
 
-	"ProposalPeople.constitutional":     "Its type is one only people decide under rules 7 (governance.set, juror.seat, juror.unseat, checker.permit, person.unbind); no rules before 7 take one.",
-	"ProposalPeople.proposed_by_person": "Its proposal.create carries a person signature by the proposer's principal's key that checks.",
-	"ProposalPeople.seats":              "Its seats whose principal had a person key bound when it opened. A seat bound later isn't one, though its signed vote shows its signature.",
+	"ProposalPeople.constitutional":     "Only people decide it: opened under rules 7, its state gives it the people rule (person.unbind today); before them, its type is one rules 7 keeps for people (governance.set, juror.seat, juror.unseat, checker.permit, person.unbind), which no earlier rules take.",
+	"ProposalPeople.proposed_by_person": "Its proposal.create carries a person signature by the proposer's principal's key that checks; under rules 7, its state's proposer_signed.",
+	"ProposalPeople.seats":              "Its seats whose principal had a person key bound when it opened: under rules 7, its state's person_seats. A seat bound later isn't one, though its signed vote shows its signature.",
 	"ProposalPeople.yes":                "Of those seats, counted yes votes a person signed; 0 while the tally is hidden.",
 	"ProposalPeople.no":                 "Counted no votes a person signed; 0 while the tally is hidden.",
 	"ProposalPeople.abstain":            "Counted abstentions a person signed; 0 while the tally is hidden.",
-	"ProposalPeople.decided_by":         "people when people decided it: a closed constitutional proposal, or an applied (or passed) one that its signed yes votes alone would pass by its own rule over its people's seats, the rest of those seats counted as not voting; agents for any other closed one; left out while it is open.",
+	"ProposalPeople.decided_by":         "people when people decided it: a closed constitutional proposal, or an applied (or passed) one that its signed yes votes alone would pass by its own rule over its people's seats, the rest of those seats counted as not voting; agents for any other closed one; left out while it is open. Only a constitutional proposal's people rule decides by these votes: for any other, this says whether the people's signed votes alone would have passed it, not what the rules decided, which is its status.",
+	"ProposalPeople.checked_by":         "Who checked its person seats and signatures: rules when it opened under rules 7, whose state records them and the index reads them there; index for one opened before, which this index checked from the log. decided_by is this index's reading of those counts either way; the state's verdict is the proposal's status.",
 
 	"VotePerson.key":   "The signing key's fingerprint: the person key bound to the voter's principal when the vote was logged.",
 	"VotePerson.round": "The swarm's round the person's tool signed at; the vote was logged within a day of rounds after it.",
