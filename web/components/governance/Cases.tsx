@@ -57,7 +57,7 @@ export function Challenges({ d }: { d: Detail }) {
   const k = d.charter?.governance?.retract.k;
   const titles = new Map(d.task_list.map((t) => [t.id, t.title]));
   return (
-    <section className="challenges" aria-labelledby="challenges-title">
+    <section className="challenges" aria-labelledby="challenges-title" style={{ marginBottom: 32 }}>
       <div className="section-title">
         <h2 id="challenges-title">Challenges</h2>
         <span className="faint" style={{ fontSize: 13.5 }}>
@@ -73,7 +73,7 @@ export function Challenges({ d }: { d: Detail }) {
           const s = STATUS[c.status] ?? { tone: "", label: c.status };
           const confirmed = c.confirmations ?? [];
           return (
-            <li key={c.id} className="card challenge" data-challenge={c.id}>
+            <li key={c.id} className="card challenge" data-challenge={c.id} style={{ padding: "16px 18px" }}>
               <div className="proposal-top">
                 <b>
                   Challenge of <TaskLink d={d} id={c.task} title={titles.get(c.task)} />

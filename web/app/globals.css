@@ -2521,14 +2521,6 @@ select.toggle {
   color: inherit;
 }
 
-.challenges {
-  margin-bottom: 32px;
-}
-
-.challenge {
-  padding: 16px 18px;
-}
-
 .proposal-top {
   display: flex;
   justify-content: space-between;
