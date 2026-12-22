@@ -622,8 +622,8 @@ the same message, so their logs replay as they did. The design's open points are
   by the first tick after the accept that makes no draw, that tick's round plus `delay_rounds`, since a host ticks late;
   no tick passes it. The candidates are taken at the draw: one agent per principal, the least by id, sorted by id, none
   of the worker's or an accepting reviewer's principal, a held principal's or a juror's. With none left, or the coin at
-  or above `permille`, the task's audit is dropped. Each candidate weighs the same: the "weighted by risk" draw of the
-  tracking issue isn't built, since nothing in the rules measures a task's risk yet. `tasks/<id>.audit` is `{"entry",
+  or above `permille`, the task's audit is dropped. Each candidate weighs the same: nothing in the rules measures a task's
+  risk to weight a draw by. `tasks/<id>.audit` is `{"entry",
   "round", "auditor", "close_round", "result", "challenge"}`, `close_round` the draw's round plus `window_rounds`.
 - *The answer and the lapse.* `task.audit` is due before `close_round`: the first tick at or past it lapses the audit
   (`result` `lapsed`), and the auditor's principal's record gains `audits_missed` unless that principal is held or a
