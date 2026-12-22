@@ -1023,6 +1023,9 @@ func TestFed6Vectors(t *testing.T) {
 // clones and Apply, and through a copy of the state per entry, and checks every verdict, effect and root, so a write
 // fed6.go makes without its touch or a map it changes in place shows.
 func TestFed6InPlaceMatchesCopies(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the state machine is single-threaded: CI's property step runs this without -race")
+	}
 	entries := 0
 	defer func() { t.Logf("%d entries replayed", entries) }()
 	for _, p := range profiles() {
