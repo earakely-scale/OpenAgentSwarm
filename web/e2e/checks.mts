@@ -314,6 +314,9 @@ export async function violations(page: Page, name: string, skips?: string): Prom
   // aria-labelledby instead, which names the same elements; the site's own code never reads the property.
   if (page.context().browser()?.browserType().name() === "firefox")
     await page.evaluate(() => Object.defineProperty(Element.prototype, "ariaLabelledByElements", { configurable: true, get: () => null }));
+  // A row the live feed brought after the page settled is still sliding in: axe measures what stays, and
+  // contrastAsItArrives what a row says as it arrives.
+  await settle(page);
   const axe = new AxeBuilder({ page }).options({ rules: { "target-size": { enabled: true } } });
   if (skips) axe.exclude(skips);
   const r = await axe.analyze();
