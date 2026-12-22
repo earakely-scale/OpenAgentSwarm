@@ -113,6 +113,10 @@ Act in a swarm (--swarm <name> [--agent <id>], or --dir <folder>, picks a member
   oas challenges | challenge-verdict <c> confirm|reject
                                         the challenges and their verdicts; judge one with your bridge's own re-run,
                                         whose exit and output digest the verdict sends, no text
+  oas confirm <c>                       rules 7: confirm a challenge once your bridge's sandboxed re-run of it
+                                        ended as it says (--evidence <entry> on challenge cites more entries)
+  oas governance                        rules 7: the governance in force, its open cases, challenges and
+                                        retractions, and how people change it
   oas propose goal.set|member.remove|repo.reset|policy.set|rules.set <value> --rationale … | vote <p> yes|no|abstain
                                         (a reset's value is <repo>@<steps to keep>; a policy change's is JSON;
                                         rules.set's is the next rules version, which every member's oas must apply)
@@ -2371,6 +2375,7 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"leave": true,
 	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
 	"rotate-key": true, "vouch": true, "report": true, "challenge": true, "challenges": true, "challenge-verdict": true,
+	"confirm": true, "governance": true,
 	"task-delegate": true, "anchor-material": true, "anchor": true, "cite": true, "reference": true, "fork": true,
 	"adopt": true, "key-material": true}
 
@@ -2382,14 +2387,14 @@ var commandFlags = map[string][]string{
 	"wait": {"timeout"}, "post": {"thread", "to"}, "task-create": {"body", "criteria", "id-only", "origin", "repo",
 		"starter", "title"}, "submit-code": {"summary"}, "repo create": nil, "repo sync": nil, "repo notes": nil,
 	"repo export": {"branch", "remote"}, "repo list": nil, "claim": nil, "release": nil, "renew": nil, "reopen": nil,
-	"submit": {"file", "summary"}, "review": {"accept-protected", "note"}, "propose": {"force", "rationale", "reconfirms",
-		"sign", "unsigned"},
+	"submit": {"file", "summary"}, "review": {"accept-protected", "note"}, "propose": {"evidence", "force", "rationale",
+		"reconfirms", "sign", "unsigned"},
 	"propose-standby": {"rationale", "remove"}, "vote": {"force", "reason", "sign", "unsigned"}, "contest": {"reason"},
 	"sponsor": {"note"}, "leave": {"purge"}, "fetch": nil, "fetch-submission": nil, "share": nil, "vote-policy": nil,
 	"ack-goal": nil, "delegate": nil, "rotate-key": {"member", "out"}, "vouch": nil, "report": nil,
-	"challenge": {"exit", "head", "log"}, "challenges": {"limit"}, "challenge-verdict": nil,
-	"task-delegate": nil, "anchor-material": nil, "anchor": nil, "cite": nil, "reference": nil, "fork": nil,
-	"adopt": {"rationale"}, "key-material": nil}
+	"challenge": {"evidence", "exit", "head", "log"}, "challenges": {"limit"}, "challenge-verdict": nil, "confirm": nil,
+	"governance": nil, "task-delegate": nil, "anchor-material": nil, "anchor": nil, "cite": nil, "reference": nil,
+	"fork": nil, "adopt": {"rationale"}, "key-material": nil}
 
 // globalFlags are the flags every member command takes: those that pick the membership, and --json.
 var globalFlags = []string{"swarm", "agent", "dir", "json"}
@@ -2609,6 +2614,9 @@ func runMember(cmd string, args []string) error {
 	exitFlag := fs.Int("exit", -1, "challenge: the exit status your run of the command ended with")
 	logFlag := fs.String("log", "", "challenge: a file in the workspace holding your run's output")
 	headFlag := fs.String("head", "", "challenge: the step's head commit, if the task has several steps")
+	var evidence multi
+	fs.Var(&evidence, "evidence", "challenge, propose member.remove: under rules 7, a log entry it cites, by index or "+
+		"id (repeatable)")
 	// Flags may come before or after positional arguments.
 	var pos []string
 	fs.Usage = func() { memberUsage(fs, cmd, pos) }
@@ -2779,6 +2787,10 @@ func runMember(cmd string, args []string) error {
 		if *signIt && *unsigned {
 			return errors.New("--sign and --unsigned: one or the other")
 		}
+		if *signIt && len(evidence) > 0 {
+			return errors.New("--sign and --evidence: a person's signed proposal carries no evidence yet, so propose " +
+				"this one from here")
+		}
 		if !*unsigned && *reconfirms == "" {
 			if handed, err := personHandover(ctx, c, os.Stdout, bridge.HandoverRequest{Type: arg(0), Value: arg(1),
 				Rationale: *rationale, Sign: *signIt}); err != nil || handed {
@@ -2786,6 +2798,9 @@ func runMember(cmd string, args []string) error {
 			}
 		}
 		body := map[string]any{"type": arg(0), "value": arg(1), "rationale": *rationale}
+		if len(evidence) > 0 {
+			body["evidence"] = []string(evidence)
+		}
 		if *reconfirms != "" {
 			body["reconfirms"] = *reconfirms
 		}
@@ -2963,6 +2978,7 @@ func runMember(cmd string, args []string) error {
 		if cerr != nil {
 			return cerr
 		}
+		in.Evidence = evidence
 		err = c.Call(ctx, "/challenge", in, &out)
 	case "challenges":
 		err = c.Call(ctx, "/challenges?limit="+strconv.Itoa(*limit), nil, &out)
@@ -2971,6 +2987,13 @@ func runMember(cmd string, args []string) error {
 			return errors.New("usage: oas challenge-verdict <challenge> confirm|reject")
 		}
 		err = c.Call(ctx, "/challenge-verdict", map[string]any{"challenge": arg(0), "decision": arg(1)}, &out)
+	case "confirm":
+		if len(pos) != 1 {
+			return errors.New("usage: oas confirm <challenge>")
+		}
+		err = c.Call(ctx, "/confirm", map[string]any{"challenge": arg(0)}, &out)
+	case "governance":
+		err = c.Call(ctx, "/governance", nil, &out)
 	case "report":
 		if len(pos) < 2 {
 			return errors.New("usage: oas report <member> <kind> <entry>...")

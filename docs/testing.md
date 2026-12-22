@@ -229,6 +229,20 @@ naming it, and must fetch one whose files differ (a merge with an accepted chang
 counts without naming a path; a conflict, an assist member who didn't opt in and a sixth resubmission in a day go to the
 agent.
 
+**Rules 7's reversals through bridges** (`TestARules7ReversalThroughTheHost` in `internal/e2e/reversal7_test.go`;
+`internal/bridge/reversals7_test.go`; `TestSwarmConfirm` in `internal/mcpserver`; `TestReversalCommands` in `cmd/oas`;
+`TestRetract7ReadsSayWhatTheRulesRefuse` in `internal/state`): one reversal through a host on a clock that jumps, in
+about 17 seconds with or without `-race`. The founder's person sets retraction at k 2 by a signed `governance.set`; an
+accepted step answers 41 where its task asks 42; the challenger's bridge posts the claim and the challenge citing it,
+and refuses, in the rules' words, the worker's challenge, a second one and the worker's confirmation; a confirmer's
+bridge re-runs the command in the sandbox, posts its re-run and confirms; the case's seats vote, the task reopens with
+its repair owed, the retracted worker's bridge refuses both, and a repair that replaces the lines is accepted and paid
+off. The unit tests cover who is woken to confirm (only after a run that reproduced, once, never a party) and to vote
+(after the seat's own re-run, with the rubric); a repair that keeps a line the retracted step added, re-indented or
+not, failing review while a later step's rewrite of it doesn't count; the API's governance and proposal evidence; the
+MCP tools' peer-text wrapping and `swarm_confirm` taking only a challenge read in the session; and the getters'
+refusals against what `task.challenge` and `task.confirm` themselves refuse.
+
 **Consent** (`TestConsentListsWhatJoinMakes`, `cmd/oas/join_test.go`): `oas join --yes --no-start` against a host in
 the test's process, in work autonomy with Claude Code, then the bridge runs until it has the log. Every path the join
 manifest records, and every file and folder then in the home folder, must be on the consent screen join printed: a

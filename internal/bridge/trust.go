@@ -334,8 +334,9 @@ func (b *Bridge) trust(ctx context.Context, m string, t *state.Task, ref string,
 }
 
 // checkTree makes the tree a check runs on, in dir/tree: a clone of the mirror m at a commit whose files are the
-// submission's (fetched to ref) but for its protected changes, which it has as the base has them: a protected file it
-// changed or deleted is the base's, one it added is gone. It returns that commit.
+// submission's (fetched to ref, or, with ref empty, a head the mirror holds) but for its protected changes, which it
+// has as the base has them: a protected file it changed or deleted is the base's, one it added is gone. It returns
+// that commit.
 func (b *Bridge) checkTree(ctx context.Context, m, dir, ref string, g *state.GitChange,
 	protected []ProtectedChange) (string, error) {
 	os.RemoveAll(dir)
@@ -347,8 +348,10 @@ func (b *Bridge) checkTree(ctx context.Context, m, dir, ref string, g *state.Git
 		return "", err
 	}
 	b.git(ctx, tree, "config", "core.hooksPath", "/dev/null")
-	if _, err := b.git(ctx, tree, "fetch", "-q", "origin", ref); err != nil {
-		return "", err
+	if ref != "" {
+		if _, err := b.git(ctx, tree, "fetch", "-q", "origin", ref); err != nil {
+			return "", err
+		}
 	}
 	index := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "compose.index")}
 	defer os.Remove(filepath.Join(dir, "compose.index"))

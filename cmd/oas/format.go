@@ -163,7 +163,7 @@ func printText(w io.Writer, cmd string, raw []byte) bool {
 		fmt.Fprintln(w, "oas vote-policy <type|*> auto|ask|abstain changes one, in a terminal.")
 		return true
 	case "challenges":
-		var cs []bridge.ChallengeView
+		var cs []json.RawMessage
 		if json.Unmarshal(raw, &cs) != nil {
 			return false
 		}
@@ -171,8 +171,31 @@ func printText(w io.Writer, cmd string, raw []byte) bool {
 			fmt.Fprintln(w, "No challenges.")
 		}
 		for _, c := range cs {
-			writeChallenge(w, c)
+			var rules struct {
+				Rules int `json:"rules"`
+			}
+			json.Unmarshal(c, &rules)
+			if rules.Rules >= 7 {
+				var r bridge.ReversalView
+				if json.Unmarshal(c, &r) != nil {
+					return false
+				}
+				writeReversal(w, r)
+				continue
+			}
+			var v bridge.ChallengeView
+			if json.Unmarshal(c, &v) != nil {
+				return false
+			}
+			writeChallenge(w, v)
 		}
+		return true
+	case "governance":
+		var g bridge.GovernanceView
+		if json.Unmarshal(raw, &g) != nil {
+			return false
+		}
+		writeGovernance(w, g)
 		return true
 	case "proposals":
 		var ps []proposalView
@@ -248,6 +271,90 @@ func writeChallenge(w io.Writer, c bridge.ChallengeView) {
 	if c.You != "" {
 		fmt.Fprintf(w, "  %s\n", c.You)
 	}
+}
+
+// writeReversal prints a rules-7 challenge for a person: the file, the command and the entries it cites are members'
+// text, cleaned.
+func writeReversal(w io.Writer, c bridge.ReversalView) {
+	fmt.Fprintf(w, "%s  %s (rules 7)  by %s against task %s", c.Short, c.Status, c.By, c.Task)
+	if c.Repo != "" {
+		fmt.Fprintf(w, ", step %d of %s (head %.12s)", c.Step, c.Repo, c.Head)
+	}
+	fmt.Fprintln(w)
+	if c.File != "" && len(c.Lines) == 2 && c.Exit != nil {
+		fmt.Fprintf(w, "  %s:%d-%d: `%s` exits %d\n", clean(c.File), c.Lines[0], c.Lines[1], clean(c.Command), *c.Exit)
+	}
+	fmt.Fprintf(w, "  behind it: %d of the %d principals it needs by round %d (%s)\n", len(c.Behind), c.K,
+		c.CloseRound, strings.Join(c.Behind, ", "))
+	for _, e := range c.Evidence {
+		fmt.Fprintf(w, "  cites entry %d, %s by %s: %s\n", e.Index, clean(e.Kind), clean(e.Author),
+			clean(oneLine(e.Text)))
+	}
+	if p := c.Case; p != nil {
+		fmt.Fprintf(w, "  case %s: %s, %d of %d seats voted, open rounds %d to %d", p.ID, p.Status, p.Voted,
+			len(p.Seats), p.MinRound, p.MaxRound)
+		if p.Retracted {
+			fmt.Fprintf(w, "; retracted the task, repair %s", p.Repair)
+		}
+		fmt.Fprintln(w)
+	}
+	if r := c.YourRun; r != nil {
+		fmt.Fprintf(w, "  your bridge's run: %s", r.Status)
+		if r.Exit != nil {
+			fmt.Fprintf(w, ", exit %d", *r.Exit)
+			if r.Matched {
+				fmt.Fprint(w, ", as the challenge says")
+			} else {
+				fmt.Fprint(w, ", not the challenge's")
+			}
+		}
+		if r.Why != "" {
+			fmt.Fprintf(w, " (%s)", r.Why)
+		}
+		fmt.Fprintln(w)
+	}
+	if c.You != "" {
+		fmt.Fprintf(w, "  %s\n", c.You)
+	}
+}
+
+// writeGovernance prints a rules-7 swarm's governance for a person.
+func writeGovernance(w io.Writer, g bridge.GovernanceView) {
+	if g.Rules < 7 {
+		fmt.Fprintln(w, g.ToChange)
+		return
+	}
+	gov := g.Governance
+	from := "the base preset: no governance.set chose one"
+	if g.Chosen {
+		from = "chosen by governance.set"
+	}
+	fmt.Fprintf(w, "Governance: preset %s, %s\n", gov.Preset, from)
+	if len(gov.Overrides) > 0 {
+		fmt.Fprintf(w, "  set otherwise than the preset: %s\n", strings.Join(gov.Overrides, ", "))
+	}
+	fmt.Fprintf(w, "  adjudicator %s, jurors %d, panel %d, rule %s, window %d to %d rounds, hold %d, recusal %t\n",
+		gov.Adjudicator, gov.Jurors, gov.Panel, gov.Rule, gov.Window.Min, gov.Window.Max, gov.Hold, gov.Recusal)
+	fmt.Fprintf(w, "  retraction: %s\n", g.Retraction)
+	for _, p := range g.Cases {
+		fmt.Fprintf(w, "  case %s: %s of %s, %s, seats %s, open rounds %d to %d, %d voted\n", p.ID, p.Type,
+			clean(oneLine(p.Value)), p.Status, strings.Join(p.Seats, ", "), p.MinRound, p.MaxRound, p.Voted)
+	}
+	for _, c := range g.Challenges {
+		fmt.Fprintf(w, "  challenge %s of %s by %s: %s, %d behind it, closes round %d\n", c.ID, c.Task, c.By, c.Status,
+			c.Behind, c.CloseRound)
+	}
+	for _, r := range g.Retractions {
+		fmt.Fprintf(w, "  %s retracted by %s at round %d (worker %s)", r.Task, r.Case, r.Round, r.Worker)
+		if r.Repair != "" {
+			fmt.Fprintf(w, ", repair %s %s", r.Repair, r.RepairStatus)
+		}
+		fmt.Fprintln(w)
+	}
+	if len(g.Proposed) > 0 {
+		fmt.Fprintf(w, "  governance.set open: %s\n", strings.Join(g.Proposed, ", "))
+	}
+	fmt.Fprintln(w, g.ToChange+".")
 }
 
 type progressView struct {

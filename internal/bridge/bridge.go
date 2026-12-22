@@ -562,6 +562,14 @@ type Bridge struct {
 	repairTried       map[string]time.Time
 	offeredChallenges map[string]bool
 	trailerFound      map[string]bool
+	// reversals are the rules-7 challenges the log holds, as this bridge reads them (reversals7.go), by id, and
+	// reversalOrder their ids in log order; openCases the task.retract cases they opened that haven't closed, with
+	// their tasks: all derived from the log. confirmAsked are the challenges this member asked to confirm before its
+	// turn in line to re-run them came.
+	reversals     map[string]*reversal
+	reversalOrder []string
+	openCases     map[string]string
+	confirmAsked  map[string]bool
 	// tree holds the log's hashes, for the root at any size and to check an entry id against the log; tenureBase is
 	// where the current host's tenure began, and splitBy the authors whose seen didn't match this log.
 	tree       tlog.Tree
@@ -1067,6 +1075,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 		}
 		b.noteEffect(e.Index, m, eff)
 		b.noteChallengeLocked(e.Index, e.ID, m, eff)
+		b.noteReversalLocked(e.Index, e.ID, m, eff)
 		if len(b.alarmKeys) > 0 {
 			b.resolveRepairedLocked()
 		}
@@ -1265,6 +1274,19 @@ func (b *Bridge) unreadNotesLocked() []note {
 	return out
 }
 
+// requeuedWhy is why me's submission on t went back to rebase: the head moved, or a fair reset returned its accepted
+// step, whose credit stands only until the reset's replay ends.
+func requeuedWhy(t *state.Task, me string) string {
+	if t.Replay != nil && t.Replay.Worker == me {
+		return fmt.Sprintf("a fair reset of %s dropped your accepted step and returned it to you: call "+
+			"swarm_submit_code again, which merges your change onto the new head. Its accept's credit and count "+
+			"stand until round %d, and go back unless your resubmission is accepted by then", t.Repo,
+			t.Replay.UntilRound)
+	}
+	return "the head of " + t.Repo + " moved, so your submission no longer applies: call swarm_submit_code again, " +
+		"which merges your change onto the new head. Nobody sent it back; it doesn't count against you"
+}
+
 // noteEffect files inbox items. Called with b.mu held.
 func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 	me := b.cfg.Agent
@@ -1279,9 +1301,7 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 	// A head can move under a submission on any entry, a reset among a tick's closed proposals included.
 	for _, id := range eff.Requeued {
 		if t := b.st.Tasks[id]; t != nil && t.Claimant == me {
-			aside("task.rebase", "the head of "+t.Repo+" moved, so your submission no longer applies: call "+
-				"swarm_submit_code again, which merges your change onto the new head. Nobody sent it back; it "+
-				"doesn't count against you", t)
+			aside("task.rebase", requeuedWhy(t, me), t)
 			b.dueResubmitLocked(index, t)
 		}
 	}
@@ -1379,6 +1399,12 @@ func (b *Bridge) noteEffect(index int64, m proto.Message, eff state.Effect) {
 			if !p.TakesVotes() {
 				add(fmt.Sprintf("%s applies at round %d unless someone in its electorate objects with swarm_contest; "+
 					"read it with swarm_proposal", what, p.MinRound), "")
+				break
+			}
+			if p.Adjudicator != "" && p.Type == "repo.reset" {
+				add(fmt.Sprintf("%s, by round %d. It is a case: its parties (its filer and the first dropped step's "+
+					"worker and accepting reviewers) don't sit on it. %s", b.voteNoteLocked(p, "repo.reset case "+p.ID+
+					" ("+p.Value+")"), p.MaxRound, resetRubric), "")
 				break
 			}
 			add(b.voteNoteLocked(p, what), "")
