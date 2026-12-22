@@ -33,7 +33,63 @@ type fastRig struct {
 	wrap      func(w http.ResponseWriter, r *http.Request, next http.Handler)
 }
 
+// fastLogs keeps, for each length, the generated log and the host folder it fills, which every rig of that length
+// without extra entries shares: it is the same log, and generating it is most of a fast test's time under -race.
+var fastLogs = map[int64]*fastLog{}
+
+type fastLog struct {
+	g     *loadLog
+	files map[string][]byte // the host folder's files, by path under it
+}
+
 func newFastRig(t *testing.T, n int64, extra func(g *loadLog)) *fastRig {
+	t.Helper()
+	dir := t.TempDir()
+	var g *loadLog
+	if l := fastLogs[n]; l != nil && extra == nil {
+		g = l.g
+		for name, b := range l.files {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	} else {
+		g = fillFastHost(t, dir, n, extra)
+		if extra == nil {
+			fastLogs[n] = &fastLog{g: g, files: readTree(t, dir)}
+		}
+	}
+	return startFastRig(t, dir, g)
+}
+
+// readTree reads every file under dir, by its path under dir.
+func readTree(t *testing.T, dir string) map[string][]byte {
+	t.Helper()
+	files := map[string][]byte{}
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		files[rel] = b
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// fillFastHost generates a rules-4 log of n entries after the genesis, with extra's entries after them, and writes it
+// into dir as a host's swarm "load".
+func fillFastHost(t *testing.T, dir string, n int64, extra func(g *loadLog)) *loadLog {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "log.jsonl")
 	g := newLoadLog(t, path, 7)
@@ -45,7 +101,6 @@ func newFastRig(t *testing.T, n int64, extra func(g *loadLog)) *fastRig {
 	if err := g.w.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
 	swarm := filepath.Join(dir, "swarms", "load")
 	l, err := tlog.Open(filepath.Join(swarm, "log"))
 	if err != nil {
@@ -75,7 +130,12 @@ func newFastRig(t *testing.T, n int64, extra func(g *loadLog)) *fastRig {
 	}
 	f.Close()
 	l.Close()
+	return g
+}
 
+// startFastRig serves the host folder dir, holding g's swarm, behind a wrappable handler, with a witness.
+func startFastRig(t *testing.T, dir string, g *loadLog) *fastRig {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	w, err := witness.New(t.TempDir(), "witness.example/w1", proto.NewKey())
