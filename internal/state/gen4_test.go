@@ -94,7 +94,7 @@ func newGen4(seed uint64, rules int) *gen {
 }
 
 func (g *gen) randomStep4(a *gActor) {
-	if g.cfg.rules >= 7 && g.randomReset7(a) {
+	if g.cfg.rules >= 7 && (g.randomReset7(a) || g.randomJurors7(a)) {
 		return
 	}
 	if g.st.retractOn() != nil && g.chance(0.12) { // only once retraction is on, so the logs before it are as they were
@@ -232,8 +232,12 @@ func (g *gen) randomProposal4(a *gActor) {
 	default:
 		value = "x"
 	}
-	_ = g.send(a, map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": value},
-		"rationale": "because"}, "")
+	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": value},
+		"rationale": "because"}
+	if typ == "member.remove" && g.st.RulesIn() >= 7 && g.chance(0.9) { // a case, which names evidence
+		act["evidence"] = []int64{int64(g.r.IntN(len(g.log)))}
+	}
+	_ = g.send(a, act, "")
 }
 
 func (g *gen) randomPolicyChange4() string {

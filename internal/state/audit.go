@@ -175,7 +175,7 @@ func (d *Draw) from() uint64 {
 }
 
 // out is who a stage's next draw passes over: those drawn in it so far, and every candidate of a principal that
-// gave a verdict on the submission or withheld one.
+// gave a verdict on the submission or withheld one, or that holds a juror seat now (rules 7).
 func (s *State) out(d *Draw) []string {
 	out := slices.Clone(d.Drawn)
 	var gave []string
@@ -190,7 +190,8 @@ func (s *State) out(d *Draw) []string {
 		}
 	}
 	for _, c := range d.Candidates {
-		if m := s.Members[c]; m != nil && slices.Contains(gave, m.Principal) && !slices.Contains(out, c) {
+		if m := s.Members[c]; m != nil && (slices.Contains(gave, m.Principal) || s.juror(m.Principal)) &&
+			!slices.Contains(out, c) {
 			out = append(out, c)
 		}
 	}

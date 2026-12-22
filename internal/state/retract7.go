@@ -13,8 +13,8 @@ import (
 // Rules 7's challenges and task.retract (docs/governance/rules7.md, "Reversals"): a member challenges an accepted task,
 // others confirm, and once retract.k principals stand behind the challenge the rules open a task.retract case, which
 // only its seats decide; a challenge or a confirmation changes no task. Every case is seated from the electorate less
-// the parties (seatCase), as a rules-7 reset case is (reset7.go). held and juror are the seams holds and jurors will
-// fill.
+// the parties, ties and jurors' principals or from the bench (seatCase, jurors7.go), as every rules-7 case is. held
+// is the seam the hold will fill.
 //
 // Evidence names entries by log index, which a replica checks against the citing entry's own: the state is all a
 // replica holds and keeps no entry's id.
@@ -53,9 +53,6 @@ const (
 	maxEvidence = 10 // entries a challenge or a confirmation cites at most
 	maxFilings  = 3  // challenges and cases a member has open at most
 )
-
-// juror says whether principal holds a juror seat; seats come with rules 7's jurors, not built yet, so none does.
-func (s *State) juror(string) bool { return false }
 
 // retractOn is the retraction knob in force, or nil while retraction is off.
 func (s *State) retractOn() *Retract {
@@ -278,7 +275,8 @@ func (s *State) openCase(index int64, id string, c *Challenge) (string, error) {
 	p := &Proposal{ID: ShortID("p-", id), Type: "task.retract", Value: t.ID, Proposer: c.By, OpenedAt: s.Round,
 		Votes: map[string]string{}, Status: "open", Pre: s.GoalVersion, Thread: id, OpenedEntry: index,
 		Preconditions: s.preconditions("task.retract", t.ID), Evidence: c.Evidence}
-	if err := s.seatCase(p, append(s.behind(c), s.taskParties(t)...)); err != nil {
+	if err := s.seatCase(p, append(s.behind(c), s.taskParties(t)...),
+		s.Members[t.Submission.By].Principal); err != nil {
 		return "", err
 	}
 	if _, dup := s.Proposals[p.ID]; dup {
@@ -286,32 +284,6 @@ func (s *State) openCase(index int64, id string, c *Challenge) (string, error) {
 	}
 	s.insertProposal(p)
 	return p.ID, nil
-}
-
-// seatCase seats case p as it opens, with the principals of parties, sorted, recorded and left out of member.remove's
-// electorate, and the governance's window. Under the electorate adjudicator the seats are the whole bench, deciding by
-// the governance's rule; until jurors and panels are built, a case of any other adjudicator sits as a short bench does
-// ("A short bench"), two-thirds. Either way the electorate seats it, which it records, and it keeps its rule and window
-// whatever governance comes later. A case no seat could pass is refused.
-func (s *State) seatCase(p *Proposal, parties []string) error {
-	slices.Sort(parties)
-	p.Parties = slices.Compact(parties)
-	g := s.governance()
-	p.Rule = ruleMargin
-	if g.Adjudicator == adjElectorate {
-		p.Rule = g.Rule
-	}
-	p.Adjudicator = adjElectorate
-	p.MinRound, p.MaxRound = satAdd(s.Round, g.Window.Min), satAdd(s.Round, g.Window.Max)
-	agents, dormant, _ := s.electorate4("task.retract", "", p.MinRound)
-	party := func(a string) bool { return slices.Contains(p.Parties, s.Members[a].Principal) }
-	p.Electorate, p.Dormant = slices.DeleteFunc(agents, party), slices.DeleteFunc(dormant, party)
-	if len(p.Electorate) == 0 {
-		return fmt.Errorf("a %s case of %s would have no seat: every voter principal with tenure is a party to it",
-			p.Type, p.Value)
-	}
-	p.PersonSeats = s.personSeats(p.Electorate)
-	return nil
 }
 
 // governance is the governance in force: policy.governance, or the base's while it has none.

@@ -373,6 +373,32 @@ A member opens at most three cases and challenges at a time, and the rules keep 
 and one open challenge per task. A `member.remove` under rules 7 names `evidence`, 1 to 10 entries logged before it,
 as a report does: the case is about acts in the log, and jurors read those entries.
 
+**As built** (the adjudicators' first part: jurors, seats and deciding;
+[protocol.md](../protocol.md#jurors-and-cases-rules-7) has the details). Panels and their draws are the second part:
+until then a case under `panel` or `panel+jurors` sits as a short bench does, the electorate less its parties,
+two-thirds, without saying `short_bench`, as it did before. The refiling cap is the second part's too, so `filings`
+isn't kept, and the hold is a piece of its own, so no one is held. The bench is `jurors/<agent>` = `{"principal",
+"round", "proposal", "answered", "missed", "streak"}`, omitted while it is empty; `jurors` in the governance is the
+bench the people aim for, not a cap. A seating is refused, and a passed one conflicts, while an agent of the member's
+principal holds a claim, a claim window's bid, a runner-up's place or a submission waiting for review. Beyond the
+actions above, a juror's principal doesn't vouch (open question 2's recommendation), and a fair reset reopens a later
+dropped step whose worker's principal is a juror rather than return it. Draws pass over a juror twice: its agents are no
+submission's candidates, and a rules-5 stage's draws and audit panels pass over a candidate seated after the submission
+listed it; a verdict it sealed before it was seated is never revealed. Every case leaves out every juror's principal
+from the electorate: jurors sit on cases only as jurors. A juror seated after an electorate case opened keeps its seat
+there, and a delegation leaves a juror's seat on a jurors case where it is. The subject a case's ties and vouchers are
+counted from is a removal's member's principal, a retraction's worker's, or a reset's first dropped step's worker's,
+none when that step's task has moved on. A case records the ties and vouchers it left out in `recused` and a short bench
+in `short_bench`, each omitted when empty. A jurors case marks no seat dormant, and its N is three at least, before
+`max_round` and at it, where the absent jurors that didn't vote leave it; that N is the one the late quorum and an
+unheard close count against. When a case closes, passed (conflicted or waiting for finality included) or rejected, each
+juror sitting on it adds to `answered` if it voted, else to `missed` and `streak`; a vote on a case sets `streak` to 0
+at once. A `member.remove` under rules 7 is a case: it names `evidence` (no other proposal reads the key), its filer and
+subject are its parties, it counts toward the filer's three filings, it isn't re-confirmed, it may name a member that
+left but not one removed, and a juror files one though it doesn't lead. Logs under rules 6 or earlier replay to the same
+roots. Bridges refuse `juror.seat` and `juror.unseat` before rules 7; the client (`oas juror`, juror mode, `JURORS`
+wakes) and the site come later.
+
 ## Reversals
 
 ### Challenges and `task.retract`
@@ -422,16 +448,16 @@ audit is its only second look.
 details). `evidence` names entries by log index, which a replica checks against the citing entry's own index: the state
 keeps no entry ids. A challenge's id is `c-` and its entry's short id, its case's `p-` and the entry's that opened it,
 and the repair's `t-` and the case's. Under the electorate adjudicator a case's seats are the electorate less the
-parties, which is the whole bench, and its rule is the governance's `rule`. Until jurors and panels are built, a case
-under `jurors`, `panel+jurors` or `panel` sits as a short bench does, two-thirds, and records `adjudicator`
-`electorate`, who seats it. A case keeps the rule and window it opened with. A case records `adjudicator`, `parties` and
-`evidence`, and `unheard` when it is. A challenge lapses at the first tick past its `close_round`, with retraction on or
-off, and also when a reset takes its task's accept back. A member's three filings are its open challenges and its cases
-open or passed. A task accepted on a child's citation can't be challenged: its work is the child's, which retracts it
-there (`task.uncite` is the federation floor's). A dismissed or unheard case doesn't stop a new challenge of the task:
-the refiling cap comes with the adjudicators' piece. A repository owes each repair not accepted, so a reset that takes a
-repair's accept back owes it again. The bridges' earlier `task.challenge`, which names no `evidence`, is refused under
-rules 7.
+parties, which is the whole bench, and its rule is the governance's `rule`. Under `jurors` a case sits on the bench
+([the adjudicators' As built](#the-state-machine-of-a-case)); until panels are built, one under `panel+jurors` or
+`panel` sits as a short bench does, two-thirds, and records `adjudicator` `electorate`, who seats it. A case keeps the
+rule and window it opened with. A case records `adjudicator`, `parties` and `evidence`, and `unheard` when it is. A
+challenge lapses at the first tick past its `close_round`, with retraction on or off, and also when a reset takes its
+task's accept back. A member's three filings are its open challenges and its cases open or passed. A task accepted on a
+child's citation can't be challenged: its work is the child's, which retracts it there (`task.uncite` is the federation
+floor's). A dismissed or unheard case doesn't stop a new challenge of the task: the refiling cap comes with the
+adjudicators' second part. A repository owes each repair not accepted, so a reset that takes a repair's accept back owes
+it again. The bridges' earlier `task.challenge`, which names no `evidence`, is refused under rules 7.
 
 ### Fair resets
 

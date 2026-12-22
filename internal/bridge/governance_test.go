@@ -45,6 +45,10 @@ func TestRules4ChangesNeedRules4(t *testing.T) {
 		{7, "person.unbind", "", ""},
 		{6, "governance.set", "", "governance.set is a rules-7 change type, and this swarm runs rules 6"},
 		{7, "governance.set", "", ""},
+		{6, "juror.seat", "", "juror.seat is a rules-7 change type, and this swarm runs rules 6"},
+		{7, "juror.seat", "", ""},
+		{6, "juror.unseat", "", "juror.unseat is a rules-7 change type, and this swarm runs rules 6"},
+		{7, "juror.unseat", "", ""},
 	} {
 		err := CheckProposal(c.rules, c.typ, c.recon)
 		if (c.want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.want)) {

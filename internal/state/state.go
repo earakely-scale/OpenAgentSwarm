@@ -898,12 +898,15 @@ type Proposal struct {
 	PersonSeats    []string              `json:"person_seats,omitempty"`
 	Signed         map[string]SignedVote `json:"signed,omitempty"`
 	ProposerSigned bool                  `json:"proposer_signed,omitempty"`
-	// Under rules 7, a case's (retract7.go): who decides it, its parties' principals, sorted, the entries its filing
-	// cites, and whether it closed with no side at the quorum.
+	// Under rules 7, a case's (retract7.go, jurors7.go): who seats it, the electorate or the jurors, its parties'
+	// principals, sorted, the entries its filing cites, whether it closed with no side at the quorum, the ties left out
+	// of its seats, sorted, and whether it sits on the base's seats because fewer than three jurors are seated.
 	Adjudicator string   `json:"adjudicator,omitempty"`
 	Parties     []string `json:"parties,omitempty"`
 	Evidence    []int64  `json:"evidence,omitempty"`
 	Unheard     bool     `json:"unheard,omitempty"`
+	Recused     []string `json:"recused,omitempty"`
+	ShortBench  bool     `json:"short_bench,omitempty"`
 }
 
 // State is the swarm state. Every field is derived from the log.
@@ -962,6 +965,9 @@ type State struct {
 	// Under rules 7, every challenge by its id (retract7.go). The map and its challenges are replaced, never changed
 	// in place.
 	Challenges map[string]*Challenge `json:"challenges,omitempty"`
+	// Under rules 7, the bench: each juror by its agent (jurors7.go). The map and its records are replaced, never
+	// changed in place.
+	Jurors map[string]*Juror `json:"jurors,omitempty"`
 
 	settled   []string          // tasks whose rules-5 verdicts the entry being applied settled; not part of the state
 	requeued  []string          // tasks the entry being applied sent back for a rebase; not part of the state
@@ -1275,6 +1281,10 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		if err := s.read(act, &struct{}{}); err != nil { // rules 4 checks its oas, though nothing else is read
 			return eff, err
 		}
+	}
+	if s.RulesIn() >= 7 && jurorRefuses(act.Kind) && s.juror(mem.Principal) {
+		return eff, fmt.Errorf("%s holds a juror seat, so its agents send no %s: a juror claims, submits, reviews, "+
+			"reveals, audits, challenges, confirms and vouches for nothing", mem.Principal, act.Kind)
 	}
 	switch act.Kind {
 	case "msg.post":
@@ -1714,6 +1724,9 @@ func (s *State) update(mem *Member, act proto.Action) error {
 func (s *State) leave(mem *Member) {
 	s.touchMember(mem)
 	mem.Left = true
+	if s.Jurors[mem.ID] != nil {
+		s.unseatJuror(mem.ID) // a juror that leaves, or is removed, is unseated
+	}
 	s.withdrawAll(mem.ID)
 	for _, tk := range s.sortedTasks() { // in task order: a claim handed on takes its runner-up out of the others
 		if tk.Claimant == mem.ID && tk.Status == "claimed" {
@@ -1791,6 +1804,9 @@ func (s *State) canReview(t *Task, id string) error {
 	worker := s.Members[t.Submission.By]
 	if id == t.Submission.By || (worker != nil && worker.Principal == mem.Principal) {
 		return errors.New("no one reviews their own work")
+	}
+	if s.juror(mem.Principal) {
+		return fmt.Errorf("%s holds a juror seat, and a juror reviews no work", mem.Principal)
 	}
 	if t.Repo != "" && s.RulesIn() >= 2 && !s.IsVoter(id) {
 		return errors.New("reviewing a code change needs " + s.earnHint())
@@ -2304,13 +2320,21 @@ func (s *State) propose(index int64, id string, m proto.Message, mem *Member, ac
 			return "", err
 		}
 		var ps *person.PersonSig
+		var ev struct {
+			Evidence []int64 `json:"evidence"`
+		}
 		if s.RulesIn() >= 7 {
 			var err error
 			if ps, err = s.personSigOf(act); err != nil {
 				return "", err
 			}
+			if p.Change.Type == "member.remove" { // a removal case names the entries it is about
+				if err := s.read(act, &ev); err != nil {
+					return "", err
+				}
+			}
 		}
-		return s.propose4(index, id, mem, p.Change.Type, p.Change.Value, p.Rationale, r.Reconfirms, ps)
+		return s.propose4(index, id, mem, p.Change.Type, p.Change.Value, p.Rationale, r.Reconfirms, ps, ev.Evidence)
 	}
 	if !s.canLead(mem) {
 		return "", errors.New("proposing needs " + s.earnHint())

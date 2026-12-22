@@ -71,6 +71,7 @@ type gen struct {
 	seals     map[string]*gSeal // rules 5: what members' bridges keep of their sealed verdicts, by commitment
 	fed       *genFed           // rules 6: the child the generator creates and anchors (gen6_test.go)
 	people    *genPeople        // rules 7: the person keys the generator minted (gen7_test.go)
+	jr        *rand.Rand        // rules 7: when the jurors' generator acts, apart from r (gen7_test.go)
 }
 
 // gSeal is what a generated member's bridge keeps of a sealed rules-5 verdict until it reveals it.
@@ -88,7 +89,7 @@ type voterCache struct {
 
 func newGen(seed uint64, cfg genConfig) *gen {
 	g := &gen{r: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), cfg: cfg, st: New(), byID: map[string]*gActor{},
-		reached: map[string]bool{}}
+		reached: map[string]bool{}, jr: rand.New(rand.NewPCG(seed^0x6a09e667f3bcc909, seed))}
 	g.host = &gActor{id: "host", key: g.key()}
 	var err error
 	if g.hostNotes, err = tlog.NewSigner("gen-host", g.host.key); err != nil {

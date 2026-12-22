@@ -33,20 +33,23 @@ import (
 // 400 seeds: a child created, conflicted, rejected, still open and passed, active, forked and retired, a retirement
 // rejected, a rebind open, a task delegated and cited, anchors settled, after an exit too, a live swarm adopted and an
 // adoption refused, a parent.set applied and refused, and the federation policy set by vote. vectorSeeds7
-// (randomLogRules(seed, logLength45, 7), written to state7/people/) reach every people and governance situation
-// reached7 reports of the first 400 seeds: the root, admissions, each kind of change of binding and strike, keys
-// reused, a recovery key alone, keys retired, members joining and rotating to person keys, person.unbind open, passed,
-// applied, rejected and conflicted, with a dormant seat and with a quorum, governance.set open, passed, applied and
-// rejected, each preset in policy.governance, and person-signed votes and proposals of other types taken and refused:
-// fresh, a day old, stale, early, over another choice, replacing a signed vote, and unsigned over a signed vote, a
-// signed vote on another type moved by a delegation and a leave and kept by a key recovery, challenges open,
-// confirmed, heard and lapsed, with a task.retract case open, and repo.reset cases open, passed, applied, rejected and
-// conflicted, the tasks they retracted open again and submitted.
+// (randomLogRules(seed, logLength45, 7), written to state7/people/) reach every people, governance, jurors and case
+// situation reached7 reports of the first 400 seeds: the root, admissions, each kind of change of binding and strike,
+// keys reused, a recovery key alone, keys retired, members joining and rotating to person keys, a key recovery taken
+// and refused, person.unbind open, passed, applied, rejected and conflicted, with a dormant seat and with a quorum,
+// governance.set open, passed, applied, rejected and conflicted, each preset in policy.governance, person-signed votes
+// and proposals of other types taken and refused: fresh, a day old, stale, early, at an equal round, over another
+// choice, replacing a signed vote, and unsigned over a signed vote, a signed vote on another type moved by a delegation
+// and a leave and kept by a key recovery, a challenge open, repo.reset cases filed, applied, rejected and conflicted, a
+// retracted task open again, juror.seat open, passed, applied, rejected and conflicted, juror.unseat open, passed,
+// applied and rejected, jurors seated, and member.remove cases filed, by a juror too, open, passed, applied, rejected
+// and unheard, on a short bench too.
 var (
 	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
 	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
 	vectorSeeds6 = []uint64{4, 8, 13, 20, 26, 71, 134, 299}
-	vectorSeeds7 = []uint64{1, 2, 3, 6, 18, 23, 74, 76, 108, 156, 161, 183, 239, 265, 355, 357, 377}
+	vectorSeeds7 = []uint64{3, 9, 21, 22, 23, 26, 32, 34, 35, 38, 60, 70, 74, 95, 108, 116, 138, 140, 161, 167, 189, 197,
+		216, 281, 284, 324, 341, 346, 358, 396}
 )
 
 const logLength45 = 240
@@ -63,7 +66,7 @@ type vectorGroup struct {
 
 // groupDirs are the groups written in a folder of their own under state<rules>/, by name: rules 7's pieces.
 var groupDirs = map[string]string{"people": "people", "constitutional": "constitutional", "governance": "governance",
-	"retract": "retract", "reset": "reset"}
+	"retract": "retract", "reset": "reset", "jurors": "jurors"}
 
 // file is where the group is written, under the conformance root.
 func (g vectorGroup) file() string {
@@ -168,6 +171,11 @@ func vectorGroups() []vectorGroup {
 			"ones returned, accepted again in time, late, after a send-back, by another worker or never, a gone or " +
 			"leaving worker, a repair owed again, challenges and cases on dropped steps, two resets in a row, a step " +
 			"whose task moved on or was cited, and rules 5's needs"},
+		{"jurors", 7, jurorsVectors, "rules 7's jurors and how cases are seated and decided: juror.seat and " +
+			"juror.unseat, what a juror can't send and the draws that pass it over, jurors leaving and removed, a " +
+			"case's seats under each adjudicator, a short bench, recusal and ties, a bench case with one seat or two, " +
+			"N at max_round with absent jurors, the late-quorum extension, unheard and dismissed cases, member.remove " +
+			"as a case, a fair reset's step whose worker is a juror, and random cases on a bench of five"},
 	}
 }
 
@@ -465,7 +473,7 @@ func TestStateVectors45Current(t *testing.T) {
 		t.Logf("not written: %s: %s", s.name, s.why)
 	}
 	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6", "state7/people",
-		"state7/constitutional", "state7/governance", "state7/retract", "state7/reset"); err != nil {
+		"state7/constitutional", "state7/governance", "state7/retract", "state7/reset", "state7/jurors"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -505,7 +513,7 @@ func replayVectors45(t *testing.T, name string, entries []stateEntry) *State {
 func TestStateVectors45(t *testing.T) {
 	var paths []string
 	for _, dir := range []string{"state4", "state5", "state6", "state7/people", "state7/constitutional",
-		"state7/governance", "state7/retract", "state7/reset"} {
+		"state7/governance", "state7/retract", "state7/reset", "state7/jurors"} {
 		p, err := filepath.Glob(filepath.Join(vectorRoot, dir, "*.json"))
 		if err != nil || len(p) == 0 {
 			t.Fatalf("no state vectors under %s/%s (%v)", vectorRoot, dir, err)
@@ -514,8 +522,9 @@ func TestStateVectors45(t *testing.T) {
 	}
 	sort.Strings(paths)
 	// The random logs are most of the bytes: CI's conformance step replays them without -race, as does the Python
-	// checker.
-	if testing.Short() || raceEnabled {
+	// checker. So are a group's random vectors, named "<group>/random ...".
+	quick := testing.Short() || raceEnabled
+	if quick {
 		paths = slices.DeleteFunc(paths, func(p string) bool { return strings.HasPrefix(filepath.Base(p), "seed-") })
 	}
 	logs, entries, refused := 0, 0, map[string]int{}
@@ -544,6 +553,9 @@ func TestStateVectors45(t *testing.T) {
 			f.Vectors = []stateLogVector{{Name: "", Swarm: f.Swarm, Entries: f.Entries, FinalState: f.FinalState}}
 		}
 		for _, l := range f.Vectors {
+			if quick && strings.Contains(l.Name, "/random ") {
+				continue
+			}
 			func() {
 				applies := f.Applies
 				if l.Applies != 0 {

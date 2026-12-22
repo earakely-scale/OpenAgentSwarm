@@ -117,7 +117,7 @@ func (s *State) personSigned(mem *Member, stmt person.Statement, ps *person.Pers
 	return k.Fingerprint(), nil
 }
 
-// held says whether a hold sets principal's acts aside; holds come with rules 7's cases, not built yet, so none is.
+// held says whether a hold sets principal's acts aside; holds are rules 7's hold piece, not built yet, so none is.
 func (s *State) held(string) bool { return false }
 
 // openOK7 is People.tla's OpenOK beyond rules 4's checks, under rules 7: a person_sig on any proposal.create checks
