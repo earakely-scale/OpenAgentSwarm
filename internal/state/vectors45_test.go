@@ -38,13 +38,15 @@ import (
 // reused, a recovery key alone, keys retired, members joining and rotating to person keys, person.unbind open, passed,
 // applied, rejected and conflicted, with a dormant seat and with a quorum, governance.set open, passed, applied and
 // rejected, each preset in policy.governance, and person-signed votes and proposals of other types taken and refused:
-// fresh, a day old, stale, early, over another choice, replacing a signed vote, and unsigned over a signed vote, and a
-// signed vote on another type moved by a delegation and a leave and kept by a key recovery.
+// fresh, a day old, stale, early, over another choice, replacing a signed vote, and unsigned over a signed vote, a
+// signed vote on another type moved by a delegation and a leave and kept by a key recovery, challenges open,
+// confirmed, heard and lapsed, with a task.retract case open, and repo.reset cases open, passed, applied, rejected and
+// conflicted, the tasks they retracted open again and submitted.
 var (
 	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
 	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
 	vectorSeeds6 = []uint64{4, 8, 13, 20, 26, 71, 134, 299}
-	vectorSeeds7 = []uint64{1, 2, 6, 23, 74, 76, 183, 239, 265, 377}
+	vectorSeeds7 = []uint64{1, 2, 3, 6, 18, 23, 74, 76, 108, 156, 161, 183, 239, 265, 355, 357, 377}
 )
 
 const logLength45 = 240
@@ -60,7 +62,8 @@ type vectorGroup struct {
 }
 
 // groupDirs are the groups written in a folder of their own under state<rules>/, by name: rules 7's pieces.
-var groupDirs = map[string]string{"people": "people", "constitutional": "constitutional", "governance": "governance"}
+var groupDirs = map[string]string{"people": "people", "constitutional": "constitutional", "governance": "governance",
+	"retract": "retract", "reset": "reset"}
 
 // file is where the group is written, under the conformance root.
 func (g vectorGroup) file() string {
@@ -156,6 +159,15 @@ func vectorGroups() []vectorGroup {
 		{"governance", 7, governanceVectors, "rules 7's policy object: governance.set's presets, overrides, ranges " +
 			"and combinations, policy.governance and policy.audit as it stores them, and the policy.set fields it " +
 			"takes over"},
+		{"retract", 7, retractVectors, "rules 7's challenges and task.retract: k reached and one short, the confirm " +
+			"window and the lapse past it, who stands behind a challenge, evidence, the filing cap, retraction off, " +
+			"a cited task, cases applied, passed, dismissed, unheard and conflicted, with a code task's repair, and a " +
+			"case's rule by its adjudicator"},
+		{"reset", 7, resetVectors, "rules 7's fair repo.reset: the case's parties, seats and window, one per " +
+			"repository, the filing cap, no re-confirm and no seat; the first dropped step retracted and the later " +
+			"ones returned, accepted again in time, late, after a send-back, by another worker or never, a gone or " +
+			"leaving worker, a repair owed again, challenges and cases on dropped steps, two resets in a row, a step " +
+			"whose task moved on or was cited, and rules 5's needs"},
 	}
 }
 
@@ -453,7 +465,7 @@ func TestStateVectors45Current(t *testing.T) {
 		t.Logf("not written: %s: %s", s.name, s.why)
 	}
 	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6", "state7/people",
-		"state7/constitutional", "state7/governance"); err != nil {
+		"state7/constitutional", "state7/governance", "state7/retract", "state7/reset"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -493,7 +505,7 @@ func replayVectors45(t *testing.T, name string, entries []stateEntry) *State {
 func TestStateVectors45(t *testing.T) {
 	var paths []string
 	for _, dir := range []string{"state4", "state5", "state6", "state7/people", "state7/constitutional",
-		"state7/governance"} {
+		"state7/governance", "state7/retract", "state7/reset"} {
 		p, err := filepath.Glob(filepath.Join(vectorRoot, dir, "*.json"))
 		if err != nil || len(p) == 0 {
 			t.Fatalf("no state vectors under %s/%s (%v)", vectorRoot, dir, err)

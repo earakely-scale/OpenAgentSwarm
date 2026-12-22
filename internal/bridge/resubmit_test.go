@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"context"
 	"io"
 	"log"
 	"strings"
@@ -105,6 +106,34 @@ func TestAResubmissionSettlesItsItem(t *testing.T) {
 	b.st.Round += dayRounds
 	if n := b.resubmittedTodayLocked("t-1"); n != 0 {
 		t.Fatalf("a resubmission a day old still counts: %d", n)
+	}
+}
+
+// TestAChangeOnADroppedHeadRebasesAlone checks the resubmission of a change whose base a reset dropped, as a rules-7
+// reset drops a step it returns to its worker: t builds on s, which a reset to h1 dropped before u was accepted, and
+// goes onto u with t's own file and without s's, one commit on u with t's message.
+func TestAChangeOnADroppedHeadRebasesAlone(t *testing.T) {
+	r := newTaggedRepo(t)
+	url, _ := r.lib.serve(t, nil)
+	ctx := context.Background()
+	b := taggedBridge(t, url, r.s1, r.s2)
+	syncedTo(t, b, "before the reset", r.s)
+	accept(b, r.s1, r.sU)
+	repo, err := b.repo("lib")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, _, err := b.rebaseChange(ctx, submitted(b, "t-3", r.tClaim, r.s, r.t, r.tBundle), repo)
+	if err != nil {
+		t.Fatalf("resubmitting t-3, built on the dropped s, onto u: %v", err)
+	}
+	m := b.mirrorDir("lib")
+	files, _ := b.git(ctx, m, "ls-tree", "--name-only", head)
+	parents, _ := b.git(ctx, m, "rev-list", "--parents", "-n", "1", head)
+	msg, _ := b.gitIO(ctx, m, nil, nil, "log", "-1", "--format=%B", head)
+	if files != "a.txt\nt.txt\nu.txt" || parents != head+" "+r.u ||
+		strings.TrimSpace(msg) != strings.TrimSpace(r.tMessage) {
+		t.Fatalf("the rebased commit: files %q, parents %q, message %q", files, parents, msg)
 	}
 }
 
