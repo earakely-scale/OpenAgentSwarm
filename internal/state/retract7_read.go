@@ -15,7 +15,7 @@ const MaxEvidence = maxEvidence
 // CanChallenge says why the state wouldn't apply a task.challenge of task that member sends now, or nil, leaving out
 // the evidence, which names entries the challenge is logged after.
 func (s *State) CanChallenge(member, task string) error {
-	mem, err := s.reverser(member)
+	mem, err := s.reverser(member, "task.challenge")
 	if err != nil {
 		return err
 	}
@@ -38,7 +38,7 @@ func (s *State) CanChallenge(member, task string) error {
 // CanConfirm says why the state wouldn't apply a task.confirm of challenge cid that member sends now, or nil, leaving
 // out the evidence.
 func (s *State) CanConfirm(member, cid string) error {
-	mem, err := s.reverser(member)
+	mem, err := s.reverser(member, "task.confirm")
 	if err != nil {
 		return err
 	}
@@ -52,15 +52,18 @@ func (s *State) CanConfirm(member, cid string) error {
 	return s.standsBehind(mem, s.Tasks[c.Task], c)
 }
 
-// reverser is member when it may send a challenge or a confirmation at all: rules 7 with retraction on, from a current
-// member.
-func (s *State) reverser(member string) (*Member, error) {
+// reverser is member when it may send kind, a challenge or a confirmation, at all: rules 7 with retraction on, from a
+// current member whose principal isn't held.
+func (s *State) reverser(member, kind string) (*Member, error) {
 	if s.RulesIn() < 7 {
 		return nil, fmt.Errorf("rules %d reads no task.challenge or task.confirm; rules 7 does", s.RulesIn())
 	}
 	mem := s.Members[member]
 	if mem == nil || mem.Left || mem.Removed {
 		return nil, fmt.Errorf("%s isn't a current member", member)
+	}
+	if h := s.Holds[mem.Principal]; h != nil {
+		return nil, heldError(mem, h, kind)
 	}
 	if s.retractOn() == nil {
 		return nil, errors.New("retraction is off: policy.governance's retract.k is 0")

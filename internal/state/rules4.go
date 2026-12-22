@@ -1265,12 +1265,12 @@ func (s *State) vote4(mem *Member, p *Proposal, choice string, ps *person.Person
 		s.jurorVoted(mem.ID)
 	}
 	if p.QuorumRound == 0 && p.Rule != ruleVoter {
-		yes, _, _, _ := p.Tally()
+		yes, _, _, _ := s.counted(p)
 		_, n := s.caseN(p) // the N it would close on now
 		vYes, vN := yes, n
 		if len(p.Third) > 0 {
 			var vNo, vAbstain, vOut int
-			vYes, vNo, vAbstain, vOut = p.VouchedTally()
+			vYes, vNo, vAbstain, vOut, _ = s.vouchedCounted(p)
 			vN = vYes + vNo + vAbstain + vOut
 		}
 		if n > 0 && yes >= Quorum(n) && vYes >= Quorum(vN) {
@@ -1280,6 +1280,7 @@ func (s *State) vote4(mem *Member, p *Proposal, choice string, ps *person.Person
 			}
 		}
 	}
+	s.holdIfReached(p)
 	return p.ID, nil
 }
 
@@ -1371,22 +1372,25 @@ func (s *State) decide4(p *Proposal) string {
 		if s.Round < p.MaxRound {
 			return ""
 		}
-		if yes, no, _, _ := p.Tally(); yes >= 1 && no == 0 {
+		if yes, no, _, _ := s.counted(p); yes >= 1 && no == 0 {
 			return "pass"
 		}
 		return "fail"
 	}
-	yes, no, abstain, _ := p.Tally()
+	// Under rules 7 a seat a hold sets aside counts nowhere below: not in the tally, not in what could still come, not
+	// in N (the model's Decide).
+	aside := s.aside(p)
+	yes, no, abstain, _ := p.tally(aside)
 	// Outstanding and dormant seats, and a panel's seats without a member: every vote that could still come.
-	rest := len(p.Electorate) + p.emptySeats() - yes - no - abstain
+	rest := len(p.Electorate) - len(aside) + p.emptySeats() - yes - no - abstain
 	full, closing := s.caseN(p)
 	// With a third (rules 5's vouching), the vouched seats' yes must also meet the quorum of their own N, at each point
 	// as the whole vote's does, so the third adds to a decision but never makes one. Without one these add nothing.
 	vYes, vFull, vRest, vClose := yes, full, rest, closing
 	if len(p.Third) > 0 {
-		var vNo, vAbstain, vOut int
-		vYes, vNo, vAbstain, vOut = p.VouchedTally()
-		vFull = full - len(p.Third)
+		var vNo, vAbstain, vOut, thirdAside int
+		vYes, vNo, vAbstain, vOut, thirdAside = s.vouchedCounted(p)
+		vFull = full - (len(p.Third) - thirdAside)
 		vRest, vClose = vFull-vYes-vNo-vAbstain, vYes+vNo+vAbstain+vOut
 	}
 	if s.Round >= p.MinRound {
@@ -1453,25 +1457,28 @@ func (s *State) closePass4(at int64) (unbound bool) {
 			if s.awaitsFinality() {
 				p.Status, p.DecidedAt = "passed", at
 				p.Result = fmt.Sprintf("passed; applies once the witnesses cosign a checkpoint past entry %d", at)
-				continue
+			} else {
+				s.applyProposal4(p)
+				unbound = unbound || (p.Type == "person.unbind" && p.Status == "applied")
 			}
-			s.applyProposal4(p)
-			unbound = unbound || (p.Type == "person.unbind" && p.Status == "applied")
+			s.liftHold(p)
 		case "fail":
 			s.touchProposal(p)
 			endPanel(p)
-			yes, no, abstain, _ := p.Tally()
+			aside := s.aside(p)
+			yes, no, abstain, _ := p.tally(aside)
 			p.Status, p.Result = "rejected", fmt.Sprintf("yes %d, no %d", yes, no)
 			// A case its seats didn't answer is unheard, not dismissed: no side reached Q(N) at max_round.
 			if _, n := s.caseN(p); p.Adjudicator != "" && s.Round >= p.MaxRound && max(yes, no) < Quorum(n) {
 				p.Unheard = true
 				p.Result = fmt.Sprintf("unheard: %d of %d seats voted", yes+no+abstain,
-					len(p.Electorate)+p.emptySeats())
+					len(p.Electorate)-len(aside)+p.emptySeats())
 			}
 			s.answered(p)
 			if p.Adjudicator != "" && !p.Unheard {
 				s.dismissed(p, at)
 			}
+			s.liftHold(p)
 		}
 	}
 	return unbound
@@ -1480,7 +1487,7 @@ func (s *State) closePass4(at int64) (unbound bool) {
 // applyProposal4 applies a rules-4 proposal that passed, unless a leaf it changes changed since it opened.
 func (s *State) applyProposal4(p *Proposal) {
 	s.touchProposal(p)
-	yes, no, _, _ := p.Tally()
+	yes, no, _, _ := s.counted(p)
 	if changed := s.changedLeaves(p); len(changed) > 0 {
 		p.Status, p.Result = "conflicted", "changed while it was open: "+strings.Join(changed, ", ")
 		p.ConflictedRound = s.Round
@@ -2139,7 +2146,7 @@ func (s *State) NextDeadline() (round uint64, ok bool) {
 			}
 			consider(w.Pending(s.Round))
 		}
-		if t.Status == "submitted" && t.Draw != nil {
+		if t.Status == "submitted" && t.Draw != nil && !s.waits(t) {
 			if t.Draw.Unscheduled() {
 				return s.Round, true
 			}

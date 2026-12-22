@@ -84,7 +84,7 @@ func TestChallengesNewestFirst(t *testing.T) {
 // proposal that isn't a case has none.
 func TestCaseOfAProposal(t *testing.T) {
 	st := casesWorld()
-	c := caseOf(st.Proposals["p-case"], heardBy(st))
+	c := caseOf(st, st.Proposals["p-case"], heardBy(st))
 	want := &Case{Adjudicator: "panel+jurors", Parties: st.Proposals["p-case"].Parties, Evidence: []int64{40, 42},
 		Challenge: "c-heard", Recused: []string{"founder"}, Panel: &CasePanel{Seats: 2, Drawn: []string{"dave", ""},
 			Passed: []string{"carol"}, DrawnAt: roundTime(400_010), RedrawSeconds: 30}}
@@ -95,11 +95,11 @@ func TestCaseOfAProposal(t *testing.T) {
 	if strings.Contains(string(raw), "candidates") {
 		t.Errorf("a panel's candidates stay in the state: %s", raw)
 	}
-	if c := caseOf(st.Proposals["p-goal"], heardBy(st)); c != nil {
+	if c := caseOf(st, st.Proposals["p-goal"], heardBy(st)); c != nil {
 		t.Errorf("a goal.set is no case: %+v", c)
 	}
 	short := &state.Proposal{ID: "p-short", Type: "member.remove", Adjudicator: "jurors", ShortBench: true, Unheard: true}
-	if c := caseOf(short, nil); c == nil || !c.ShortBench || !c.Unheard || c.Challenge != "" || c.Panel != nil {
+	if c := caseOf(st, short, nil); c == nil || !c.ShortBench || !c.Unheard || c.Challenge != "" || c.Panel != nil {
 		t.Errorf("a short bench's unheard removal: %+v", c)
 	}
 }
@@ -120,5 +120,76 @@ func TestRetractionsOfATask(t *testing.T) {
 	}
 	if row := taskRow(st, &threadLog{}, st.Tasks["t-3"]); row.Retracted != 0 || row.Repairs != "t-1" {
 		t.Errorf("the repair's row: retracted %d, repairs %q", row.Retracted, row.Repairs)
+	}
+}
+
+// holdsWorld is casesWorld with dave's principal held by p-remove, one more removal on the bench short of its hold, an
+// open proposal on which dave's and dave2's seats are set aside, a constitutional one, and dave2's waiting submission.
+func holdsWorld() *state.State {
+	st := casesWorld()
+	dave := st.Members["dave"].Principal
+	st.Jurors = map[string]*state.Juror{"alice": {Principal: st.Members["alice"].Principal},
+		"bob": {Principal: st.Members["bob"].Principal}, "carol": {Principal: st.Members["carol"].Principal}}
+	st.Holds = map[string]*state.Hold{dave: {Case: "p-remove", Round: 450_100}}
+	st.Proposals["p-remove"] = &state.Proposal{ID: "p-remove", Type: "member.remove", Value: "dave", Status: "open",
+		Adjudicator: "jurors", Electorate: []string{"alice", "bob", "carol"},
+		Votes: map[string]string{"alice": "yes", "bob": "yes"}, Hold: 2, HeldRound: 450_100}
+	st.Proposals["p-remove2"] = &state.Proposal{ID: "p-remove2", Type: "member.remove", Value: "carol", Status: "open",
+		Adjudicator: "jurors", Electorate: []string{"alice", "bob", "founder"},
+		Votes: map[string]string{"alice": "yes", "founder": "yes"}, Hold: 2}
+	st.Proposals["p-goal"].Electorate = []string{"alice", "carol", "dave", "dave2"}
+	st.Proposals["p-goal"].Votes = map[string]string{"alice": "no", "dave": "yes"}
+	st.Proposals["p-unbind"] = &state.Proposal{ID: "p-unbind", Type: "person.unbind", Status: "open", Rule: "people",
+		Electorate: []string{"alice", "dave"}, Votes: map[string]string{"dave": "yes"}}
+	st.Tasks["t-4"] = &state.Task{ID: "t-4", Status: "submitted", Submission: &state.Submitted{By: "dave2"}}
+	st.Tasks["t-5"] = &state.Task{ID: "t-5", Status: "submitted", Submission: &state.Submitted{By: "bob"}}
+	return st
+}
+
+// TestHeldPrincipals reads rules 7's hold: the held principal with its members, each member's hold, the case's hold,
+// when it held and its jurors' yes votes while short of it, an open proposal's tally less the seats it sets aside (but a
+// constitutional one's), and a held worker's submission waiting.
+func TestHeldPrincipals(t *testing.T) {
+	st := holdsWorld()
+	dave := st.Members["dave"].Principal
+	if got, want := heldOf(st), []Held{{Principal: dave, Members: []string{"dave", "dave2"}, Case: "p-remove",
+		Since: roundTime(450_100)}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the held:\n got %+v\nwant %+v", got, want)
+	}
+	if h := heldBy(st, "dave2"); h == nil || *h != (HeldBy{Case: "p-remove", Since: roundTime(450_100)}) {
+		t.Errorf("dave2's hold: %+v", h)
+	}
+	if h := heldBy(st, "alice"); h != nil {
+		t.Errorf("alice isn't held: %+v", h)
+	}
+	if c := caseOf(st, st.Proposals["p-remove"], nil); c.Hold != 2 || c.HeldAt != roundTime(450_100) || c.JurorYes != 0 {
+		t.Errorf("the case that holds: %+v", c)
+	}
+	if c := caseOf(st, st.Proposals["p-remove2"], nil); c.Hold != 2 || c.HeldAt != "" || c.JurorYes != 1 {
+		t.Errorf("the case short of its hold, founder no juror: %+v", c)
+	}
+	yes, no, abst, out, aside := tallyOf(st, st.Proposals["p-goal"])
+	if yes != 0 || no != 1 || abst != 0 || out != 1 || !reflect.DeepEqual(aside, []string{"dave", "dave2"}) {
+		t.Errorf("the goal's tally %d-%d-%d, %d out, aside %v", yes, no, abst, out, aside)
+	}
+	st.Proposals["p-goal"].Status = "applied"
+	if yes, no, _, out, aside := tallyOf(st, st.Proposals["p-goal"]); yes != 1 || no != 1 || out != 2 || aside != nil {
+		t.Errorf("a closed proposal's tally counts every seat: %d-%d, %d out, aside %v", yes, no, out, aside)
+	}
+	if yes, _, _, _, aside := tallyOf(st, st.Proposals["p-unbind"]); yes != 1 || aside != nil {
+		t.Errorf("a constitutional proposal sets nothing aside: %d yes, aside %v", yes, aside)
+	}
+	if w := waitsOn(st, st.Tasks["t-4"]); w != "p-remove" {
+		t.Errorf("dave2's submission waits on %q", w)
+	}
+	if r := taskRow(st, &threadLog{}, st.Tasks["t-4"]); r.Waits != "p-remove" {
+		t.Errorf("dave2's task row: %+v", r)
+	}
+	if w := waitsOn(st, st.Tasks["t-5"]); w != "" {
+		t.Errorf("bob's submission doesn't wait: %q", w)
+	}
+	st.Holds = nil
+	if heldOf(st) != nil || heldBy(st, "dave") != nil || waitsOn(st, st.Tasks["t-4"]) != "" {
+		t.Error("nothing held once the hold lifts")
 	}
 }

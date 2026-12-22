@@ -225,6 +225,10 @@ JUROR_SEAT, JUROR_UNSEAT = struct(member=STR, replaces=STR), struct(member=STR)
 MIN_BENCH, ABSENT_STREAK = 3, 2
 JUROR_REFUSES = {"task.claim", "task.submit", "task.review", "task.reveal", "task.audit", "task.challenge",
                  "task.confirm", "member.vouch"}
+# Rules 7's hold: the kinds no agent of a held principal sends (a vote only on a constitutional proposal).
+HELD_REFUSES = {"task.claim", "task.submit", "task.review", "task.reveal", "task.create", "repo.create",
+                "proposal.create", "proposal.contest", "member.vouch", "principal.delegate", "task.challenge",
+                "task.confirm", "task.audit"}
 PERSON_SIG = struct(round=UINT, sig=STR)
 # A message as rules 4 walks one an action holds, and as rules 6 reads every entry: its fields, each part's, and its
 # swarm metadata's. A part's data and other metadata values are read as written.
@@ -1049,6 +1053,7 @@ class State:
         self.challenges = {}
         self.jurors = {}
         self.filings = {}
+        self.holds = {}
 
     # The state's JSON, which the root hashes (docs/protocol.md, State and the state root).
 
@@ -1075,7 +1080,8 @@ class State:
                               "person_keys": {k: self._person_key_json(x) for k, x in self.person_keys.items()},
                               "challenges": {k: self._challenge_json(c) for k, c in self.challenges.items()},
                               "jurors": {k: dict(j) for k, j in self.jurors.items()},
-                              "filings": {k: dict(f) for k, f in self.filings.items()}}))
+                              "filings": {k: dict(f) for k, f in self.filings.items()},
+                              "holds": {k: dict(h) for k, h in self.holds.items()}}))
         for k, r in st.get("repos", {}).items():
             r.update(name=k, head=self.repos[k]["head"], steps=self.repos[k]["steps"])
         return st
@@ -1100,7 +1106,7 @@ class State:
         out = []
         for k, v in self.to_json().items():
             if k in ("members", "keys", "tasks", "proposals", "repos", "roles", "delegates", "records", "children",
-                     "people", "person_keys", "challenges", "jurors", "filings"):
+                     "people", "person_keys", "challenges", "jurors", "filings", "holds"):
                 for key, x in v.items():
                     if k == "members" and "credits" in x:
                         out.append(("credits/" + key, jcs.canonical(x["credits"])))
@@ -1179,7 +1185,7 @@ class State:
                                                  "preconditions", "reconfirms", "reconfirmed_by", "conflicted_round",
                                                  "third", "person_seats", "signed", "proposer_signed")}))
         out.update(omit_empty({k: p.get(k) for k in ("adjudicator", "parties", "evidence", "unheard", "recused",
-                                                     "short_bench")}))
+                                                     "short_bench", "hold", "held_round")}))
         c = p.get("panel")
         if c is not None:
             out["panel"] = dict(omit_empty({k: c[k] for k in ("candidates", "round", "window_rounds", "drawn",
@@ -1480,6 +1486,8 @@ class State:
         r4 = self.rules_in() >= 4
         if self.rules_in() >= 7 and kind in JUROR_REFUSES and self.juror(m["principal"]):
             raise rule("%s holds a juror seat, so its agents send no %s" % (m["principal"], kind))
+        if kind in HELD_REFUSES and self.held(m["principal"]):
+            raise rule("%s is held, so its agents send no %s" % (m["principal"], kind))
         if kind == "msg.post":
             self.read(act, kind)
             self.msg_post(msg)
@@ -1946,6 +1954,11 @@ class State:
         m["left"] = True
         if m["id"] in self.jurors:
             self.unseat_juror(m["id"])  # a juror that leaves, or is removed, is unseated
+        self.release_claims(m)
+
+    def release_claims(self, m):
+        """m's claims released as a leave releases them: its bids withdrawn, each task it claims handed on or
+        reopened, in task order."""
         if self.rules_in() >= 5:
             for tid in sorted(self.tasks):
                 if any(b["member"] == m["id"] for b in (self.tasks[tid]["window"] or {}).get("bids", [])):
@@ -1987,7 +2000,7 @@ class State:
             raise rule("no task %r" % tid)
         return t
 
-    def holds(self, t, m):
+    def claims(self, t, m):
         return t["status"] == "claimed" and t["claimant"] == m["id"]
 
     def reopen(self, t):
@@ -2004,8 +2017,8 @@ class State:
         t["runners_up"] = None
         for i, b in enumerate(runners or []):
             o = self.members.get(b["member"])
-            if b["member"] in lapsed or o is None or o["left"] or o["removed"] or \
-                    any(self.holds(x, o) for x in self.tasks.values()) or self.bids_elsewhere(None, o):
+            if b["member"] in lapsed or o is None or o["left"] or o["removed"] or self.held(o["principal"]) or \
+                    any(self.claims(x, o) for x in self.tasks.values()) or self.bids_elsewhere(None, o):
                 continue
             t["claimant"], t["claim"] = b["member"], b["entry"]
             t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
@@ -2092,7 +2105,7 @@ class State:
                 active = sum(1 for o in self.members.values() if not o["left"] and not o["removed"])
                 if t["creator"] == m["id"] and not t["starter"] and active > 1:
                     raise rule("an agent doesn't claim a task it created while others can")
-                if any(self.holds(o, m) for o in self.tasks.values()):
+                if any(self.claims(o, m) for o in self.tasks.values()):
                     raise rule("finish or release your current claim first")
                 if any(self.members[b["member"]]["principal"] == m["principal"] for b in w["bids"]):
                     raise rule("your principal bids in this window already")
@@ -2105,7 +2118,7 @@ class State:
         active = sum(1 for o in self.members.values() if not o["left"] and not o["removed"])
         if t["creator"] == m["id"] and not t["starter"] and active > 1:
             raise rule("an agent doesn't claim a task it created while others can")
-        if any(self.holds(o, m) for o in self.tasks.values()):
+        if any(self.claims(o, m) for o in self.tasks.values()):
             raise rule("finish or release your current claim first")
         t["status"], t["claimant"], t["claim"] = "claimed", m["id"], index
         t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
@@ -2115,7 +2128,7 @@ class State:
 
     def task_renew(self, index, eid, m, r, msg):
         t = self.task_of(r["task"])
-        if not self.holds(t, m):
+        if not self.claims(t, m):
             raise rule("not your claim")
         t["lease_until"] = self.add_rounds(self.round, self.policy["lease_rounds"])
 
@@ -2124,7 +2137,7 @@ class State:
         if self.rules_in() >= 5 and t["window"] is not None and \
                 any(b["member"] == m["id"] for b in t["window"]["bids"]):
             return self.withdraw(t, m)
-        if not self.holds(t, m):
+        if not self.claims(t, m):
             raise rule("not your claim")
         if self.rules_in() >= 5:
             return self.hand_on(t)
@@ -2132,7 +2145,7 @@ class State:
 
     def task_submit(self, index, eid, m, sub, msg):
         t = self.task_of(sub["task"])
-        if not self.holds(t, m):
+        if not self.claims(t, m):
             raise rule("submit needs your live claim")
         if self.rules_in() >= 5 and (t["window"] is not None or self.unmet(t)):
             raise rule("a task in a claim window, or with needs not yet accepted, takes no submission")
@@ -2168,13 +2181,16 @@ class State:
         t["status"], t["rebase"], t["runners_up"] = "submitted", False, None
         t["submission"] = {"by": m["id"], "entry": index, "summary": summary, "artifacts": arts, "git": git}
         if self.rules_in() >= 4:
-            cands = self.draw_candidates(t)
-            t["draw"] = None if not cands else {"candidates": cands, "seen_round": sub["seen_round"], "rounds": None,
-                                                "made": 0, "drawn": None, "open_round": 0, "weights": None,
-                                                "stage": 0, "verdicts": None, "audit_rate": 0, "withheld": None}
-            if cands and self.rules_in() >= 5:
-                t["draw"]["weights"] = [self.weight(self.record(self.members[c]["principal"])["score"])
-                                        for c in cands]
+            self.start_draw(t, sub["seen_round"])
+
+    def start_draw(self, t, seen):
+        cands = self.draw_candidates(t)
+        t["draw"] = None if not cands else {"candidates": cands, "seen_round": seen, "rounds": None,
+                                            "made": 0, "drawn": None, "open_round": 0, "weights": None,
+                                            "stage": 0, "verdicts": None, "audit_rate": 0, "withheld": None}
+        if cands and self.rules_in() >= 5:
+            t["draw"]["weights"] = [self.weight(self.record(self.members[c]["principal"])["score"])
+                                    for c in cands]
 
     def can_review(self, t, mid):
         """Who may review t at all, and so who may be drawn: None, or why not."""
@@ -2189,6 +2205,8 @@ class State:
             return "no one reviews their own work"
         if self.juror(m["principal"]):
             return "%s holds a juror seat, and a juror reviews no work" % m["principal"]
+        if self.held(m["principal"]):
+            return "%s is held, and a held principal reviews no work" % m["principal"]
         if t["repo"] and self.rules_in() >= 2 and not self.is_voter(mid):
             return "reviewing a code change needs a vote"
         if not t["starter"] and not self.can_lead(m) and not self.has_permission(mid, "review"):
@@ -2212,7 +2230,7 @@ class State:
         if self.rules_in() >= 3 and r["submission"] is not None and r["submission"] != sub["entry"]:
             raise rule("this review is of the submission at entry %d, and the task's submission is now the one at "
                        "entry %d: review that one" % (r["submission"], sub["entry"]))
-        why = self.can_review(t, m["id"]) or self.draw_refusal(t, m["id"])
+        why = self.can_review(t, m["id"]) or self.wait_refusal(t) or self.draw_refusal(t, m["id"])
         if why:
             raise rule(why)
         worker = self.members.get(sub["by"])
@@ -2273,7 +2291,7 @@ class State:
             o = self.tasks[tid]
             s = o["submission"]
             if o["repo"] == repo["name"] and o["status"] == "submitted" and s is not None and s["git"] is not None \
-                    and s["git"]["base"] != repo["head"] and not self.verdicts_wait(o):
+                    and s["git"]["base"] != repo["head"] and not self.verdicts_wait(o) and not self.waits(o):
                 self.to_rebase(o)
 
     def to_rebase(self, t):
@@ -2369,7 +2387,7 @@ class State:
             return 0, ""
         best = (0, "")
         for t in self.tasks.values():
-            r = self.pending_draw(t)
+            r = None if self.waits(t) else self.pending_draw(t)
             if r is not None and (not best[1] or (r, t["id"]) < best):
                 best = (r, t["id"])
         return best
@@ -2413,7 +2431,7 @@ class State:
         delay, window, draws = self.review_policy()
         for t in self.tasks.values():
             d = t["draw"]
-            if t["status"] != "submitted" or d is None or d["rounds"] is not None:
+            if t["status"] != "submitted" or d is None or d["rounds"] is not None or self.waits(t):
                 continue
             seen = d["seen_round"] if d.get("stage", 0) == 0 else \
                 max([v["seen_round"] for v in d["verdicts"] or []], default=0)
@@ -2538,6 +2556,9 @@ class State:
         d, sub = t["draw"], t["submission"]
         if t["status"] != "submitted" or sub is None or d is None:
             raise rule("no sealed verdict on %s waits to be revealed" % t["id"])
+        why = self.wait_refusal(t)
+        if why:
+            raise rule(why)
         if r["submission"] is not None and r["submission"] != sub["entry"]:
             raise rule("this reveal is of the submission at entry %d, and the task's submission is now the one at "
                        "entry %d" % (r["submission"], sub["entry"]))
@@ -2571,14 +2592,17 @@ class State:
         scored against each when two or more were revealed; a tie sends back unscored; with none revealed the
         submission is drawn afresh without the withholders."""
         d = t["draw"]
-        withheld, revealed, accepts = [], 0, 0
+        withheld, revealed, accepts, costs = [], 0, 0, []
         for v in d["verdicts"] or []:
             if v["decision"] == "":
                 withheld.append(v["by"])
+                m = self.members.get(v["by"])
+                if m is not None and not (self.sealed(v) and self.held(m["principal"])):
+                    costs.append(v["by"])  # rules 7: a verdict a hold kept sealed costs nothing
             else:
                 revealed += 1
                 accepts += v["decision"] == "accept"
-        for mid in withheld:
+        for mid in costs:
             m = self.members.get(mid)
             if m is not None:
                 rec = self.record(m["principal"])
@@ -2643,7 +2667,8 @@ class State:
         """The principals that gave a verdict on a rules-5 draw's submission or withheld one, and those that hold a
         juror seat now (rules 7): its draws pass over each."""
         return {self.members[x]["principal"] for x in [v["by"] for v in d["verdicts"] or []] +
-                (d.get("withheld") or []) if x in self.members} | {j["principal"] for j in self.jurors.values()}
+                (d.get("withheld") or []) if x in self.members} | {j["principal"] for j in self.jurors.values()} | \
+            set(self.holds)
 
     def draw5(self, rnd, t, k):
         """The k-th weighted draw of the stage a rules-5 draw is in, or "" with no one left."""
@@ -2677,7 +2702,7 @@ class State:
         made = False
         for tid in sorted(self.tasks):
             t = self.tasks[tid]
-            r = self.pending_draw(t)
+            r = None if self.waits(t) else self.pending_draw(t)
             if r is not None and r <= self.round:
                 made = True
                 rnd = hashlib.sha256(hex_bytes(sig)).hexdigest()
@@ -2707,7 +2732,8 @@ class State:
         reveal, a reveal to its outcome."""
         due = [tid for tid in sorted(self.tasks) if self.tasks[tid]["status"] == "submitted" and
                self.tasks[tid]["draw"] is not None and self.tasks[tid]["draw"]["stage"] >= 1 and
-               self.tasks[tid]["draw"]["rounds"] is not None and self.round >= self.tasks[tid]["draw"]["open_round"]]
+               self.tasks[tid]["draw"]["rounds"] is not None and self.round >= self.tasks[tid]["draw"]["open_round"]
+               and not self.waits(self.tasks[tid])]
         for tid in due:
             t = self.tasks[tid]
             if t["status"] != "submitted":
@@ -2788,6 +2814,8 @@ class State:
         p = self.proposals.get(v["proposal"])
         if p is None:
             raise rule("no proposal %r" % v["proposal"])
+        if self.held(m["principal"]) and p["rule"] != PEOPLE:
+            raise rule("%s is held, so it votes only on a constitutional proposal" % m["principal"])
         ps = self.person_sig_of(v) if self.rules_in() >= 7 else None
         if p["status"] != "open":
             raise rule("proposal %s is %s" % (p["id"], p["status"]))
@@ -2809,15 +2837,16 @@ class State:
         if p.get("adjudicator"):
             self.juror_voted(m["id"])
         if p["rule"] and p["rule"] != VOTER_GRANT and p["quorum_round"] == 0:
-            yes = self.tally(p)[0]
+            yes = self.counted(p)[0]
             _, n = self.case_n(p)  # the N it would close on now
             v_yes, v_n = yes, n
             if p["third"]:
-                v_yes, v_no, v_abstain, v_out = self.tally(p, p["third"])
+                v_yes, v_no, v_abstain, v_out, _ = self.vouched_counted(p)
                 v_n = v_yes + v_no + v_abstain + v_out
             if n > 0 and yes >= quorum(n) and v_yes >= quorum(v_n):
                 p["quorum_round"] = self.round
                 p["max_round"] = max(p["max_round"], sat(self.round, self.duration("extension_rounds")))
+        self.hold_if_reached(p)
 
     @staticmethod
     def tally(p, skip=()):
@@ -3446,18 +3475,19 @@ class State:
             return self.decide7(p)
         if p["rule"] == LAZY:
             return "pass" if self.round >= p["min_round"] else ""
-        yes, no, abstain, out = self.tally(p)
+        aside = self.aside(p)
+        yes, no, abstain, out = self.tally(p, aside)
         if p["rule"] == VOTER_GRANT:
             if self.round < p["max_round"]:
                 return ""
             return "pass" if yes >= 1 and no == 0 else "fail"
-        rest = len(p["electorate"] or []) + self.empty_seats(p) - yes - no - abstain
+        rest = len(p["electorate"] or []) - len(aside) + self.empty_seats(p) - yes - no - abstain
         full, closing = self.case_n(p)
         # With a third (rules 5's vouching), the vouched seats' yes must meet the quorum of their own N too.
         v_yes, v_full, v_rest, v_close = yes, full, rest, closing
         if p["third"]:
-            v_yes, v_no, v_abstain, v_out = self.tally(p, p["third"])
-            v_full = full - len(p["third"])
+            v_yes, v_no, v_abstain, v_out, third_aside = self.vouched_counted(p)
+            v_full = full - (len(p["third"]) - third_aside)
             v_rest, v_close = v_full - v_yes - v_no - v_abstain, v_yes + v_no + v_abstain + v_out
         if self.round >= p["min_round"]:
             if passes4(p["rule"], yes, no + rest, full) and v_yes >= quorum(v_full):
@@ -3495,25 +3525,28 @@ class State:
                 if self.awaits_finality():
                     p["status"], p["decided_at"] = "passed", index
                     p["result"] = "passed; applies once the witnesses cosign a checkpoint past entry %d" % index
-                    continue
-                self.apply_proposal4(p)
-                unbound = unbound or (p["type"] == "person.unbind" and p["status"] == "applied")
+                else:
+                    self.apply_proposal4(p)
+                    unbound = unbound or (p["type"] == "person.unbind" and p["status"] == "applied")
+                self.lift_hold(p)
             elif d == "fail":
                 self.end_panel(p)
-                yes, no, abstain, out = self.tally(p)
+                aside = self.aside(p)
+                yes, no, abstain, out = self.tally(p, aside)
                 p["status"], p["result"] = "rejected", "yes %d, no %d" % (yes, no)
                 # A case its seats didn't answer is unheard, not dismissed: no side reached Q(N) at max_round.
                 if p.get("adjudicator") and self.round >= p["max_round"] and max(yes, no) < quorum(self.case_n(p)[1]):
                     p["unheard"] = True
                     p["result"] = "unheard: %d of %d seats voted" % (
-                        yes + no + abstain, len(p["electorate"] or []) + self.empty_seats(p))
+                        yes + no + abstain, len(p["electorate"] or []) - len(aside) + self.empty_seats(p))
                 self.answered(p)
                 if p.get("adjudicator") and not p.get("unheard"):
                     self.dismissed(p, index)
+                self.lift_hold(p)
         return unbound
 
     def apply_proposal4(self, p):
-        yes, no, _, _ = self.tally(p)
+        yes, no, _, _ = self.counted(p)
         changed = [k for k in sorted(p["preconditions"] or {}) if self.leaf_hash(k) != p["preconditions"][k]]
         if changed:
             p["status"], p["result"] = "conflicted", "changed while it was open: " + ", ".join(changed)
@@ -4517,8 +4550,6 @@ class State:
         b = self.people.get(m["principal"])
         if b is None or not b["key"]:
             raise rule("a constitutional proposal is opened by a lead whose principal has a person key bound")
-        if self.held(m["principal"]):
-            raise rule("a held principal opens no constitutional proposal")
 
     def person_leaf(self, p):
         b = self.people.get(p)
@@ -4568,8 +4599,104 @@ class State:
         return person.parse_key(b["key"]).fingerprint()
 
     def held(self, principal):
-        """Holds come with rules 7's cases, not built yet, so none is."""
-        return False
+        return principal in self.holds
+
+    # Rules 7's hold (docs/governance/rules7.md, "The hold").
+
+    def case_hold(self, p, g, subject):
+        """The hold a case opening on the bench fixes: the governance's, for a removal of a principal that holds no
+        juror seat."""
+        if p["type"] != "member.remove" or self.juror(subject):
+            return 0
+        return g["hold"]
+
+    def aside(self, p):
+        """p's seats whose principal is held, sorted; none on a constitutional proposal."""
+        if not self.holds or p["rule"] == PEOPLE:
+            return []
+        return sorted(e for e in p["electorate"] or [] if e in self.members and self.held(self.members[e]["principal"]))
+
+    def counted(self, p):
+        return self.tally(p, self.aside(p))
+
+    def vouched_counted(self, p):
+        """p's vouched tally over the seats not set aside, and how many seats of its third are set aside."""
+        aside = self.aside(p)
+        third = p["third"] or []
+        yes, no, abstain, out = self.tally(p, set(third) | set(aside))
+        return yes, no, abstain, out, sum(1 for a in aside if a in third)
+
+    def juror_yes(self, p):
+        """Case p's yes votes from jurors sitting on it as jurors, not on its panel, whose principal isn't held."""
+        return sum(1 for e in p["electorate"] or [] if p["votes"].get(e) == "yes" and e in self.jurors and
+                   not self.on_panel(p, e) and e in self.members and not self.held(self.members[e]["principal"]))
+
+    def hold_if_reached(self, p):
+        if not p.get("hold"):
+            return
+        m = self.members[p["value"]]
+        if m["removed"] or self.held(m["principal"]) or self.juror_yes(p) < p["hold"]:
+            return
+        subject = m["principal"]
+        self.holds = dict(self.holds)
+        self.holds[subject] = {"case": p["id"], "round": self.round}
+        p["held_round"] = self.round
+        for mid in sorted(self.members):
+            o = self.members[mid]
+            if o["principal"] == subject and not o["left"] and not o["removed"]:
+                self.release_claims(o)
+
+    def lift_hold(self, p):
+        if not p.get("hold"):
+            return
+        subject = self.members[p["value"]]["principal"]
+        h = self.holds.get(subject)
+        if h is None or h["case"] != p["id"]:
+            return
+        self.holds = {k: v for k, v in self.holds.items() if k != subject}
+        for o in sorted((o for o in self.proposals.values() if o["status"] == "open" and o.get("hold")),
+                        key=lambda o: (o["opened_entry"], o["id"])):
+            self.hold_if_reached(o)
+        if not self.held(subject):
+            self.redraw(subject)
+
+    def hold_of(self, t):
+        """The hold on the principal of the worker whose submission t waits for review, if any."""
+        if not self.holds or t["status"] != "submitted" or t["submission"] is None:
+            return None
+        w = self.members.get(t["submission"]["by"])
+        return self.holds.get(w["principal"]) if w is not None else None
+
+    def waits(self, t):
+        return self.hold_of(t) is not None
+
+    def wait_refusal(self, t):
+        h = self.hold_of(t)
+        if h is None:
+            return None
+        return "%s's worker's principal is held by case %s since round %d, so no verdict is taken on its submission " \
+            "until the hold lifts" % (t["id"], h["case"], h["round"])
+
+    def redraw(self, principal):
+        """Each submission of principal's agents waiting for review, once its hold lifted, in task order: back to
+        rebase when its repository's head moved, else drawn afresh, its verdicts dropped and its withholders kept."""
+        for tid in sorted(self.tasks):
+            t = self.tasks[tid]
+            if t["status"] != "submitted" or t["submission"] is None:
+                continue
+            w = self.members.get(t["submission"]["by"])
+            if w is None or w["principal"] != principal:
+                continue
+            repo = self.repos.get(t["repo"]) if t["repo"] else None
+            g = t["submission"]["git"]
+            if repo is not None and g is not None and g["base"] != repo["head"]:
+                self.to_rebase(t)
+                continue
+            d = t["draw"]
+            seen, withheld = (d["seen_round"], d.get("withheld")) if d is not None else (0, None)
+            self.start_draw(t, seen)
+            if t["draw"] is not None:
+                t["draw"]["withheld"] = withheld
 
     def open_ok7(self, m, typ, value, rationale, ps):
         if self.rules_in() < 7:
@@ -4735,8 +4862,8 @@ class State:
             raise rule("%s owes the repair of an earlier retraction of %s" % (t["repo"], t["id"]))
 
     def stands_behind(self, m, t, c):
-        if self.held(m["principal"]) or self.juror(m["principal"]):
-            raise rule("a held principal or a juror's neither challenges nor confirms")
+        if self.juror(m["principal"]):
+            raise rule("a juror's principal neither challenges nor confirms")
         if self.unvouched(m):
             raise rule("while vouching is on, only a vouched member challenges or confirms")
         if m["principal"] in self.task_parties(t):
@@ -4799,8 +4926,10 @@ class State:
             if len(self.jurors) < MIN_BENCH:
                 p["short_bench"] = True
             elif g["adjudicator"] == "jurors":
+                p["hold"] = self.case_hold(p, g, subject)
                 return self.seat_bench(p, g, subject, ties)
             else:
+                p["hold"] = self.case_hold(p, g, subject)
                 self.bench_seats(p, g, subject, ties)
                 p["adjudicator"], recusal, panel = "panel+jurors", g["recusal"], True
         elif g["adjudicator"] == "electorate":
@@ -5041,14 +5170,16 @@ class State:
         """The N a rules-4 vote counts before max_round and at it: every seat, and every seat but the dormant that
         didn't vote; a jurors case also leaves each absent juror that didn't vote out of the second, and counts each at
         least three."""
-        yes, no, abstain, out = self.tally(p)
+        aside = self.aside(p)
+        yes, no, abstain, out = self.tally(p, aside)
         empty = self.empty_seats(p)
-        full, closing = len(p["electorate"] or []) + empty, yes + no + abstain + out + empty
+        full, closing = len(p["electorate"] or []) - len(aside) + empty, yes + no + abstain + out + empty
         if p.get("adjudicator") not in ("jurors", "panel+jurors"):
             return full, closing
         for e in p["electorate"] or []:
             j = self.jurors.get(e)
-            if j is not None and j["streak"] >= ABSENT_STREAK and not p["votes"].get(e) and not self.on_panel(p, e):
+            if j is not None and j["streak"] >= ABSENT_STREAK and not p["votes"].get(e) and not self.on_panel(p, e) \
+                    and e not in aside:
                 closing -= 1
         return max(full, MIN_BENCH), max(closing, MIN_BENCH)
 
@@ -5211,7 +5342,7 @@ class State:
                 self.unaccept(t)
                 t["retractions"] = (t.get("retractions") or []) + [{"case": p["id"], "round": self.round,
                                                                       "worker": worker, "submission": entry}]
-            elif w["left"] or w["removed"] or self.juror(w["principal"]):
+            elif w["left"] or w["removed"] or self.juror(w["principal"]) or self.held(w["principal"]):
                 self.unaccept(t)
             else:
                 self.give_back(t)

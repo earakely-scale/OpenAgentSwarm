@@ -143,7 +143,7 @@ func (s *State) scheduleDraws() {
 	}
 	delay, window, draws := s.reviewPolicy()
 	for _, t := range s.Tasks { // each task's schedule depends only on itself and the round
-		if t.Status != "submitted" || !t.Draw.Unscheduled() {
+		if t.Status != "submitted" || !t.Draw.Unscheduled() || s.waits(t) {
 			continue
 		}
 		s.touchTask(t)
@@ -221,12 +221,16 @@ func (t *Task) pendingDraw() (uint64, bool) {
 
 // NextDraw is the earliest round at which a waiting submission's reviewer is still to be drawn, and the task (the
 // least id of those due then); 0 and "" when none is. Under rules 4 no tick may pass it: the host ticks at exactly
-// that round first, which it can, since drand serves every past round.
+// that round first, which it can, since drand serves every past round. Under rules 7 a held worker's submission makes
+// no draw until its hold lifts (hold7.go).
 func (s *State) NextDraw() (round uint64, task string) {
 	if s.RulesIn() < 4 {
 		return 0, ""
 	}
 	for _, t := range s.Tasks {
+		if s.waits(t) {
+			continue
+		}
 		if r, ok := t.pendingDraw(); ok && (task == "" || r < round || (r == round && t.ID < task)) {
 			round, task = r, t.ID
 		}
@@ -301,7 +305,7 @@ func (s *State) makeDraws(sig string) bool {
 		// In task order: a draw can settle a submission, which can move a repository's head and a record.
 		var due []*Task
 		for _, t := range s.Tasks {
-			if r, ok := t.pendingDraw(); ok && r <= s.Round {
+			if r, ok := t.pendingDraw(); ok && r <= s.Round && !s.waits(t) {
 				due = append(due, t)
 			}
 		}

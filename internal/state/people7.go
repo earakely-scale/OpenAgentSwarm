@@ -297,16 +297,14 @@ func (s *State) checkUnbind(value string) (rule, window, subject string, err err
 }
 
 // canOpen7 checks what a constitutional proposal asks of its proposer beyond rules 4's: a principal with a person key,
-// not held, and no re-confirm, since a conflicted one is proposed again.
+// and no re-confirm, since a conflicted one is proposed again. A held principal's agents propose nothing, which Apply
+// refuses (hold7.go).
 func (s *State) canOpen7(mem *Member, reconfirms string) error {
 	if reconfirms != "" {
 		return errors.New("a constitutional proposal takes no re-confirm: propose it again")
 	}
 	if b := s.People[mem.Principal]; b == nil || b.Key == "" {
 		return errors.New("a constitutional proposal is opened by a lead whose principal has a person key bound")
-	}
-	if s.held(mem.Principal) {
-		return errors.New("a held principal opens no constitutional proposal")
 	}
 	return nil
 }
