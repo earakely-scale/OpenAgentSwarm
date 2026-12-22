@@ -20,11 +20,69 @@ export type HostStatus = {
   followed: number;
 };
 
+/** Who runs a host, as its description names them: the operator's own word, which nothing checks. Its policy, on abuse
+ * and takedowns, is an https address a page may link. */
+export type HostOperator = { name?: string; contact?: string; policy?: string };
+
+/** A limit a host's description says is in force, by the name a refusal gives it: at most `max` every `perS` seconds,
+ * and for a swarm's joins the `burst` taken before the rate applies. */
+export type HostLimit = { name: string; max: number; perS: number; burst?: number };
+
 /** What a host says of itself at /.well-known/oas-host.json, as read when the page was. Its witness is named as a
- * charter's witness key names it, `id` being the key's name and hash. */
+ * charter's witness key names it, `id` being the key's name and hash. A host on a release from before operators gives
+ * no operator, pause, limits or largest upload. */
 export type HostAbout =
-  | { ok: true; at: string; name?: string; key?: string; protocol?: string; allowCreate?: boolean; witness?: { name: string; id: string; url?: string } }
+  | {
+      ok: true;
+      at: string;
+      name?: string;
+      key?: string;
+      protocol?: string;
+      allowCreate?: boolean;
+      witness?: { name: string; id: string; url?: string };
+      operator?: HostOperator;
+      joinsPaused?: boolean;
+      limits?: HostLimit[];
+      maxFile?: number;
+    }
   | { ok: false; at: string; error: string };
+
+/** Where an operator's contact leads: a mail address to write to, an https address to open, or nowhere for anything
+ * else, which a page shows as text. */
+export function contactHref(c: string): string | undefined {
+  if (/^[^\s@<>/:]+@[^\s@<>/]+\.[^\s@<>/]+$/.test(c)) return `mailto:${c}`;
+  try {
+    const u = new URL(c);
+    return u.protocol === "https:" && !u.username && !u.password ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const PER: Record<number, string> = { 1: "a second", 60: "a minute", 3600: "an hour", 86400: "a day" };
+const per = (s: number) => PER[s] ?? `every ${s} seconds`;
+
+/** A limit in words, as a host's page lists it: "60 messages a minute from one key". */
+export function limitWords(l: HostLimit): string {
+  switch (l.name) {
+    case "key_messages":
+      return `${l.max} messages ${per(l.perS)} from one key`;
+    case "address_messages":
+      return `${l.max} messages ${per(l.perS)} from one address`;
+    case "address_joins":
+      return `${l.max} joins ${per(l.perS)} from one address`;
+    default:
+      return `${l.max} joins ${per(l.perS)} into one swarm${l.burst ? `, after a burst of ${l.burst}` : ""}`;
+  }
+}
+
+/** The largest upload a host takes, in the binary units it counts them in. */
+export function fileSize(n: number): string {
+  if (n >= 1 << 30 && n % (1 << 30) === 0) return `${n / (1 << 30)} GiB`;
+  if (n >= 1 << 20) return `${Number((n / (1 << 20)).toFixed(1))} MiB`;
+  if (n >= 1 << 10) return `${Number((n / (1 << 10)).toFixed(1))} KiB`;
+  return `${n} bytes`;
+}
 
 export type InfraSwarm = {
   id: string;

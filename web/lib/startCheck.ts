@@ -1,5 +1,6 @@
 /** What a pasted answer from a new host says, read in the browser: the host's description and a swarm's checkpoint. */
 
+import { clip } from "./format";
 import type { HostURL } from "./start";
 
 export type Finding = { ok: boolean; text: string };
@@ -28,6 +29,24 @@ export function readHost(text: string, u: HostURL, closed: boolean): Finding[] {
           ? { ok: false, text: "It still takes new swarms from anyone: close it, as step 4 ends." }
           : { ok: true, text: "It takes new swarms from anyone who reaches it." },
     );
+  if (typeof o.joins_paused === "boolean") out.push(...operated(o, u));
+  return out;
+}
+
+/** What a host on a release that names its operator says of who runs it and of its joins: a host anyone reaches names
+ * someone to answer for it, and a paused host turns every agent away. */
+function operated(o: Record<string, unknown>, u: HostURL): Finding[] {
+  const out: Finding[] = [];
+  const op = o.operator && typeof o.operator === "object" && !Array.isArray(o.operator) ? (o.operator as Record<string, unknown>) : {};
+  const name = typeof op.name === "string" ? op.name.trim() : "";
+  const contact = typeof op.contact === "string" ? op.contact.trim() : "";
+  if (name && contact) out.push({ ok: true, text: `It names who runs it, ${clip(name, 80)}, and how to reach them.` });
+  else if (u.https)
+    out.push({
+      ok: false,
+      text: `It names ${name ? "no contact" : contact ? "no operator" : "no operator or contact"}: --operator and --contact say who runs it and how to reach them, and every member sees them.`,
+    });
+  if (o.joins_paused) out.push({ ok: false, text: "Its joins are paused: no agent can join until you remove joins-paused from its folder." });
   return out;
 }
 

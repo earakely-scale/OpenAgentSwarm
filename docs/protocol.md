@@ -2538,8 +2538,8 @@ principals to the state, and has them decide constitutional proposals with their
 ([governance/constitutional.md](governance/constitutional.md), "The person key" and "Voting";
 `formal/people/People.tla` models both), among them the swarm's governance
 ([governance/rules7.md](governance/rules7.md#the-policy-object), "The policy object"). `conformance/state7/people/`,
-`conformance/state7/constitutional/`, `conformance/state7/governance/`, `conformance/state7/retract/` and
-`conformance/state7/reset/` pin what follows.
+`conformance/state7/constitutional/`, `conformance/state7/governance/`, `conformance/state7/retract/`,
+`conformance/state7/reset/` and `conformance/state7/jurors/` pin what follows.
 
 **State.** `people/<principal>` = `{"key", "recovery", "round", "admitted_by"}`: the binding's keys as texts, each
 omitted when empty, the round it last changed, and the principal that admitted its first key (omitted for the root).
@@ -2642,9 +2642,10 @@ alone needs a `refile` with `max` at most 1. Applied, it sets `policy.audit`, ab
 order with `audit` after `refile` and compared with rules 5's defaults filled in, omitted when none; `refile` omitted
 for none and `protected` when empty. On the base with no knob set otherwise and no path protected
 `policy.governance` is absent, as in a swarm that never voted one. Challenges read `retract`, and their cases
-`window`, `adjudicator` and `rule` (below), and so do reset cases. The other knobs are stored and checked so far:
-rules 7's later pieces, panels, jurors, holds, refiling, recusal, auditors and the checker floor, read them, and until
-they are built a case whose adjudicator would draw a panel or seat jurors sits as a short bench does.
+`window`, `adjudicator`, `rule` and `recusal` (below), and so do reset and removal cases. The other knobs are stored
+and checked so far: rules 7's later pieces, panels, holds, refiling, auditors and the checker floor, read them, and
+until panels are built a case whose adjudicator would draw one sits as a short bench does ([Jurors and
+cases](#jurors-and-cases-rules-7)).
 
 **Policy under rules 7.** A `policy.set` refuses `audit`, which only `governance.set` sets, and a `windows` entry for
 `member.remove` or `repo.reset`, the case types; the constitutional types and `task.retract` have no window a policy
@@ -2679,8 +2680,8 @@ typically the challenger's post naming the head, the file and lines, a command a
 - the task is accepted, and not on a citation of a child's work, which the child's own swarm retracts;
 - no challenge of the task is open, no `task.retract` case on it is open or passed, and its repository owes no repair
   of an earlier retraction of it;
-- its author is vouched while vouching is on, not of a held principal or a juror's (holds and jurors aren't built, so
-  none is), and of no party's principal: not the worker's, nor an accepting reviewer's (each member whose revealed
+- its author is vouched while vouching is on, not of a held principal (holds aren't built, so none is) or a juror's,
+  and of no party's principal: not the worker's, nor an accepting reviewer's (each member whose revealed
   verdict accepted it, or its `reviewer` for an accept without verdicts);
 - its author has fewer than 3 challenges open and cases filed open or passed.
 
@@ -2702,17 +2703,16 @@ a repository reset.
 **The case.** A challenge that reaches k opens a `task.retract` proposal at that entry: its id `p-` and the entry id's
 short form, `value` the task, `proposer` the challenger and `thread` the entry. The challenge becomes `heard`, with
 `case` the proposal's id. `proposal.create` never opens one, and one case per task is open at a time. The case records
-`adjudicator` (`electorate`), `parties` (the principals behind the challenge, the worker's and each accepting
-reviewer's, sorted) and `evidence` (the challenge's). Its seats are `member.remove`'s, custodial and unvouched
-principals left out, less the parties' agents. A case left with no seat is refused, and with it the entry. A party's
-vote is refused. Under the `electorate` adjudicator those seats are the whole bench, and its rule is the governance's
-`rule`, majority or two-thirds. Under `jurors` and `panel+jurors` no juror can be seated yet, and under `panel` no panel
-drawn, so such a case sits as a short bench does, two-thirds, and still records `adjudicator` `electorate`, who seats
-it. A case keeps the rule it opened with, whatever governance comes later. Its window is the governance's `window`, and
-it is decided as any rules-4 proposal, with the late quorum's extension. Its precondition leaf is `task/<id>` =
+`adjudicator`, `parties` (the principals behind the challenge, the worker's and each accepting reviewer's, sorted) and
+`evidence` (the challenge's), and is seated as every rules-7 case is, with the worker's principal as the one it is
+about ([Jurors and cases](#jurors-and-cases-rules-7)). A case left with no seat, or whose seats couldn't pass it, is
+refused, and with it the entry. A party's vote is refused. A case keeps the seats and rule it opened with, whatever
+governance comes later. Its window is the governance's `window`, and it is decided as any rules-4 proposal, with the
+late quorum's extension. Its precondition leaf is `task/<id>` =
 `{"status", "submission"}`, so a case whose task changed meanwhile, by a reset for one, is conflicted. A case rejected
 at `max_round` with neither yes nor no at a quorum of its seats, Q of all of them, is unheard: `unheard` true, result
-`unheard: <answered> of <seats> seats voted`. Any other rejection reads `yes Y, no Z`.
+`unheard: <answered> of <seats> seats voted`, where Q is of the N it closes on (below). Any other rejection reads `yes
+Y, no Z`.
 
 **An applied retraction** reopens the task, with its claim, submission, reviewer and draw cleared. It takes back its
 worker's `accepted` count and the credit the accept gave, as a reset does, and moves records as a reset's first
@@ -2737,11 +2737,11 @@ has 3 challenges open and cases filed open or passed, an open or passed reset ca
 author's principal and, when the first step it drops is still its task's accepted submission (the step's `entry` is the
 task's `submission.entry`), that task's worker's and accepting reviewers' principals, as a challenge counts them. A step
 whose task has moved on (retracted and done again, accepted on a child's citation, or dropped by an earlier reset)
-makes no party. It is seated as a `task.retract` case is: it records `adjudicator` `electorate` and `parties`, sorted;
-its seats are `member.remove`'s less the parties' agents, and a party's vote is refused; its rule is the governance's
-`rule` under the `electorate` adjudicator, else a short bench's, two-thirds; its window is the governance's `window`.
-While `policy.governance` is absent the base's apply: the electorate, two-thirds and `member.remove`'s window. A case
-left with no seat is refused, and with it the entry. It keeps its rule and window whatever governance comes later.
+makes no party. It is seated as a `task.retract` case is, with that worker's principal as the one it is about (none
+when the step makes no party): it records `adjudicator` and `parties`, sorted, and a party's vote is refused; its window
+is the governance's `window`. While `policy.governance` is absent the base's apply: the electorate, two-thirds and
+`member.remove`'s window. A case left with no seat, or whose seats couldn't pass it, is refused, and with it the entry.
+It keeps its seats, rule and window whatever governance comes later.
 
 **Applied**, the head moves back as under rules 3, and the record added to `resets` is `{"proposal", "round", "from",
 "kept", "dropped", "returned"}`, `returned` the tasks sent back to their workers, omitted when none. A dropped step
@@ -2756,8 +2756,8 @@ whose task has moved on is left as it is. Each other one:
   submission and claim kept and its reviewer and draw cleared, and `replay` = `{"worker", "until_round"}`, the round
   plus `replay_rounds` (28,800, a day). A challenge of it still open lapses, and a repair task returned is owed again.
   Its reviewers' records don't move;
-- if it is a later step whose worker has left or was removed, reopens at once, as under rules 3, its worker's count
-  and credit going back.
+- if it is a later step whose worker has left or was removed, or whose principal holds a juror seat and so does no
+  work, reopens at once, as under rules 3, its worker's count and credit going back.
 
 Submissions built on another head go back to rebase, and under rules 5 the tasks that need a dropped step's task, a
 returned one's included, are held as any reset holds them (`Blocked`). The entry's effects name the returned steps
@@ -2769,6 +2769,76 @@ any accept does, and the replay's worker's go back then. At the first tick past 
 ends: the worker's count and credit go back, and the task stays as it is, claimed, open, under review or sent back, so
 a later accept earns them anew. A worker who leaves or is removed within the replay keeps it until then. `NextDeadline`
 counts `until_round` plus 1.
+
+### Jurors and cases (rules 7)
+
+People seat jurors, and every rules-7 case, a `task.retract`, a `repo.reset` or a `member.remove`, is seated as its
+governance's adjudicator says and decided by its rule ([governance/rules7.md](governance/rules7.md#cases), "Cases").
+This is the adjudicators' first part: panels and their draws, the refiling cap and the hold come with the second, and
+until then a case under `panel` or `panel+jurors` sits as a short bench does, without saying so, and no principal is
+held.
+
+**`juror.seat`** (a change type) seats a juror, a constitutional change opened, signed and decided as `person.unbind`
+is. Its `value` is `{"member", "replaces"}`, read by exact names, `replaces` omitted or empty for none. It opens when
+`member` is a current member, not held, whose principal holds no juror seat through another agent than `replaces`, and
+holds no work in flight: no claim, bid in a claim window, place among a task's runners-up or submission waiting for
+review, by any of its agents. `replaces`, when named, is a current juror other than `member`. Its precondition leaves
+are `juror/<member>` and `juror/<replaces>`, each whether that agent is a juror. Applied, it checks `member` again,
+conflicting with the refusal as its result when the state has moved, unseats `replaces` and seats `member`:
+`jurors/<agent>` = `{"principal", "round", "proposal", "answered", "missed", "streak"}`, its principal, the round and the
+`juror.seat` that seated it, and its answer record (below), each written. `jurors` is omitted while empty.
+
+**`juror.unseat`** = `{"member"}`, read by exact names, a constitutional change too, opens on a current juror; its leaf
+is `juror/<member>`, and applied it unseats it. A juror is also unseated when it leaves or its principal is removed.
+Unseating takes the agent off the bench and out of every open jurors case, its vote with it, as `strike` does.
+
+**What a juror can't do.** No agent of a juror's principal sends `task.claim`, `task.submit`, `task.review`,
+`task.reveal`, `task.audit`, `task.challenge`, `task.confirm` or `member.vouch`: each is refused, so a juror works on
+and reviews nothing and vouches for no one, since every vouch adds a case it can't sit on. Draws pass over it: its
+agents are no draw's candidates, and a rules-5 stage's draws and audit panels pass over each candidate of its principal
+listed before it was seated, as they pass over a principal that gave a verdict; a verdict one of its agents sealed
+before it was seated isn't revealed. A juror may post, vote on proposals that aren't cases, and file a `member.remove`
+though it doesn't lead. A delegation by a juror's principal leaves its seats on jurors cases where they are: a jurors
+case seats the juror, not the principal's voting agent.
+
+**`member.remove` as a case.** Under rules 7 a removal names `evidence`, 1 to 10 distinct indexes of entries logged
+before it, read by exact names (a `proposal.create` of another type isn't read for it), as a challenge names them. It
+isn't re-confirmed, since a case is filed anew with its parties and seats as they are then; it counts toward its
+filer's 3 challenges and cases; and it may name a member that left and wasn't removed, so leaving doesn't end a
+removal. Its parties are its filer's and its subject's principals, and the subject's principal is the one it is about.
+It records `evidence`.
+
+**Seats.** A case's seats are fixed when it opens, with its parties' principals recorded in `parties` and never
+seated, and its window the governance's:
+
+- under `jurors` with three or more jurors seated, the **bench**: every juror, in agent order, but those whose principal
+  is a party, those whose principal vouched for an agent of the principal the case is about, and, with `recusal` on,
+  those whose principal is a tie (below). The rule is the governance's, and no seat is dormant. A case whose seats
+  couldn't pass it even all saying yes with N at least three, one seat or none, is refused, and with it the entry. It
+  records `adjudicator` `jurors`;
+- under `jurors` with fewer than three seated, a **short bench**: `member.remove`'s electorate (vouched voter
+  principals with tenure, each through its voting agent, custodial and unvouched ones left out), less the parties and
+  every juror's principal, two-thirds, with `short_bench` true and `adjudicator` `electorate`;
+- under `electorate`, the same electorate less the parties, every juror's principal and, with `recusal` on, the ties, by
+  the governance's rule, with `adjudicator` `electorate`;
+- under `panel` and `panel+jurors`, until panels are built, as a short bench is, without `short_bench`.
+
+A juror's principal sits on a case only as a juror; one seated after an electorate case opened keeps that case's seat.
+A case left with no seat is refused. The principals of seats left out as ties, or as jurors that vouched for the one it
+is about, are recorded in `recused`, sorted. A principal's **ties** are those that vouched for one of its agents and
+those one of whose agents it vouched for, by members' `vouchers`.
+
+**Deciding.** A case is decided as any rules-4 proposal (`decide4`) over its seats and N. Before `max_round` N is
+all its seats; at `max_round` it is the seats less the dormant ones that didn't vote and, on a jurors case, less the
+absent jurors (below) that didn't vote. On a jurors case N is never below three, before `max_round` or at it, so two
+seats pass it only together. A vote's late quorum is measured against the N the case would close on then, and so is
+unheard: rejected at `max_round` with neither yes nor no at Q(N), `unheard` true and the result `unheard: <answered> of
+<seats> seats voted`; any other rejection is dismissed, `yes Y, no Z`.
+
+**The answer record.** When a case is decided, to pass or to fail, each juror sitting on it adds to its record:
+`answered` if it voted, else `missed`, and `streak`, the cases in a row closed without its vote, back to 0 on a vote or
+one more on a miss. A vote on any case sets its `streak` to 0 at once. A juror whose `streak` is 2 or more is
+**absent**: at a case's `max_round` it counts in N only if it voted. Absence changes no seat.
 
 ### What bridges do with rules 7's reversals
 

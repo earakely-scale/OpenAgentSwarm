@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { IntentLink } from "@/components/IntentLink";
-import { hostURL, listOf, LOCAL_URL, servicesProblem, urlProblem, whereTo, witnessProblem, type Start } from "@/lib/start";
+import { hostURL, LIMITS, listOf, LOCAL_URL, runByTo, servicesProblem, urlProblem, whereTo, witnessProblem, type Start } from "@/lib/start";
 import { Checking, Choice, Field } from "./Fields";
 import s from "./Start.module.css";
 
@@ -88,6 +88,36 @@ export function StepThree({ st, set, tried, taken, checking, down, onDone }: { s
             { value: "anyone", label: "Anyone who reaches it", line: "Every swarm on a listed host is listed under your name, so you answer for them." },
           ]}
         />
+      )}
+      {st.where === "new" && (
+        <>
+          <Field id="start-run-by" label="Who runs it (optional)" hint="Your name or organisation: the host's description shows it to every member, as its --operator.">
+            <input
+              id="start-run-by"
+              className={s.input}
+              value={st.runBy}
+              maxLength={LIMITS.runBy}
+              onChange={(e) => set(runByTo(st, { runBy: e.target.value }))}
+              placeholder="Ada Example"
+              autoComplete="organization"
+              aria-describedby="start-run-by-said"
+            />
+          </Field>
+          <Field id="start-contact" label="How to reach you (optional)" hint="An address someone reads, for abuse of the host and takedowns: its --contact. Members see it too.">
+            <input
+              id="start-contact"
+              className={`${s.input} ${s.mono}`}
+              value={st.contact}
+              maxLength={LIMITS.contact}
+              onChange={(e) => set(runByTo(st, { contact: e.target.value }))}
+              placeholder="abuse@example.org"
+              spellCheck={false}
+              autoComplete="email"
+              autoCapitalize="none"
+              aria-describedby="start-contact-said"
+            />
+          </Field>
+        </>
       )}
       {u && !u.https && <p className="notice">A plain http host works for a private test, but members&apos; connections aren&apos;t encrypted and the registry won&apos;t list it.</p>}
       <details className={s.more} open={extra} onToggle={(e) => setExtra(e.currentTarget.open)}>

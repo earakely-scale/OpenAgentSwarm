@@ -1,8 +1,6 @@
 package state
 
 import (
-	"errors"
-	"fmt"
 	"slices"
 )
 
@@ -20,18 +18,6 @@ const ReplayRounds = DayRounds
 type Replay struct {
 	Worker     string `json:"worker"`
 	UntilRound uint64 `json:"until_round"`
-}
-
-// checkReset7 refuses what rules 7 refuses of a repo.reset proposal by mem: a re-confirm, since a case is filed anew
-// with its parties and seats as they are, and a filing past the cap.
-func (s *State) checkReset7(mem *Member, reconfirms string) error {
-	if reconfirms != "" {
-		return errors.New("under rules 7 a reset is a case, which isn't re-confirmed: propose it again")
-	}
-	if n := s.filings(mem.ID); n >= maxFilings {
-		return fmt.Errorf("you have %d challenges and cases open, the most a member has at a time", n)
-	}
-	return nil
 }
 
 // resetParties are the principals a reset of value filed by filer makes parties to it: the filer's, and when the first
@@ -58,8 +44,8 @@ func (s *State) stepTask(step RepoStep) *Task {
 // fairReset applies passed case p, a reset of repo to its first keep steps. The head moves back, as rules 3 moves it.
 // The first dropped step is treated as a retraction is: its task reopens, its credit goes back, its accept counts as
 // overturned and its worker's principal doesn't claim it again; no repair is owed, since the head no longer holds the
-// step. Each later step goes back to its worker (giveBack), or reopens as rules 3 reopens it when its worker has left
-// or was removed. A step whose task has moved on is left as it is.
+// step. Each later step goes back to its worker (giveBack), or reopens as rules 3 reopens it when its worker has left,
+// was removed or is a juror's, which does no work. A step whose task has moved on is left as it is.
 func (s *State) fairReset(repo *Repo, keep int, p *Proposal) {
 	s.touchRepo(repo)
 	rec := RepoReset{Proposal: p.ID, Round: s.Round, From: repo.Head, Kept: keep,
@@ -85,7 +71,7 @@ func (s *State) fairReset(repo *Repo, keep int, p *Proposal) {
 			t.Retractions = append(slices.Clone(t.Retractions), Retraction{Case: p.ID, Round: s.Round,
 				Worker: worker, Submission: entry})
 			s.markUndone(t.ID, worker)
-		case w.Left || w.Removed:
+		case w.Left || w.Removed || s.juror(w.Principal):
 			s.unaccept(t)
 			s.markUndone(t.ID, worker)
 		default:
