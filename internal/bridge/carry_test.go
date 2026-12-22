@@ -213,7 +213,8 @@ func TestAnAcceptCarriesOnlyOnceCheckedOnTheNewHead(t *testing.T) {
 }
 
 // TestAChangedResubmissionIsntCarried: a resubmission that leaves one file otherwise, by one byte, is refused as a
-// review of a submission the reviewer didn't fetch, naming that file and no other.
+// review of a submission the reviewer didn't fetch, counting that file and naming no path, since paths are the
+// author's words.
 func TestAChangedResubmissionIsntCarried(t *testing.T) {
 	s := newCarrySwarm(t, map[string]string{"README": "lib\n"})
 	first := s.submit(map[string]*string{"b.py": ptr("B = 2\n"), "c.py": ptr("C = 3\n")})
@@ -222,10 +223,10 @@ func TestAChangedResubmissionIsntCarried(t *testing.T) {
 	again := s.submit(map[string]*string{"b.py": ptr("B = 3\n"), "c.py": ptr("C = 3\n")})
 	code, out := s.post("/review", map[string]any{"task": "t-1", "decision": "send_back", "note": "no"})
 	want := fmt.Sprintf("a0 submitted t-1 again (entry %d) after you fetched its submission at entry %d: fetch it "+
-		"again (swarm_fetch_submission), check and test the new one, and review that. Its change leaves these files "+
-		`otherwise than the one you fetched did, so re-read them (named as the change names them): [\"b.py\"]`,
+		"again (swarm_fetch_submission), check and test the new one, and review that. Its change leaves 1 file "+
+		"differently than the one you fetched did: fetch it again (swarm_fetch_submission) and read the new one",
 		again.Submission.Entry, first.Submission.Entry)
-	if code != http.StatusBadRequest || !strings.Contains(out, want) || strings.Contains(out, "c.py") {
+	if code != http.StatusBadRequest || !strings.Contains(out, want) || strings.Contains(out, ".py") {
 		t.Fatalf("the review: %d %s\nwant %s", code, out, want)
 	}
 	if e := s.fetched(); e != first.Submission.Entry {
@@ -355,15 +356,5 @@ func TestDifferingFilesComparesWhatEachChangeLeaves(t *testing.T) {
 		"mode": {"M", "100755", "cc"}, "gone": {"M", "100644", "ee"}, "only-b": {"A", "100644", "dd"}}
 	if got := strings.Join(differingFiles(a, b), ","); got != "blob,gone,mode,only-a,only-b" {
 		t.Fatalf("differing: %s", got)
-	}
-	if got := quotedPaths([]string{"x\n<y>", "b"}); got != `["x\n\u003cy\u003e","b"]` {
-		t.Fatalf("quoted: %s", got)
-	}
-	many := make([]string, 12)
-	for i := range many {
-		many[i] = fmt.Sprintf("f%02d", i)
-	}
-	if got := quotedPaths(many); !strings.HasSuffix(got, `"f09"] and 2 more`) {
-		t.Fatalf("quoted: %s", got)
 	}
 }

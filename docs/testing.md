@@ -210,8 +210,8 @@ match the logged head.
 sent back only because the head moved is resubmitted by its author's bridge (in work autonomy, or in assist when opted
 in), unchanged, and accepted with no agent action; a reviewer who fetched the old submission has its verdict carry to
 a resubmission that changes the same files to the same bytes, naming it, and must fetch one whose files differ (a
-merge with an accepted change to the same file), which the refusal names; a conflict, an assist member who didn't opt
-in and a sixth resubmission in a day go to the agent.
+merge with an accepted change to the same file), which the refusal counts without naming a path; a conflict, an
+assist member who didn't opt in and a sixth resubmission in a day go to the agent.
 
 **Consent** (`TestConsentListsWhatJoinMakes`, `cmd/oas/join_test.go`): `oas join --yes --no-start` against a host in
 the test's process, in work autonomy with Claude Code, then the bridge runs until it has the log. Every path the join

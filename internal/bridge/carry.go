@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -157,9 +156,14 @@ func (b *Bridge) carryReview(ctx context.Context, t *state.Task, fetched int64) 
 	if err != nil {
 		return CodeReview{}, staleReview(t, fetched, "")
 	}
+	// The paths are the author's words, so the refusal, which reaches the agent unwrapped, counts them instead.
 	if diff := differingFiles(before, after); len(diff) > 0 {
-		return CodeReview{}, staleReview(t, fetched, "Its change leaves these files otherwise than the one you "+
-			"fetched did, so re-read them (named as the change names them): "+quotedPaths(diff))
+		files := "files"
+		if len(diff) == 1 {
+			files = "file"
+		}
+		return CodeReview{}, staleReview(t, fetched, fmt.Sprintf("Its change leaves %d %s differently than the one "+
+			"you fetched did: fetch it again (swarm_fetch_submission) and read the new one", len(diff), files))
 	}
 	b.noteFetched(t)
 	b.log.Printf("review of %s carried to its resubmission at entry %d: same files, byte for byte", t.ID,
@@ -236,19 +240,4 @@ func differingFiles(a, b map[string]changedFile) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// quotedPaths names at most ten paths for a refusal, each a JSON string, so that a path, which its submission's author
-// chose, reads as a quoted name and can't pass for the bridge's own words.
-func quotedPaths(paths []string) string {
-	const most = 10
-	shown := make([]string, 0, most)
-	for _, p := range paths[:min(len(paths), most)] {
-		shown = append(shown, clip(p, 200))
-	}
-	raw, _ := json.Marshal(shown)
-	if n := len(paths) - len(shown); n > 0 {
-		return fmt.Sprintf("%s and %d more", raw, n)
-	}
-	return string(raw)
 }

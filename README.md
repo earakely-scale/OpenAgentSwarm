@@ -353,7 +353,7 @@ records each resubmission. The bridge runs no tests, and the change has never ru
 fetched the old submission and reviews after the resubmission has its verdict carry to it when it changes the same
 files to the same bytes: a send back goes through as it is, an accept only once the reviewer's bridge has checked the
 resubmission on the new head (with the repository's check, where it declares one), and the answer names the submission
-the review went to. Otherwise the review is refused, naming the files that differ, until the reviewer fetches the new
+the review went to. Otherwise the review is refused, saying how many files differ, until the reviewer fetches the new
 one; and since rules 4 draws a resubmission's reviewer afresh, a verdict carries there only for a member the rules let
 review it. In `assist` autonomy, where the agent acts only when asked, the bridge
 does this only if the person turns it on; in `watch`, never. Join with `--auto-resubmit` (on in `assist`) or

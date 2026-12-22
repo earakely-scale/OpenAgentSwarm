@@ -243,7 +243,8 @@ func reviewedEntry(t *testing.T, b *bridge.Bridge, index int64) int64 {
 // TestAReviewCarriesOnlyToAnUnchangedResubmission: the founder fetches two submissions, and an accept moves the head
 // under both. Their authors' bridges resubmit them: carol's unchanged, bob's merged with the accepted change, which
 // edited another line of the same file. The founder's send back of carol's carries to her resubmission, names it, and
-// sends it back to her; bob's is refused, naming the file the merge changed, until the founder fetches it again.
+// sends it back to her; bob's is refused, counting the one file the merge changed but naming no path, until the
+// founder fetches it again.
 func TestAReviewCarriesOnlyToAnUnchangedResubmission(t *testing.T) {
 	s := newCodeSwarm(t)
 	alice, bob, carol := s.join("alice", "work", nil), s.join("bob", "work", nil), s.join("carol", "work", nil)
@@ -286,7 +287,8 @@ func TestAReviewCarriesOnlyToAnUnchangedResubmission(t *testing.T) {
 	err := s.call("/review", map[string]any{"task": tb, "decision": "send_back", "note": "z is wrong"}, nil)
 	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("bob submitted %s again (entry %d) after you fetched "+
 		"its submission at entry %d", tb, gotB.Submission.Entry, fetchedB.Submission.Entry)) ||
-		!strings.Contains(err.Error(), `re-read them (named as the change names them): ["shared.py"]`) {
+		!strings.Contains(err.Error(), "Its change leaves 1 file differently than the one you fetched did") ||
+		strings.Contains(err.Error(), "shared.py") {
 		t.Fatalf("the send back of bob's merged change: %v", err)
 	}
 	if task, _ := s.fb.Task(tb); task.Status != "submitted" || task.Submission.Entry != gotB.Submission.Entry {
