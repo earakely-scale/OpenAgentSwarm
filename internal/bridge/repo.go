@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1197,6 +1198,15 @@ func (b *Bridge) VerifyCode(ctx context.Context, t *state.Task) (CodeReview, err
 	if rev.Commits == 0 {
 		rev.Problems = append(rev.Problems, "it has no commits")
 	}
+	b.mu.Lock()
+	step, repair := b.st.RetractedStep(t.ID)
+	b.mu.Unlock()
+	if repair {
+		if why := b.keptLines(ctx, m, step, g.Head); why != "" {
+			rev.Problems = append(rev.Problems, fmt.Sprintf("it is the repair of %s's retraction, and keeps %s: a "+
+				"repair deletes or replaces the lines the retracted step added", t.Repairs, why))
+		}
+	}
 	rev.OK = len(rev.Problems) == 0
 	os.RemoveAll(rev.Dir)
 	if err := os.MkdirAll(filepath.Dir(rev.Dir), 0o755); err != nil {
@@ -1279,4 +1289,75 @@ func pushTo(ctx context.Context, dir, remote, refspec string) error {
 		return fmt.Errorf("push: %v: %s", err, out)
 	}
 	return nil
+}
+
+// keptLines names, at head, the lines the repository step added that head still holds as that step's commits wrote
+// them, by git blame with white space ignored, or is "" when it holds none: what a rules-7 repair must delete or
+// replace. A line a later step changed is that step's, and isn't counted. Call with repoMu held.
+func (b *Bridge) keptLines(ctx context.Context, m string, step state.RepoStep, head string) string {
+	base := step.Base
+	if base == "" {
+		empty, err := b.gitIO(ctx, m, nil, []byte{}, "hash-object", "-t", "tree", "--stdin")
+		if err != nil {
+			return ""
+		}
+		base = strings.TrimSpace(empty)
+	}
+	files, err := b.gitIO(ctx, m, nil, nil, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=AM", base,
+		step.Head)
+	if err != nil {
+		return ""
+	}
+	rng := []string{"rev-list", step.Head}
+	if step.Base != "" {
+		rng = append(rng, "^"+step.Base)
+	}
+	list, err := b.git(ctx, m, rng...)
+	if err != nil {
+		return ""
+	}
+	commits := map[string]bool{}
+	for _, c := range strings.Fields(list) {
+		commits[c] = true
+	}
+	var kept []string
+	total, inFiles := 0, 0
+	for _, f := range strings.Split(files, "\x00") {
+		if f == "" {
+			continue
+		}
+		out, err := b.git(ctx, m, "blame", "-w", "--porcelain", head, "--", f)
+		if err != nil {
+			continue // gone at head
+		}
+		n, first := 0, 0
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "\t") {
+				continue // the line's own text
+			}
+			fields := strings.Fields(line)
+			if len(fields) >= 3 && commitRe.MatchString(fields[0]) && commits[fields[0]] {
+				if final, err := strconv.Atoi(fields[2]); err == nil {
+					if n == 0 {
+						first = final
+					}
+					n++
+				}
+			}
+		}
+		if n > 0 {
+			total, inFiles = total+n, inFiles+1
+			if len(kept) < 3 {
+				kept = append(kept, fmt.Sprintf("%s (%s from line %d)", f, plural(n, "line"), first))
+			}
+		}
+	}
+	switch {
+	case total == 0:
+		return ""
+	case inFiles <= len(kept):
+		return strings.Join(kept, ", ")
+	}
+	return fmt.Sprintf("%s of them in %d files, among them %s", plural(total, "line"), inFiles,
+		strings.Join(kept, ", "))
 }

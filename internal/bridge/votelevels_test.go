@@ -20,6 +20,7 @@ func TestEachTypeHasItsLevelsDefault(t *testing.T) {
 		"role.grant":      "auto",
 		"role.revoke":     "auto",
 		"member.describe": "auto",
+		"task.retract":    "auto",
 		"goal.set":        "ask",
 		"charter.set":     "ask",
 		"policy.set":      "ask",

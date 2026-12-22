@@ -31,6 +31,11 @@ func CheckProposal(rules int, typ, reconfirms string) error {
 	if slices.Contains(rules7Types, typ) && rules < 7 {
 		return fmt.Errorf("%s is a rules-7 change type, and this swarm runs rules %d", typ, rules)
 	}
+	if CaseTypes[typ] {
+		return fmt.Errorf("no one proposes a %s: the rules open that case once enough principals stand behind a "+
+			"challenge of the task (swarm_challenge or oas challenge files one, swarm_confirm or oas confirm stands "+
+			"behind one)", typ)
+	}
 	return nil
 }
 
@@ -173,4 +178,28 @@ func (b *Bridge) delegateRefusalLocked(agent string) error {
 		return fmt.Errorf("%s already votes for your principal", t.ID)
 	}
 	return nil
+}
+
+// proposalEvidenceLocked reads the evidence a proposal of typ names as the log indexes it cites. Under rules 7 a
+// member.remove names 1 to 10 entries it is about, as a report does, and no other proposal names any; before rules 7
+// none does. Call with b.mu held.
+func (b *Bridge) proposalEvidenceLocked(typ string, evidence []string) ([]int64, error) {
+	rules := b.st.RulesIn()
+	switch {
+	case typ != "member.remove" && len(evidence) > 0:
+		return nil, fmt.Errorf("only a member.remove names evidence, under rules 7; cite what shows a %s in its "+
+			"rationale", typ)
+	case typ != "member.remove":
+		return nil, nil
+	case rules < 7 && len(evidence) > 0:
+		return nil, fmt.Errorf("a member.remove names evidence under rules 7, and this swarm runs rules %d: cite what "+
+			"shows it in the rationale", rules)
+	case rules < 7:
+		return nil, nil
+	case len(evidence) == 0 || len(evidence) > state.MaxEvidence:
+		return nil, fmt.Errorf("under rules 7 a member.remove names 1 to %d entries of the log it is about, by index "+
+			"or id, as a report does (--evidence, or evidence in swarm_propose), not %d", state.MaxEvidence,
+			len(evidence))
+	}
+	return b.evidenceIndexesLocked(evidence)
 }
