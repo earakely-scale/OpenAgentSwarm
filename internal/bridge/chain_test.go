@@ -1,7 +1,6 @@
 package bridge
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -26,7 +25,9 @@ import (
 // exitRig is a swarm on a host with a relay and a standby that takes it over by exit: the founder's membership folder,
 // and the standby's own host, which serves the swarm once imported. While blind is set the standby's host serves no
 // entries: it logs what it is sent, and the bridge can't see it. oldBlind does the same to the old host, and while
-// oldDown or relayDown is set the old host or the relay answers nothing but an error.
+// oldDown or relayDown is set the old host or the relay answers nothing but an error. While fakeAck is positive, the
+// old host acknowledges each message sent to it at that index without logging it. oldSwarm is the swarm on the old
+// host, whose relay a test drains as the host would before a tick.
 type exitRig struct {
 	t           *testing.T
 	dir         string
@@ -42,6 +43,8 @@ type exitRig struct {
 	oldBlind    atomic.Bool
 	oldDown     atomic.Bool
 	relayDown   atomic.Bool
+	fakeAck     atomic.Int64
+	oldSwarm    *host.Swarm
 }
 
 func newExitRig(t *testing.T) *exitRig {
@@ -96,6 +99,10 @@ func newExitRig(t *testing.T) *exitRig {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
+		if at := x.fakeAck.Load(); at > 0 && req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/a2a") {
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":1,"result":{"logIndex":%d,"messageId":"unlogged"}}`, at)
+			return
+		}
 		x.old.Handler().ServeHTTP(w, req)
 	}))
 	t.Cleanup(oldSrv.Close)
@@ -111,18 +118,11 @@ func newExitRig(t *testing.T) *exitRig {
 	if err := proto.Sign(&m, proto.Meta{Author: "founder", N: 1}, x.founder); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(map[string]any{"message": m})
-	resp, err := http.Post(oldSrv.URL+"/api/swarms", "application/json", bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
+	if x.oldSwarm, err = x.old.Create(m); err != nil {
+		t.Fatalf("create: %v", err)
 	}
-	defer resp.Body.Close()
-	var out struct{ Swarm, URL string }
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&out) != nil {
-		t.Fatalf("create: %s", resp.Status)
-	}
-	x.url, x.swarm = out.URL, out.Swarm
-	x.handle = out.URL[strings.LastIndex(out.URL, "/s/")+3:]
+	x.handle, x.swarm = x.oldSwarm.Handle, x.oldSwarm.ID
+	x.url = oldSrv.URL + "/s/" + x.handle
 	oldKey, oldVKey := hostKeys(t, oldSrv.URL)
 	if err := WriteConfig(x.dir, Config{SwarmURL: x.url, SwarmID: x.swarm, Agent: "founder", HostKey: oldKey,
 		HostVKey: oldVKey, Harness: "none", Autonomy: "watch", Workspace: t.TempDir()}); err != nil {
@@ -547,13 +547,125 @@ func TestARefusalCountsOnlyOnACaughtUpReplica(t *testing.T) {
 	}
 }
 
-// TestTheAgentIsToldOfEveryMessageADropTakes holds four of the founder's messages chained on the relay, as a rules-5
-// handoff leaves them: a claim of a task that doesn't exist, which the rules refuse; a task; a claim of that task; and
-// a post. Each was signed at the place after the one before it, so once the refused claim is dropped the log can't
-// take the others either, and they go with it. The bridge used to drop them one by one and tell the agent nothing: one
-// alarm must name each, with its relay entry and the start of its text, say why the first was refused, and say the
-// rest must be sent again.
+// TestTheAgentIsToldOfEveryMessageADropTakes holds four of the founder's messages chained, as a rules-5 handoff leaves
+// them: a claim of a task that doesn't exist, which the rules refuse; a task; a claim of that task; and a post. Each was
+// signed at the place after the one before it, so once the refused claim is dropped the log can't take the others
+// before it, and they go with it. One alarm must name each, with where the relay keeps it and the start of its text,
+// and say why the first was refused. Those the relay holds from the first on, a host may still log from the relay should
+// the rules come to take the first: the alarm must say so, and say to look for them in the log before sending any
+// again. Only those no host can log, the relay never having held them or one before them, may it tell the agent to
+// send again.
 func TestTheAgentIsToldOfEveryMessageADropTakes(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		relay  []int64 // each message's relay entry, -1 for none
+		say    []string
+		reword []string // what the alarm mustn't say
+	}{
+		{"all on the relay", []int64{7, 8, 9, 10}, []string{"stopped sending your task.claim", "the rules refuse it now",
+			"may still log them from the relay, in order", "takes their place", "look for them in the log",
+			"oas messages", "swarm_messages"}, []string{"won't be logged", "send them again ("}},
+		{"some off the relay", []int64{7, -1, -1, 10}, []string{"stopped sending your task.claim",
+			"may still log it from the relay", "look for it in the log", "oas messages", "swarm_messages",
+			"The 3 message(s) you sent after it won't be logged unless you send them again (the relay never held " +
+				"task.create"}, []string{"may still log them"}},
+		{"none on the relay", []int64{-1, -1, -1, -1}, []string{"won't be logged unless you send it again",
+			"the relay never held it", "The 3 message(s) you sent after it won't be logged unless you send them again " +
+				"(each was signed after it)"}, []string{"may still log", "stopped sending"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			x := newExitRig(t)
+			b, err := Open(x.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			b.RelayAfter = 300 * time.Millisecond
+			if err := b.catchUp(ctx); err != nil {
+				t.Fatal(err)
+			}
+			before := b.EntryCount()
+			b.mu.Lock()
+			mem := b.st.Members["founder"]
+			n, prev := mem.N, mem.Last
+			b.mu.Unlock()
+			type sent struct {
+				m    proto.Message
+				id   string
+				kind string
+				text string
+			}
+			var chain []sent
+			add := func(action map[string]any, text string) sent {
+				n++
+				m, id := signText(t, x.swarm, "founder", x.founder, n, prev, action, text)
+				prev = id
+				s := sent{m, id, action["oas"].(string), text}
+				chain = append(chain, s)
+				return s
+			}
+			refused := add(map[string]any{"oas": "task.claim", "task": "t-0000000000"}, "")
+			task := add(map[string]any{"oas": "task.create", "title": "a task", "starter": true}, "the task to do next")
+			add(map[string]any{"oas": "task.claim", "task": state.ShortID("t-", task.id)}, "")
+			add(map[string]any{"oas": "msg.post"}, "after the task")
+			for i, s := range chain {
+				if err := b.holdPending(newPending(s.m, s.id, c.relay[i])); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := flush(ctx, b); err != nil {
+				t.Fatalf("the chain is still held: %v", err)
+			}
+			if b.pending != nil {
+				t.Fatalf("the bridge still holds %s", b.pending.id)
+			}
+			if logged := entriesOf(t, x.url, before); len(logged) != 0 {
+				t.Fatalf("the host logged %d messages signed after the refused claim", len(logged))
+			}
+			alarms, _ := b.Status()["open_alarms"].([]string)
+			var dropped string
+			for _, a := range alarms {
+				if strings.Contains(a, refused.id) {
+					dropped = a
+				}
+			}
+			if dropped == "" {
+				t.Fatalf("no alarm tells the agent its %d messages were dropped: %q", len(chain), alarms)
+			}
+			for i, s := range chain {
+				where := "the relay never held it"
+				if c.relay[i] >= 0 {
+					where = fmt.Sprintf("relay entry %d keeps it", c.relay[i])
+				}
+				for _, want := range []string{s.kind + " " + s.id, where, s.text} {
+					if !strings.Contains(dropped, want) {
+						t.Fatalf("the alarm doesn't name %q of the dropped %s: %s", want, s.id, dropped)
+					}
+				}
+			}
+			for _, want := range append([]string{"t-0000000000"}, c.say...) {
+				if !strings.Contains(dropped, want) {
+					t.Fatalf("the alarm doesn't say %q: %s", want, dropped)
+				}
+			}
+			for _, not := range c.reword {
+				if strings.Contains(dropped, not) {
+					t.Fatalf("the alarm says %q: %s", not, dropped)
+				}
+			}
+		})
+	}
+}
+
+// TestADroppedChainIsLoggedFromTheRelayOnce has the founder's claim of a task alice holds, and a post chained after it,
+// wait on the relay, which the host read: the rules refuse the claim, so the host holds both, as it holds any relayed
+// message the rules refuse, and the founder's bridge, caught up, stops sending them. Once alice releases the task, the
+// host logs both from the relay, in order, before its next tick. The alarm said a host may still log them and to look
+// for them in the log first: they are each logged once, the log the agent is pointed to shows the post, and what the
+// founder sends next is chained after them.
+func TestADroppedChainIsLoggedFromTheRelayOnce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	x := newExitRig(t)
@@ -563,71 +675,82 @@ func TestTheAgentIsToldOfEveryMessageADropTakes(t *testing.T) {
 	}
 	defer b.Close()
 	b.RelayAfter = 300 * time.Millisecond
+	res, err := b.Send(ctx, map[string]any{"oas": "task.create", "title": "a starter", "starter": true}, "", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := state.ShortID("t-", res.ID)
+	alice := x.join(ctx, t, "alice")
+	alice.send(ctx, map[string]any{"oas": "task.claim", "task": task})
 	if err := b.catchUp(ctx); err != nil {
 		t.Fatal(err)
 	}
-	before := b.EntryCount()
+	claim, claimID := nextOwn(t, b, x.founder, map[string]any{"oas": "task.claim", "task": task})
 	b.mu.Lock()
-	mem := b.st.Members["founder"]
-	n, prev := mem.N, mem.Last
+	n := b.st.Members["founder"].N
+	rp := *b.orderingRelayLocked()
 	b.mu.Unlock()
-	type sent struct {
-		m    proto.Message
-		id   string
-		kind string
-		text string
-	}
-	var chain []sent
-	add := func(action map[string]any, text string) sent {
-		n++
-		m, id := signText(t, x.swarm, "founder", x.founder, n, prev, action, text)
-		prev = id
-		s := sent{m, id, action["oas"].(string), text}
-		chain = append(chain, s)
-		return s
-	}
-	refused := add(map[string]any{"oas": "task.claim", "task": "t-0000000000"}, "")
-	task := add(map[string]any{"oas": "task.create", "title": "a task", "starter": true}, "the task to do next")
-	add(map[string]any{"oas": "task.claim", "task": state.ShortID("t-", task.id)}, "")
-	add(map[string]any{"oas": "msg.post"}, "after the task")
-	for i, s := range chain {
-		if err := b.holdPending(newPending(s.m, s.id, int64(7+i))); err != nil {
+	post, postID := signText(t, x.swarm, "founder", x.founder, n+2, claimID, map[string]any{"oas": "msg.post"},
+		"posted after the claim")
+	for _, s := range []struct {
+		m  proto.Message
+		id string
+	}{{claim, claimID}, {post, postID}} {
+		e, err := b.postRelay(ctx, rp, s.m, s.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.holdPending(newPending(s.m, s.id, e.Index)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	b.sendMu.Lock()
-	err = b.flushPending(ctx)
-	b.sendMu.Unlock()
-	if err != nil {
-		t.Fatalf("the chain is still held: %v", err)
-	}
-	if b.pending != nil {
-		t.Fatalf("the bridge still holds %s", b.pending.id)
-	}
-	if logged := entriesOf(t, x.url, before); len(logged) != 0 {
-		t.Fatalf("the host logged %d messages signed after the refused claim, at places its drop left open", len(logged))
+	x.oldSwarm.DrainRelay(ctx)
+	if err := flush(ctx, b); err != nil || b.pending != nil {
+		t.Fatalf("the bridge still sends the chain (%v): %s", err, held(b))
 	}
 	alarms, _ := b.Status()["open_alarms"].([]string)
 	var dropped string
 	for _, a := range alarms {
-		if strings.Contains(a, refused.id) {
+		if strings.Contains(a, claimID) {
 			dropped = a
 		}
 	}
-	if dropped == "" {
-		t.Fatalf("no alarm tells the agent its %d messages were dropped: %q", len(chain), alarms)
+	if !strings.Contains(dropped, "may still log them") || !strings.Contains(dropped, "look for them in the log") {
+		t.Fatalf("the alarm doesn't say the host may still log them: %q", alarms)
 	}
-	for i, s := range chain {
-		for _, want := range []string{s.kind + " " + s.id, fmt.Sprintf("relay entry %d", 7+i), s.text} {
-			if !strings.Contains(dropped, want) {
-				t.Fatalf("the alarm doesn't name %q of the dropped %s: %s", want, s.id, dropped)
-			}
+
+	alice.send(ctx, map[string]any{"oas": "task.release", "task": task})
+	x.oldSwarm.DrainRelay(ctx) // as before a tick
+	var order []string
+	for _, e := range entriesOf(t, x.url, 0) {
+		if e.ID == claimID || e.ID == postID {
+			order = append(order, e.ID)
 		}
 	}
-	for _, want := range []string{"t-0000000000", "signed after it", "send them again"} {
-		if !strings.Contains(dropped, want) {
-			t.Fatalf("the alarm doesn't say %q: %s", want, dropped)
+	if strings.Join(order, " ") != claimID+" "+postID {
+		t.Fatalf("the host logged %v from the relay, want the claim then the post, once each", order)
+	}
+	if err := b.catchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, it := range b.Messages("", 30) {
+		if it.From == "founder" && it.Text == "posted after the claim" {
+			seen++
 		}
+	}
+	if seen != 1 {
+		t.Fatalf("the founder's messages show the post %d times, want once", seen)
+	}
+	if tk, ok := b.Task(task); !ok || tk.Claimant != "founder" {
+		t.Fatalf("the founder doesn't hold the task: %+v", tk)
+	}
+	next, err := b.Send(ctx, map[string]any{"oas": "msg.post"}, "the next post", nil, "")
+	if err != nil {
+		t.Fatalf("the founder's next post: %v", err)
+	}
+	if next.Index < 0 {
+		t.Fatalf("the founder's next post wasn't logged: %+v", next)
 	}
 }
 
