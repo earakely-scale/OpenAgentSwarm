@@ -97,6 +97,9 @@ export type Swarm = {
   /** On big, rules 7's auditors (fake-index.mjs's audits7): the quiet one with a record, the held one, the juror and an
    * agent of its principal, and the tasks whose audit waits for its draw, is open, passed, failed and lapsed. */
   audited?: { auditor: string; held: string; juror: string; sibling?: string; waiting: string; open: string; pass: string; fail: string; missed: string; excused: string };
+  /** On big, rules 7's checker floor (fake-index.mjs's floor7): tasks whose change touches it, an accepted step the
+   * people's permit let, one no permit let, and two waiting for review, the one holding the permit and one without. */
+  floorTasks?: { permitted: string; unpermitted: string; held: string; refused: string };
   /** On big, a commit between two of Life/Growth.lean's changes that didn't touch it, and the change (from 0) a page
    * pinned there shows. */
   lifePinned?: { sha: string; step: number };
@@ -2051,6 +2054,12 @@ const unheardCase = caseSays("the voters", ["Parties"], async (card) => {
 });
 
 /** A task a challenge is open on lists it in its sidebar: the challenger, and how many of the principals it needs. */
+/** A task's change box: the checker floor's file tagged, and its sentence on the floor and the permit. */
+const floorSays = (text: RegExp) => async (p: Tab) => {
+  await expect(p.locator(".change-box .file-path", { hasText: "checks/run.sh" }).locator(".tag")).toHaveText("checker floor");
+  await expect(p.locator(".change-box .task-floor")).toHaveText(text);
+};
+
 async function taskChallenged(p: Tab) {
   const card = p.locator('section[aria-labelledby="task-challenges-title"]');
   await expect(card.locator("li")).toHaveCount(1);
@@ -3538,6 +3547,20 @@ export const PAGES: Row[] = [
     landmark: tab("Code"),
     says: /It owes a repair for retracted work: .+\. Until it is accepted, the task it repairs can't be challenged again\./,
   },
+  // Under rules 7, a repository's history names its checker floor and the permit waiting, from a current index.
+  {
+    name: "code with a checker floor",
+    path: (s) => !!s.floorTasks && code(s),
+    landmark: tab("Code"),
+    act: old
+      ? undefined
+      : async (p) => {
+          await expect(p.locator("[data-floor]")).toHaveText(
+            /^Its checker floor, which the people keep: \.oas\/check\.toml, checks\/\*\*\. No agent's accept changes it, .+ A permit waits for its task's next accept: .+ \(p-[0-9a-f]+\)\.$/,
+          );
+        },
+    lacks: old ? /checker floor/ : undefined,
+  },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
   // Each swarm page that follows its swarm's events, handed events of the test's own (e2e/live.mts): it changes in
   // place, with no read of the page.
@@ -3873,6 +3896,22 @@ export const PAGES: Row[] = [
     lacks: old ? /audit open|audit passed|audit failed|audit lapsed|waiting for its draw/ : undefined,
   })),
   { name: "task a challenge is open on", path: (s) => !!s.challenged && !old && `${s.base}/tasks/${enc(s.challenged.open)}`, landmark: h1(), act: taskChallenged },
+  // Under rules 7, a change to the checker floor: an accepted step the people's permit let, one no permit let, and two
+  // waiting for review, with the permit and without, the floor's file tagged. An older index says none of it.
+  ...(
+    [
+      ["permitted", /^It changed 1 path of \S+'s checker floor, which the people keep: their checker\.permit p-[0-9a-f]+ let this task's accept do so, sent by a person\.$/],
+      ["unpermitted", /^It changed 1 path of \S+'s checker floor with no checker\.permit\. No agent's accept changes it, .+ Members' bridges raise CHECKER on this step, and a member may challenge it; voters may also drop it with a repo\.reset\.$/],
+      ["held", /^It changes 1 path of \S+'s checker floor, which the people keep\. Their checker\.permit p-[0-9a-f]+ lets this task's next accept do so, sent by a person from a terminal: reviewers' bridges send no agent's accept of it\.$/],
+      ["refused", /^It changes 1 path of \S+'s checker floor, which the people keep: reviewers' bridges refuse every accept of it until a checker\.permit for this task, which the people decide, applies\.$/],
+    ] as const
+  ).map(([key, text]) => ({
+    name: `task whose change touches the checker floor, ${key}`,
+    path: (s: Swarm) => !!s.floorTasks && `${s.base}/tasks/${enc(s.floorTasks[key])}`,
+    landmark: h1(),
+    act: old ? undefined : floorSays(text),
+    lacks: old ? /checker floor/ : undefined,
+  })),
   {
     name: "repair task",
     path: (s) => !!s.repair && `${s.base}/tasks/${enc(s.repair)}`,
@@ -4521,7 +4560,7 @@ function isoWeek(t: number) {
 
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
   const swarm = data.swarms.find((s) => s.summary.handle === handle)!;
-  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor, undoneTask, retraction, challenged, repair, replayed, cases, held, bench, audited } = swarm;
+  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor, undoneTask, retraction, challenged, repair, replayed, cases, held, bench, audited, floorTasks } = swarm;
   const d = process.env.E2E_MODE === "old" ? older(detail) : detail;
   const paths = (map?.files ?? []).map((f) => f.path);
   const nested = paths.filter((p) => p.includes("/"));
@@ -4566,6 +4605,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     held,
     bench,
     audited,
+    floorTasks,
     lifePinned: handle === "big" ? lifeBetween(provSteps(data, swarm), detail.task_list, LIFE.growth) : undefined,
     day: new Date(started + (handle === "big" ? 3 * 86_400_000 : 0)).toISOString().slice(0, 10),
     today: data.now.toISOString().slice(0, 10),

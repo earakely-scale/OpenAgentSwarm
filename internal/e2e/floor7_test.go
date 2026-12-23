@@ -2,6 +2,9 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/index"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person/persontest"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -26,6 +30,7 @@ import (
 // up, and no member's bridge raises CHECKER. Her third changes RULES.md, and the founder's accept, sent past the bridge
 // as a raw entry, lands: bob's bridge raises CHECKER naming the step's worker and reviewer and drafts a challenge,
 // which wakes him, and which he files as drafted; carol's bridge re-runs it in its sandbox and it exits 1, as drafted.
+// An index serves the floor, the permit waiting, and each step's floor paths with the permit it used or none.
 func TestRules7CheckerFloorThroughTheHost(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("needs git")
@@ -43,6 +48,34 @@ func TestRules7CheckerFloorThroughTheHost(t *testing.T) {
 	founder := proto.NewKey()
 	url, id := createSwarmRules(t, r, founder, state.Policy{Listed: true, Voting: "all", Lease: 60000,
 		Review: &state.ReviewPolicy{Delay: 1, Window: 20, Draws: 1}}, 7)
+	x := index.New(filepath.Join(t.TempDir(), "index"), func() ([]string, error) { return []string{r.url}, nil })
+	x.Refresh, x.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
+	goWait(t, ctx, func(ctx context.Context) { x.Run(ctx) })
+	api := httptest.NewServer(x.Handler())
+	t.Cleanup(api.Close)
+	get := func(path string, v any) bool {
+		resp, err := http.Get(api.URL + "/v1/swarms/" + id + path)
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(v) == nil
+	}
+	// floorIndexed waits for the index to serve lib with permits and task's change with floor and permit.
+	floorIndexed := func(what, task string, permits []index.Permit, floor []string, permit string) {
+		t.Helper()
+		waitForWithin(t, "the index to serve "+what, 30*time.Second, func() bool {
+			var d index.Detail
+			var td index.TaskDetail
+			if !get("", &d) || !get("/tasks/"+task, &td) || td.Change == nil || !td.Change.Accepted {
+				return false
+			}
+			i := slices.IndexFunc(d.Repositories, func(r index.Repo) bool { return r.Name == "lib" })
+			return i >= 0 && slices.Equal(d.Repositories[i].Floor, []string{"RULES.md"}) &&
+				slices.Equal(d.Repositories[i].Permits, permits) && slices.Equal(td.Change.Floor, floor) &&
+				td.Change.Permit == permit
+		})
+	}
 	fb := member(t, url, id, "founder", founder, r.url, "")
 	goWait(t, ctx, func(ctx context.Context) { fb.Serve(ctx) })
 	ws := map[string]string{}
@@ -216,6 +249,7 @@ func TestRules7CheckerFloorThroughTheHost(t *testing.T) {
 	if g := fb.Governance(); len(g.Permitting) != 0 || len(g.Permits["lib"]) != 1 || g.Permits["lib"][0].Task != tasks[1] {
 		t.Fatalf("the governance with the permit applied: %+v", g)
 	}
+	floorIndexed("the permit applied", tasks[0], []index.Permit{{Task: tasks[1], Proposal: pp.ID}}, nil, "")
 	status(fb, tasks[1], "submitted")
 	if err := review(tasks[1], false); err == nil || !strings.Contains(err.Error(), "lets this task's next accept") {
 		t.Fatalf("the agent's accept of the permitted change: %v", err)
@@ -234,6 +268,7 @@ func TestRules7CheckerFloorThroughTheHost(t *testing.T) {
 			t.Fatalf("%s's bridge raised CHECKER on the permitted step: %q", b.Agent(), c)
 		}
 	}
+	floorIndexed("the permitted step", tasks[1], nil, []string{"RULES.md"}, pp.ID)
 
 	// The third loosens RULES.md with no permit; the founder's accept, sent past the bridge, lands.
 	work(tasks[2], map[string]string{"RULES.md": "anything goes\n"})
@@ -246,6 +281,7 @@ func TestRules7CheckerFloorThroughTheHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	accepted(tasks[2])
+	floorIndexed("the step no permit let", tasks[2], nil, []string{"RULES.md"}, "")
 	status(bob, tasks[2], "accepted")
 	c := checker(bob)
 	if len(c) != 1 || !strings.Contains(c[0], "(task "+tasks[2]+", worked by alice, accepted by founder) changed 1 "+

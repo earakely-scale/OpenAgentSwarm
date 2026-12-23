@@ -951,6 +951,27 @@ export function build(now = new Date(), { scale = false } = {}) {
     holds7(s, { persons });
     bench7(s, { voters, persons });
     audits7(s, { persons, quiet });
+    floor7(s);
+  }
+
+  /**
+   * Big's checker floor under rules 7, as a current index reads it (internal/index's floorOf): its repository's floor is
+   * the paths its governance protects, one task waiting for review holds a permit, and four tasks' changes touch
+   * checks/run.sh: an accepted step the people's permit let, one no permit let, and two waiting for review, the one with
+   * the permit and one without. The tasks are the last of their kind no other fixture of big's, audits7's included,
+   * takes.
+   */
+  function floor7(s) {
+    const d = s.detail;
+    s.repo.floor = [...d.charter.governance.protected[s.repo.name]];
+    const taken = new Set([...(s.undone?.keys() ?? []), ...(s.retractions?.keys() ?? []), ...(s.challenges?.keys() ?? []), ...(s.replay?.keys() ?? []), ...s.rebased, s.held?.waiting, ...Object.values(s.audited ?? {})]);
+    const free = (t) => t.summary && !taken.has(t.id) && !t.waits;
+    const accepted = d.task_list.filter((t) => t.status === "accepted" && free(t) && s.repo.commits.some((c) => c.task === t.id)).slice(-2);
+    const waiting = d.task_list.filter((t) => t.status === "submitted" && free(t)).slice(-2);
+    const permit = (t) => "p-" + h(`permit/${t.id}`, 10);
+    s.floor = new Map([[accepted[0].id, permit(accepted[0])], [accepted[1].id, ""], [waiting[0].id, permit(waiting[0])], [waiting[1].id, ""]]);
+    s.repo.permits = [{ task: waiting[0].id, proposal: permit(waiting[0]) }];
+    s.floorTasks = { permitted: accepted[0].id, unpermitted: accepted[1].id, held: waiting[0].id, refused: waiting[1].id };
   }
 
   /**
@@ -1224,8 +1245,12 @@ export function build(now = new Date(), { scale = false } = {}) {
     const commits = s.repo.commits;
     const i = commits.findIndex((c) => c.task === t.id);
     const files = [{ path: `Swarm/${t.id}.lean`, added: 40, removed: 2 }, { path: "README.md", added: 1, removed: 1 }, { path: `docs/figures/${t.id}.png`, added: 0, removed: 0, binary: true }];
+    // A change floor7 picked touches the checker floor too, with the permit it names, if any.
+    const permit = s.floor?.get(t.id);
+    const floor = permit === undefined ? { added: 41, removed: 3 } : { added: 44, removed: 4, floor: ["checks/run.sh"], ...(permit && { permit }) };
+    if (permit !== undefined) files.push({ path: "checks/run.sh", added: 3, removed: 1 });
     if (t.status === "accepted" && i >= 0) {
-      return { repo: s.repo.name, base: commits[i + 1]?.sha, head: commits[i].sha, accepted: true, files, commits: [commits[i]], added: 41, removed: 3 };
+      return { repo: s.repo.name, base: commits[i + 1]?.sha, head: commits[i].sha, accepted: true, files, commits: [commits[i]], ...floor };
     }
     const accepted = t.status === "accepted";
     const head = h(`${t.id}/pending`, 40);
@@ -1234,7 +1259,7 @@ export function build(now = new Date(), { scale = false } = {}) {
     const pending = t.status === "submitted" || undefined;
     // A waiting change names the commits its bundle proposes, as the index reads them from it.
     const proposed = pending && [{ sha: head, subject: `Prove ${t.title.slice(0, 160)}`, assisted_by: "codex:unknown" }];
-    return { repo: s.repo.name, base: s.repo.head, head, accepted, dropped: accepted || undefined, pending, files, commits: proposed || undefined, added: 41, removed: 3 };
+    return { repo: s.repo.name, base: s.repo.head, head, accepted, dropped: accepted || undefined, pending, files, commits: proposed || undefined, ...floor };
   }
 
   function taskDetail(s, tid) {
@@ -1396,7 +1421,7 @@ export function build(now = new Date(), { scale = false } = {}) {
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
-const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay", "held", "aside", "waits", "held_at", "juror_yes", "bench", "juror", "auditing", "auditor", "audit_role", "audit", "audits"]);
+const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay", "held", "aside", "waits", "held_at", "juror_yes", "bench", "juror", "auditing", "auditor", "audit_role", "audit", "audits", "floor", "permits", "permit"]);
 export const older = (v) =>
   Array.isArray(v) ? v.map(older) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEWER.has(k)).map(([k, x]) => [k, older(x)])) : v;
 
