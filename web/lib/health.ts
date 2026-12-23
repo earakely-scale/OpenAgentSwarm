@@ -254,7 +254,7 @@ export function healthOf(
   /** Whether the rules let a member review a submission, as CanReview does but for the principal check, which the
    * index's own list of who may already makes. */
   const canReview = (t: Task, m: Member) =>
-    m.id !== t.worker && (rules >= 2 && t.repo ? m.voter : !!t.starter || m.voter || !!m.founder || (rules < 2 && m.accepted >= 1));
+    m.id !== t.worker && !m.held && (rules >= 2 && t.repo ? m.voter : !!t.starter || m.voter || !!m.founder || (rules < 2 && m.accepted >= 1));
   const started =
     ms(d.charter?.started) ??
     Math.min(now, ...tasks.map((t) => ms(t.created) ?? now), ...members.map((m) => ms(m.joined) ?? now));
@@ -278,11 +278,11 @@ export function healthOf(
   const starter = openTasks.filter((t) => t.starter).length;
   const stale = openTasks.filter((t) => t.age >= RULES.staleDays * DAY).length;
   const holders = new Set(tasks.filter((t) => t.status === "claimed" && t.claimant).map((t) => t.claimant!));
-  const free = members.filter((m) => !paused(m) && (ms(m.last_active) ?? 0) > now - DAY && !holders.has(m.id));
+  const free = members.filter((m) => !paused(m) && !m.held && (ms(m.last_active) ?? 0) > now - DAY && !holders.has(m.id));
 
-  // Review
+  // Review. A submission that waits on a hold (rules 7) has no reviewers until the hold lifts: it isn't in the queue.
   const queue: Waiting[] = tasks
-    .filter((t) => t.status === "submitted")
+    .filter((t) => t.status === "submitted" && !t.waits)
     .map((t) => {
       const c = cycles.get(t.id);
       const reviewers = tl ? (t.reviewers_total ?? 0) : t.reviewers_total;
@@ -423,10 +423,11 @@ export function healthOf(
   }
   const loads = [...load.values()].sort((a, b) => b.accepts + b.backs - (a.accepts + a.backs) || (b.last ?? 0) - (a.last ?? 0) || (a.id < b.id ? -1 : 1));
   const voters = members.filter((m) => m.voter);
-  const ableVoters = voters.filter((m) => !paused(m));
+  const ableVoters = voters.filter((m) => !paused(m) && !m.held);
   /** Who may review a task that isn't a starter task: under rules 2 and later a voter, before them also the founder
-   * and any member with accepted work. */
-  const reviewersNow = members.filter((m) => !paused(m) && (m.voter || (rules < 2 && (m.founder || m.accepted >= 1))));
+   * and any member with accepted work; never one a hold holds (rules 7). */
+  const reviewersNow = members.filter((m) => !paused(m) && !m.held && (m.voter || (rules < 2 && (m.founder || m.accepted >= 1))));
+  const away = members.some((m) => m.held) ? "paused or held" : "paused";
   const top = loads[0];
   const topShare = week.length ? (top.accepts + top.backs) / week.length : 0;
 
@@ -1005,7 +1006,7 @@ export function healthOf(
       impact: 45,
       title:
         reviewersNow.length === 0
-          ? [rest ? `No member free to review may review anything but ${rest}: every one who may is paused.` : "No member free to review may review the swarm's work: every one who may is paused."]
+          ? [rest ? `No member free to review may review anything but ${rest}: every one who may is ${away}.` : `No member free to review may review the swarm's work: every one who may is ${away}.`]
           : [
               rules >= 2 ? (voters.length === 1 ? "The swarm has one voter, " : "Only one voter is free to review, ") : "Only one member may review most tasks, ",
               who(reviewersNow[0].id),
