@@ -1662,7 +1662,7 @@
    "kind": "proposal.create",
    "verdict": "refused",
    "class": "rule",
-   "error": "permissions are lead and review, each once; not \"deploy\"",
+   "error": "permissions are lead, review and audit, each once; not \"deploy\"",
    "root": "smt-sha256:91bbbf510527809963702d65d112a10c102fbce592a1e1cbaedbbadaa1b2c97e"
   },
   {

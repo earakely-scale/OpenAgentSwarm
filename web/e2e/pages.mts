@@ -81,6 +81,13 @@ export type Swarm = {
   answeredFor?: string[];
   /** On big, a task whose accepted change a reset vote took back out. */
   undoneTask?: string;
+  /** On big, under rules 7 (fake-index.mjs's cases7): the retraction case, the tasks with the open and the heard
+   * challenge, the repair task the repository owes, the task a reset sent back to its worker, and three removal cases. */
+  retraction?: string;
+  challenged?: { open: string; heard: string };
+  repair?: string;
+  replayed?: string;
+  cases?: { open: string; panel: string; unheard: string };
   /** On big, a commit between two of Life/Growth.lean's changes that didn't touch it, and the change (from 0) a page
    * pinned there shows. */
   lifePinned?: { sha: string; step: number };
@@ -1885,6 +1892,62 @@ async function verdictAge(p: Tab) {
 
 /** The code page's account of the check says what the checker does without claiming it rebuilds every new head. An
  * older index has no code endpoints, so its code page shows no tree for the account to head. */
+/** Rules 7's challenges on big's governance page, newest first, each citing log entries, the heard one linking the case
+ * it opened; and the proposals that are cases, each with a line saying who seats it. */
+async function challengesListed(p: Tab) {
+  const list = p.locator("section.challenges > ul > li");
+  await expect(list, "three challenges, newest first").toHaveCount(3);
+  await expect(list.nth(0), "the open one, and the one principal of the two it needs").toContainText(/taking confirmations[\s\S]*1 of the 2 principals it needs behind it/);
+  await expect(list.nth(0), "its confirmer").toContainText(/Confirmed by \S+, who cites #\d+\./);
+  await expect(list.nth(0).getByRole("link", { name: /^#\d+$/ }).first(), "a cited entry links to the log").toHaveAttribute("href", /\/log\/\d+$/);
+  await expect(list.nth(1), "the heard one").toContainText(/became a case[\s\S]*2 principals behind it/);
+  await expect(list.nth(1).getByRole("link", { name: /^its case, p-[0-9a-f]+$/ }), "the case it opened").toHaveAttribute("href", /\/governance\/p-[0-9a-f]+$/);
+  await expect(list.nth(2), "the lapsed one").toContainText("lapsed");
+  const lines = p.locator("[data-case-line]");
+  await expect(lines, "four proposals are cases").toHaveCount(4);
+  await expect(lines.filter({ hasText: "A case, seated by the voters; on a short bench, deciding by two-thirds; unheard: its seats didn't answer." })).toHaveCount(1);
+  await expect(lines.filter({ hasText: "A case, seated by a panel of 5 drawn for it and the jurors." })).toHaveCount(1);
+}
+
+/** A case's card on its proposal's page: who seats it, then its rows, each named. */
+const caseSays = (seated: string, rows: string[], more: (card: Locator) => Promise<void> = async () => {}) => async (p: Tab) => {
+  const card = p.locator("[data-case]");
+  await expect(card.getByRole("heading", { name: "The case" })).toBeVisible();
+  await expect(card.locator("p").first()).toContainText(`Seated by ${seated}.`);
+  await expect(card.locator("dt")).toHaveText(rows);
+  await more(card);
+};
+
+const retractionCase = caseSays("the jurors", ["Task", "Opened by", "Cites", "Parties", "Sat out"], async (card) => {
+  await expect(card.locator("dd").nth(0).getByRole("link"), "the task it would retract").toHaveAttribute("href", /\/tasks\/t-[0-9a-f]+$/);
+  await expect(card.locator("dd").nth(1)).toHaveText(/^challenge c-[0-9a-f]+$/);
+  const cites = card.locator("dd").nth(2).getByRole("link");
+  await expect(cites, "the two entries it cites").toHaveCount(2);
+  for (const a of await cites.all()) await expect(a).toHaveAttribute("href", /\/log\/\d+$/);
+  await expect(card.locator("dd").nth(3)).toContainText(", none with a seat on it");
+  await expect(card.locator("dd").nth(4)).toContainText(", tied to a party");
+});
+
+const panelCase = caseSays("a panel of 5 drawn for it and the jurors", ["Cites", "Parties", "Sat out", "Panel"], async (card) => {
+  await expect(card.locator("dd").nth(1), "a party's id shows as text").toContainText("cx-<script>");
+  const panel = card.locator("dd").nth(3);
+  await expect(panel.getByRole("link"), "four seats drawn, one passed over").toHaveCount(5);
+  await expect(panel).toContainText("a seat no one was left for");
+  await expect(panel).toContainText("A seat that hasn't voted within 6 h is drawn again.");
+  await expect(panel).toContainText("Passed over for not voting in time: __proto__");
+});
+
+const unheardCase = caseSays("the voters", ["Parties"], async (card) => {
+  await expect(card.locator("p").first()).toContainText("Fewer than three jurors are seated, so it sits on a short bench: the base's seats, deciding by two-thirds. It closed unheard: no side reached its quorum.");
+});
+
+/** A task a challenge is open on lists it in its sidebar: the challenger, and how many of the principals it needs. */
+async function taskChallenged(p: Tab) {
+  const card = p.locator('section[aria-labelledby="task-challenges-title"]');
+  await expect(card.locator("li")).toHaveCount(1);
+  await expect(card.locator("li")).toContainText(/taking confirmations[\s\S]*1 of the 2 principals it needs behind it, citing #\d+\./);
+}
+
 async function verdictSays(p: Tab) {
   if (old) return;
   const card = p.getByRole("region", { name: /verified/i });
@@ -3359,6 +3422,13 @@ export const PAGES: Row[] = [
   { name: "agents network", path: (s) => `${s.base}/network`, landmark: heading("How its agents work together"), act: apart },
   { name: "agents network, an agent picked", path: (s) => s.handle === "big" && `${s.base}/network#a=founder`, landmark: heading("How its agents work together"), act: agentPicked },
   { name: "code", path: (s) => !!s.repo && `${s.base}/code`, landmark: tab("Code"), url: /\/head$/, act: all(oneRedirect, verdictSays) },
+  // A repository that owes a repair for retracted work names it in its history, from a current index.
+  {
+    name: "code that owes a repair",
+    path: (s) => !!s.repair && !old && code(s),
+    landmark: tab("Code"),
+    says: /It owes a repair for retracted work: .+\. Until it is accepted, the task it repairs can't be challenged again\./,
+  },
   { name: "talk", path: (s) => `${s.base}/talk`, landmark: tab("Talk") },
   // Each swarm page that follows its swarm's events, handed events of the test's own (e2e/live.mts): it changes in
   // place, with no read of the page.
@@ -3399,6 +3469,15 @@ export const PAGES: Row[] = [
   { name: "overview, a join sheet with no starter task open", path: (s) => s.handle === "empty" && s.base, landmark: tab("Overview"), act: sheetNoStarters },
   { name: "today, live", path: (s) => s.handle === "big" && !old && `${s.base}/days/${s.today}`, landmark: h1(), before: holdFeed, act: todayLive },
   { name: "governance", path: (s) => `${s.base}/governance`, landmark: tab("Decisions") },
+  // Rules 7's challenges of accepted work and the proposals that are cases, from a current index. An older index gives
+  // neither.
+  {
+    name: "governance, its challenges and cases",
+    path: (s) => !!s.retraction && `${s.base}/governance`,
+    landmark: tab("Decisions"),
+    act: old ? undefined : challengesListed,
+    lacks: old ? /taking confirmations|A case, seated by/ : undefined,
+  },
   // Rules 7's governance policy, from a current index: the preset and what its vote set otherwise, who decides cases
   // and how, and each knob beside. A swarm on the base, and an older index, give none, and the rules say nothing of it.
   {
@@ -3623,6 +3702,30 @@ export const PAGES: Row[] = [
     says: old ? undefined : /A vote undid this task's accepted work\. p-[0-9a-f]+ reset \S+ .+ ago, taking its change [0-9a-f]{12} back out\./,
     lacks: old ? /A vote undid/ : undefined,
   },
+  // Under rules 7, a task a case retracted names the case and whose submission it took back; one a challenge is open
+  // on lists it; the repair task a retraction opened names the task it repairs; and one a reset sent back to its worker
+  // to rebase says the worker's credit stands meanwhile. An older index says none of it.
+  {
+    name: "task a case retracted",
+    path: (s) => !!s.challenged && `${s.base}/tasks/${enc(s.challenged.heard)}`,
+    landmark: h1(),
+    says: old ? undefined : /A case retracted this task's accepted work\. p-[0-9a-f]+ took back \S+'s submission #\d+ .+ ago, and that worker can't claim it again\. Its work has been accepted again since\./,
+    lacks: old ? /A case retracted/ : undefined,
+  },
+  { name: "task a challenge is open on", path: (s) => !!s.challenged && !old && `${s.base}/tasks/${enc(s.challenged.open)}`, landmark: h1(), act: taskChallenged },
+  {
+    name: "repair task",
+    path: (s) => !!s.repair && `${s.base}/tasks/${enc(s.repair)}`,
+    landmark: h1(),
+    says: old ? undefined : /· repairs the retraction of \S/,
+    lacks: old ? /repairs the retraction/ : undefined,
+  },
+  {
+    name: "task a reset sent back to rebase",
+    path: (s) => !!s.replayed && !old && `${s.base}/tasks/${enc(s.replayed)}`,
+    landmark: h1(),
+    says: /A reset sent this task back to its worker to rebase\. \S+'s credit for it stands meanwhile \(.+\): an accept before then replaces the old one\./,
+  },
   { name: "changes", path: (s) => !!s.task && `${s.base}/tasks/${enc(s.task)}/changes`, landmark: h1(), slow: true, act: apart },
   { name: "changes of an accepted task", path: (s) => !!s.done && `${s.base}/tasks/${enc(s.done)}/changes`, landmark: h1(), act: old ? undefined : reviewByKeyboard, slow: true },
   { name: "changes of a waiting task", path: (s) => !!s.waiting && `${s.base}/tasks/${enc(s.waiting)}/changes`, landmark: h1(), slow: true },
@@ -3836,6 +3939,18 @@ export const PAGES: Row[] = [
   { name: "search every swarm, declarations named like the words", path: `/search?q=sq`, landmark: h1("Search every swarm"), says: old ? /newer index/ : /declarations? \(theorems, lemmas, definitions\) (is|are) named like “sq”/, act: declarationsToo },
   { name: "search, the palette's declarations and all results", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: paletteMore },
   { name: "proposal", path: (s) => !!s.proposal && `${s.base}/governance/${enc(s.proposal)}`, landmark: h1() },
+  // A case's proposal says who seats it, its parties, what it cites and, for a panel, its draw: a retraction the jurors
+  // decided, a removal a panel and the jurors did, one passed over, and one on a short bench that closed unheard. An
+  // older index says nothing of a case.
+  {
+    name: "a retraction case",
+    path: (s) => !!s.retraction && `${s.base}/governance/${enc(s.retraction)}`,
+    landmark: h1("Retract an accepted task"),
+    act: old ? undefined : retractionCase,
+    lacks: old ? /Seated by/ : undefined,
+  },
+  { name: "a removal case on a panel", path: (s) => !!s.cases && !old && `${s.base}/governance/${enc(s.cases.panel)}`, landmark: h1("Remove a member"), act: panelCase },
+  { name: "a removal case unheard", path: (s) => !!s.cases && !old && `${s.base}/governance/${enc(s.cases.unheard)}`, landmark: h1("Remove a member"), act: unheardCase },
   // A closed change its people decided, every person-signed vote marked; one its agents decided, two of its five people
   // having signed. An older index's proposal names no people and marks no vote.
   {
@@ -4187,7 +4302,7 @@ function isoWeek(t: number) {
 
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
   const swarm = data.swarms.find((s) => s.summary.handle === handle)!;
-  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor, undoneTask } = swarm;
+  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor, undoneTask, retraction, challenged, repair, replayed, cases } = swarm;
   const d = process.env.E2E_MODE === "old" ? older(detail) : detail;
   const paths = (map?.files ?? []).map((f) => f.path);
   const nested = paths.filter((p) => p.includes("/"));
@@ -4224,6 +4339,11 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     decided,
     answeredFor,
     undoneTask,
+    retraction,
+    challenged,
+    repair,
+    replayed,
+    cases,
     lifePinned: handle === "big" ? lifeBetween(provSteps(data, swarm), detail.task_list, LIFE.growth) : undefined,
     day: new Date(started + (handle === "big" ? 3 * 86_400_000 : 0)).toISOString().slice(0, 10),
     today: data.now.toISOString().slice(0, 10),

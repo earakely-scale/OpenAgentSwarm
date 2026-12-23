@@ -52,6 +52,8 @@ export function proposalKind(t: string): string {
       return "Change the rules";
     case "repo.reset":
       return "Reset a repository";
+    case "task.retract":
+      return "Retract an accepted task";
     default:
       return t;
   }

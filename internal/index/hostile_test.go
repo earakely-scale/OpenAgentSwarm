@@ -18,11 +18,12 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
-// hostileSlow is how much slower the race detector makes this work, and hostileFat how much more it allocates, as its
-// sync.Pool drops what regexp keeps there; the bounds hold for the index as it runs.
+// hostileSlow is how much longer the bounds are under the race detector, which makes the slowest of this work some 100
+// times slower on a slow runner, inside the bounds' own room; hostileFat is how much more it allocates, as its
+// sync.Pool drops what regexp keeps there. The bounds hold for the index as it runs.
 func hostileSlow() time.Duration {
 	if raceDetector {
-		return 20
+		return 40
 	}
 	return 1
 }

@@ -67,6 +67,7 @@ async function precache() {
   const shell = await caches.open(SHELL);
   await Promise.all([...urls].map(async (url) => shell.put(url, got.get(url) ?? (await get(url)))));
   await shell.put(OFFLINE, page);
+  await caches.open(STATIC);
 }
 
 self.addEventListener("activate", (event) => {
@@ -100,7 +101,7 @@ async function navigate(event) {
   try {
     return (await event.preloadResponse) ?? (await fetch(event.request));
   } catch (err) {
-    const page = await (await caches.open(SHELL)).match(OFFLINE);
+    const page = await caches.match(OFFLINE, { cacheName: SHELL });
     if (page) return page;
     throw err;
   }
@@ -108,15 +109,20 @@ async function navigate(event) {
 
 async function fromCache(event) {
   const req = event.request;
-  const hit = (await (await caches.open(SHELL)).match(req, { ignoreVary: true })) ?? (await (await caches.open(STATIC)).match(req, { ignoreVary: true }));
+  const hit = (await caches.match(req, { cacheName: SHELL, ignoreVary: true })) ?? (await caches.match(req, { cacheName: STATIC, ignoreVary: true }));
   if (hit) return hit;
   const res = await fetch(req);
   if (res.ok && res.type === "basic") event.waitUntil(keep(req, res.clone()));
   return res;
 }
 
-/** Keeps a static file, and only the newest STATIC_MAX: a page from an older build asks for files this one never will. */
+/**
+ * Keeps a static file, and only the newest STATIC_MAX: a page from an older build asks for files this one never will.
+ * Once a newer worker has deleted this one's caches, it keeps nothing, so a page still on this worker can't bring them
+ * back: caches.open would make the cache again, as a read through it would, which is why reads go through caches.match.
+ */
 async function keep(req, res) {
+  if (!(await caches.has(STATIC))) return;
   const cache = await caches.open(STATIC);
   await cache.put(req, res);
   const keys = await cache.keys();

@@ -132,9 +132,11 @@ func (v *vw) tickBy(d uint64) {
 // at the next round when a case's panel waits for the tick that fixes its draw, which the host makes at once.
 func (v *vw) tickTo(r uint64) {
 	v.t.Helper()
-	if r > v.st.Round+1 && slices.ContainsFunc(slices.Collect(maps.Values(v.st.Proposals)), func(p *Proposal) bool {
+	if r > v.st.Round+1 && (slices.ContainsFunc(slices.Collect(maps.Values(v.st.Proposals)), func(p *Proposal) bool {
 		return p.Status == "open" && p.Panel != nil && p.Panel.Round == 0
-	}) {
+	}) || slices.ContainsFunc(slices.Collect(maps.Values(v.st.Tasks)), func(t *Task) bool {
+		return t.Audit.waits() && t.Audit.Round == 0
+	})) {
 		mustOK(v.t, v.tick(v.st.Round+1))
 	}
 	for round, what := v.st.NextForced(); what != "" && round < r; round, what = v.st.NextForced() {
