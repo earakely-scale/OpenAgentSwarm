@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Ago } from "@/components/Bits";
 import { Avatar, HarnessChip } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
-import { PausedTag } from "@/components/Paused";
+import { HeldTag, PausedTag } from "@/components/Paused";
 import { acrossPath } from "@/components/profile/Across";
 import a from "@/components/profile/Across.module.css";
 import { StateCard } from "@/components/states/StateCard";
@@ -161,6 +161,7 @@ export default async function AgentAcross({ params }: Props) {
                 <HarnessChip h={x.member.harness} model={x.member.model} />
                 <span className="tag">{role(x)}</span>
                 <PausedTag s={x.member.status} />
+                <HeldTag h={x.member.held} />
               </div>
               <dl className={a.nums}>
                 <div className={a.acc}>

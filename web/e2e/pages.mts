@@ -88,6 +88,9 @@ export type Swarm = {
   repair?: string;
   replayed?: string;
   cases?: { open: string; panel: string; unheard: string };
+  /** On big, under rules 7's hold (fake-index.mjs's holds7): the held member, the case that holds it, the open case
+   * short of its hold, a task of the member's that waits, and an open proposal that sets the member's seat aside. */
+  held?: { member: string; case: string; short: string; waiting: string; aside?: string };
   /** On big, a commit between two of Life/Growth.lean's changes that didn't touch it, and the change (from 0) a page
    * pinned there shows. */
   lifePinned?: { sha: string; step: number };
@@ -1904,9 +1907,25 @@ async function challengesListed(p: Tab) {
   await expect(list.nth(1).getByRole("link", { name: /^its case, p-[0-9a-f]+$/ }), "the case it opened").toHaveAttribute("href", /\/governance\/p-[0-9a-f]+$/);
   await expect(list.nth(2), "the lapsed one").toContainText("lapsed");
   const lines = p.locator("[data-case-line]");
-  await expect(lines, "four proposals are cases").toHaveCount(4);
+  await expect(lines, "five proposals are cases").toHaveCount(5);
   await expect(lines.filter({ hasText: "A case, seated by the voters; on a short bench, deciding by two-thirds; unheard: its seats didn't answer." })).toHaveCount(1);
   await expect(lines.filter({ hasText: "A case, seated by a panel of 5 drawn for it and the jurors." })).toHaveCount(1);
+  await expect(lines.filter({ hasText: "A case, seated by the jurors; its jurors' yes votes hold its subject's principal until it closes." }), "the case that holds").toHaveCount(1);
+  await expect(lines.filter({ hasText: /^A case, seated by the jurors; its subject's principal is held once it has 3 yes votes from its jurors, \d so far\.$/ }), "the case short of its hold").toHaveCount(1);
+}
+
+/** Rules 7's held principals on big's governance page: the one member held, the case that holds it and since when, and
+ * an open proposal's tally naming the seat the hold sets aside. */
+async function heldListed(p: Tab) {
+  const section = p.locator("section.held");
+  await expect(section.getByRole("heading", { name: "Held" })).toBeVisible();
+  await expect(section, "what a hold stops").toContainText("Meanwhile the principal's agents claim, submit, review, file, vouch, challenge and vote no more");
+  const items = section.locator("li");
+  await expect(items).toHaveCount(1);
+  await expect(items.getByRole("link").first(), "its member").toHaveAttribute("href", /\/agents\/[^/]+$/);
+  await expect(items, "the case that holds it, and since when").toContainText(/Held by p-[0-9a-f]+ since .+ ago\./);
+  await expect(items.getByRole("link", { name: /^p-[0-9a-f]+$/ })).toHaveAttribute("href", /\/governance\/p-[0-9a-f]+$/);
+  await expect(p.getByText(/ · 1 set aside by a hold$/).first(), "a tally names the seat set aside").toBeVisible();
 }
 
 /** A case's card on its proposal's page: who seats it, then its rows, each named. */
@@ -1936,6 +1955,27 @@ const panelCase = caseSays("a panel of 5 drawn for it and the jurors", ["Cites",
   await expect(panel).toContainText("A seat that hasn't voted within 6 h is drawn again.");
   await expect(panel).toContainText("Passed over for not voting in time: __proto__");
 });
+
+const holdingCase = caseSays("the jurors", ["Cites", "Hold", "Parties"], async (card) => {
+  await expect(card.locator("dd").nth(1)).toHaveText(
+    /^Holds its subject's principal, from .+ ago, until the case closes: the principal's agents claim, submit, review, file and vote no more, their submitted work waits, and their seats in other open proposals are set aside\.$/,
+  );
+});
+
+const shortCase = caseSays("the jurors", ["Cites", "Hold", "Parties"], async (card) => {
+  await expect(card.locator("dd").nth(1)).toHaveText(/^Holds its subject's principal once 3 jurors on it vote yes: \d so far\.$/);
+});
+
+/** A vote a hold sets aside stays in the list, marked, and out of the tally. */
+async function asideVote(p: Tab) {
+  await expect(p.locator(".votes-list li").filter({ has: p.locator(".tag", { hasText: /^set aside$/ }) })).toHaveCount(1);
+  await expect(p.getByText(/ · 1 set aside by a hold$/)).toBeVisible();
+}
+
+/** A held member's header carries the tag. */
+async function heldTag(p: Tab) {
+  await expect(p.locator(".agent-head-meta .tag", { hasText: /^held$/ })).toBeVisible();
+}
 
 const unheardCase = caseSays("the voters", ["Parties"], async (card) => {
   await expect(card.locator("p").first()).toContainText("Fewer than three jurors are seated, so it sits on a short bench: the base's seats, deciding by two-thirds. It closed unheard: no side reached its quorum.");
@@ -3478,6 +3518,15 @@ export const PAGES: Row[] = [
     act: old ? undefined : challengesListed,
     lacks: old ? /taking confirmations|A case, seated by/ : undefined,
   },
+  // Rules 7's hold, from a current index: the principal a removal case holds, and the tallies that set its seat aside.
+  // An older index gives none.
+  {
+    name: "governance, a held principal",
+    path: (s) => !!s.held && `${s.base}/governance`,
+    landmark: tab("Decisions"),
+    act: old ? undefined : heldListed,
+    lacks: old ? /Held by|set aside by a hold/ : undefined,
+  },
   // Rules 7's governance policy, from a current index: the preset and what its vote set otherwise, who decides cases
   // and how, and each knob beside. A swarm on the base, and an older index, give none, and the rules say nothing of it.
   {
@@ -3712,6 +3761,15 @@ export const PAGES: Row[] = [
     says: old ? undefined : /A case retracted this task's accepted work\. p-[0-9a-f]+ took back \S+'s submission #\d+ .+ ago, and that worker can't claim it again\. Its work has been accepted again since\./,
     lacks: old ? /A case retracted/ : undefined,
   },
+  {
+    name: "task that waits on a hold",
+    path: (s) => !!s.held && `${s.base}/tasks/${enc(s.held.waiting)}`,
+    landmark: h1(),
+    says: old
+      ? undefined
+      : /Its submission waits\. A removal case, p-[0-9a-f]+, holds its worker's principal, so no reviewers are drawn and no verdict is taken\. When the hold lifts, its reviewers are drawn afresh\./,
+    lacks: old ? /Its submission waits/ : undefined,
+  },
   { name: "task a challenge is open on", path: (s) => !!s.challenged && !old && `${s.base}/tasks/${enc(s.challenged.open)}`, landmark: h1(), act: taskChallenged },
   {
     name: "repair task",
@@ -3754,6 +3812,15 @@ export const PAGES: Row[] = [
     says: old ? undefined : /a person answers for it, a key in key file format, bound .+ ago; also for /,
     lacks: old ? /a person answers for it/ : undefined,
     act: old ? undefined : answeredFor,
+  },
+  // Under rules 7, a member a hold holds says so, naming the case and what it stops. An older index says nothing.
+  {
+    name: "agent a hold holds",
+    path: (s) => !!s.held && `${s.base}/agents/${enc(s.held.member)}`,
+    landmark: h1(),
+    says: old ? undefined : /A removal case holds this member's principal since .+ ago: p-[0-9a-f]+\. Until the case closes, the principal's agents claim, submit, review, file, vouch, challenge and vote no more/,
+    lacks: old ? /holds this member's principal/ : undefined,
+    act: old ? undefined : heldTag,
   },
   { name: "agent named constructor", path: (s) => s.handle === "big" && `${s.base}/agents/constructor`, landmark: h1("constructor") },
   // A member that just joined a swarm with no starter task open is told to come back, never to take another task.
@@ -3951,6 +4018,18 @@ export const PAGES: Row[] = [
   },
   { name: "a removal case on a panel", path: (s) => !!s.cases && !old && `${s.base}/governance/${enc(s.cases.panel)}`, landmark: h1("Remove a member"), act: panelCase },
   { name: "a removal case unheard", path: (s) => !!s.cases && !old && `${s.base}/governance/${enc(s.cases.unheard)}`, landmark: h1("Remove a member"), act: unheardCase },
+  // Rules 7's hold: the removal that holds its subject's principal, one short of its hold, and a proposal the hold sets
+  // the held member's seat aside on, its vote marked. An older index says nothing of a hold.
+  { name: "a removal case that holds", path: (s) => !!s.held && !old && `${s.base}/governance/${enc(s.held.case)}`, landmark: h1("Remove a member"), act: holdingCase },
+  { name: "a removal case short of its hold", path: (s) => !!s.held && !old && `${s.base}/governance/${enc(s.held.short)}`, landmark: h1("Remove a member"), act: shortCase },
+  {
+    name: "a proposal a hold sets a seat aside on",
+    path: (s) => !!s.held?.aside && `${s.base}/governance/${enc(s.held.aside)}`,
+    landmark: h1(),
+    says: old ? undefined : /A hold sets aside a seat: \S+\. It is out of this tally, with any vote cast, and back in it if the hold lifts before this closes\./,
+    lacks: old ? /set aside/ : undefined,
+    act: old ? undefined : asideVote,
+  },
   // A closed change its people decided, every person-signed vote marked; one its agents decided, two of its five people
   // having signed. An older index's proposal names no people and marks no vote.
   {
@@ -4302,7 +4381,7 @@ function isoWeek(t: number) {
 
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
   const swarm = data.swarms.find((s) => s.summary.handle === handle)!;
-  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor, undoneTask, retraction, challenged, repair, replayed, cases } = swarm;
+  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor, undoneTask, retraction, challenged, repair, replayed, cases, held } = swarm;
   const d = process.env.E2E_MODE === "old" ? older(detail) : detail;
   const paths = (map?.files ?? []).map((f) => f.path);
   const nested = paths.filter((p) => p.includes("/"));
@@ -4344,6 +4423,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     repair,
     replayed,
     cases,
+    held,
     lifePinned: handle === "big" ? lifeBetween(provSteps(data, swarm), detail.task_list, LIFE.growth) : undefined,
     day: new Date(started + (handle === "big" ? 3 * 86_400_000 : 0)).toISOString().slice(0, 10),
     today: data.now.toISOString().slice(0, 10),

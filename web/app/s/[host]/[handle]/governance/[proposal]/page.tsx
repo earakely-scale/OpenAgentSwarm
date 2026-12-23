@@ -133,10 +133,31 @@ export default async function ProposalPage({ params }: Props) {
           </section>
         </div>
         <aside className="col-side">
-          {prop.case && <CaseCard d={d} c={prop.case} task={prop.type === "task.retract" ? prop.value : undefined} />}
+          {prop.case && (
+            <CaseCard
+              d={d}
+              c={prop.case}
+              task={prop.type === "task.retract" ? prop.value : undefined}
+              open={prop.status === "open"}
+              hidden={!!prop.tally_hidden_until_round}
+            />
+          )}
           <section className="card pad">
             <h2 className="card-title">Tally</h2>
             <Tally p={prop} />
+            {(prop.aside?.length ?? 0) > 0 && (
+              <p className="faint proposal-aside" style={{ fontSize: 13, marginTop: 8 }}>
+                A hold sets aside {prop.aside!.length === 1 ? "a seat" : `${prop.aside!.length} seats`}:{" "}
+                {prop.aside!.map((m, i) => (
+                  <span key={m}>
+                    {i > 0 && ", "}
+                    <AgentLink d={d} id={m} />
+                  </span>
+                ))}
+                . {prop.aside!.length === 1 ? "It is" : "They are"} out of this tally, with any vote cast, and back in it if the hold lifts before this
+                closes.
+              </p>
+            )}
             {prop.votes && prop.votes.length > 0 && (
               <ul className="votes-list">
                 {prop.votes.map((x) => (
@@ -147,6 +168,7 @@ export default async function ProposalPage({ params }: Props) {
                     </span>
                     <AgentLink d={d} id={x.member} />
                     {x.person && <span className="tag amber">signed by its person</span>}
+                    {x.aside && <span className="tag">set aside</span>}
                     {x.reason && <p className="excerpt">{clip(x.reason, 300)}</p>}
                   </li>
                 ))}

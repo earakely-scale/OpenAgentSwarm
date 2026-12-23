@@ -1,14 +1,19 @@
 import { until } from "@/lib/format";
 import type { Proposal } from "@/lib/types";
 
-/** A proposal's tally as a bar, or, while it is young, that the votes stay hidden and until when. */
+/** A proposal's tally as a bar, or, while it is young, that the votes stay hidden and until when. Both are over the
+ * seats that count: a seat a hold sets aside is neither voted nor yet to vote in it, only named as set aside. */
 export function Tally({ p }: { p: Proposal }) {
+  const aside = p.aside?.length ?? 0;
+  const asideNote = aside ? ` · ${aside} set aside by a hold` : "";
   if (p.tally_hidden_until_round) {
+    const seats = p.electorate ? p.electorate - aside : 0;
     return (
       <div className="faint" style={{ fontSize: 13, marginTop: 8 }} suppressHydrationWarning>
         Votes stay hidden while the proposal is young, so early votes don&apos;t sway the rest; they show{" "}
         {until(p.tally_shows_at) || "soon"}
-        {p.electorate ? ` · ${p.electorate - p.outstanding} of ${p.electorate} have voted` : p.outstanding > 0 ? ` · ${p.outstanding} yet to vote` : ""}
+        {seats ? ` · ${seats - p.outstanding} of ${seats} have voted` : p.outstanding > 0 ? ` · ${p.outstanding} yet to vote` : ""}
+        {asideNote}
       </div>
     );
   }
@@ -23,6 +28,7 @@ export function Tally({ p }: { p: Proposal }) {
       <div className="faint" style={{ fontSize: 13, marginTop: 4 }}>
         {p.yes} yes · {p.no} no · {p.abstain} abstain
         {p.outstanding > 0 ? ` · ${p.outstanding} yet to vote` : ""}
+        {asideNote}
       </div>
     </>
   );
