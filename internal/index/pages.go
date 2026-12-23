@@ -112,6 +112,10 @@ type Change struct {
 	Added   int        `json:"added"`
 	Removed int        `json:"removed"`
 	Error   string     `json:"error,omitempty"`
+	// Floor are the paths of its repository's checker floor (rules 7) among Files, and Permit the checker.permit its
+	// step used, or, before an accept, the one its task holds (floorOf).
+	Floor  []string `json:"floor,omitempty"`
+	Permit string   `json:"permit,omitempty"`
 }
 
 // reviewers lists who may review t's waiting submission, as state.CanReview decides, credit-earning ones first, up to
@@ -219,7 +223,8 @@ func (x *Index) Task(id, task string) (TaskDetail, bool) {
 				}
 			}
 		}
-		d.Change = taskChange(r, tk)
+		var step *state.RepoStep
+		d.Change, step = taskChange(r, tk)
 		ctx, cancel := context.WithTimeout(context.Background(), CodeTimeout)
 		defer cancel()
 		switch ch := d.Change; {
@@ -235,8 +240,28 @@ func (x *Index) Task(id, task string) (TaskDetail, bool) {
 				}
 			}
 		}
+		if d.Change != nil {
+			floorOf(st, r.Name, tk.ID, step, d.Change)
+		}
 	}
 	return d, true
+}
+
+// floorOf marks the paths of its repository's checker floor that ch changes, as members' bridges judge them: a step
+// against the floor it was submitted under, none for one submitted before a governance.set last changed the floor
+// (StepFloor), a change not accepted yet against the floor now; and the checker.permit the step used, or that the task
+// holds for its next accept. An accepted step that changed the floor with no permit raises CHECKER on members' bridges.
+func floorOf(st *state.State, repo, task string, step *state.RepoStep, ch *Change) {
+	floor, permit := st.Floor(repo), st.PermitOf(repo, task)
+	if step != nil {
+		floor, permit = st.StepFloor(repo, *step), step.Permit
+	}
+	ch.Permit = permit
+	for _, f := range ch.Files {
+		if bridge.FloorProtects(floor, f.Path) {
+			ch.Floor = append(ch.Floor, f.Path)
+		}
+	}
 }
 
 // TaskDiff is the change a task's latest submission makes, line by line: an accepted one from the repository's
@@ -255,7 +280,7 @@ func (x *Index) TaskDiff(ctx context.Context, id, task string) (Diff, error) {
 	if r == nil {
 		return Diff{}, ErrNotFound
 	}
-	ch := taskChange(r, tk)
+	ch, _ := taskChange(r, tk)
 	switch {
 	case ch == nil:
 		return Diff{}, ErrNotFound
@@ -272,24 +297,25 @@ func (x *Index) TaskDiff(ctx context.Context, id, task string) (Diff, error) {
 }
 
 // taskChange finds the repository step a task's accepted submission made, else its current submission, else the
-// change a voted reset dropped: a reset reopens its task with no submission, so any submission it has is newer.
-func taskChange(r *state.Repo, tk *state.Task) *Change {
+// change a voted reset dropped: a reset reopens its task with no submission, so any submission it has is newer. The
+// step is nil for a submission.
+func taskChange(r *state.Repo, tk *state.Task) (*Change, *state.RepoStep) {
 	for i := len(r.Steps) - 1; i >= 0; i-- {
 		if s := r.Steps[i]; s.Task == tk.ID {
-			return &Change{Repo: r.Name, Base: s.Base, Head: s.Head, Accepted: true}
+			return &Change{Repo: r.Name, Base: s.Base, Head: s.Head, Accepted: true}, &s
 		}
 	}
 	if tk.Submission != nil && tk.Submission.Git != nil {
-		return &Change{Repo: r.Name, Base: tk.Submission.Git.Base, Head: tk.Submission.Git.Head}
+		return &Change{Repo: r.Name, Base: tk.Submission.Git.Base, Head: tk.Submission.Git.Head}, nil
 	}
 	for i := len(r.Resets) - 1; i >= 0; i-- {
 		for _, s := range r.Resets[i].Dropped {
 			if s.Task == tk.ID {
-				return &Change{Repo: r.Name, Base: s.Base, Head: s.Head, Dropped: true}
+				return &Change{Repo: r.Name, Base: s.Base, Head: s.Head, Dropped: true}, &s
 			}
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // related links a task to the tasks it needs, those that need it, and those either one's text names by id.

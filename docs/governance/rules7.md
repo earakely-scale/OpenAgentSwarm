@@ -1,6 +1,7 @@
 # Rules 7: configurable governance (design)
 
-A design for after the first public release; nothing here is built, and rules 1 to 6 replay as before. Rules 7 is
+A design for after the first public release, now built in main and unreleased ([rules-7/](../rules-7/README.md)); rules
+1 to 6 replay as before. Rules 7 is
 rules 6 (federation, [pull request #32](https://github.com/earakely-scale/OpenAgentSwarm/pull/32)) with two additions:
 the reviewer pool of [pull request #66](https://github.com/earakely-scale/OpenAgentSwarm/pull/66), unchanged, and the
 governance this document designs. A swarm reaches it by `rules.set`, one version at a time.

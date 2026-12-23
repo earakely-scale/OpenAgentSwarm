@@ -146,8 +146,8 @@ export function Specialties({ d, m, p }: { d: Detail; m: MemberDetail; p: Profil
                         {f.lead && <span className={s.leadTag}>holds more of it than anyone</span>}
                         {(f.names?.length ?? 0) > 0 && (
                           <span className={s.names}>
-                            {f.names!.map((full) => (
-                              <IntentLink key={full} href={declPath(d, f.repo, full)}>
+                            {f.names!.map((full, i) => (
+                              <IntentLink key={i} href={declPath(d, f.repo, full)}>
                                 {clip(full.split(".").slice(-2).join("."), 48)}
                               </IntentLink>
                             ))}

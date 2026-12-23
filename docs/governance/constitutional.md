@@ -463,7 +463,8 @@ entries yet, and the state can't read history once rules 7 activates, so binding
 4. **Then people sign** `governance.set` and the five `juror.seat`s, as rules7.md's step 4 says. A person bound at any
    time before a proposal opens has a seat on it.
 
-A swarm that starts on rules 7, which `oas create` doesn't offer yet, could name the founder's key in its genesis and
+A swarm that starts on rules 7, which `oas create --rules 7` offers only in builds under `go test` until rules 7 is
+released, could name the founder's key in its genesis and
 leave no moment before the root. That is a later change.
 
 ## What older replicas read

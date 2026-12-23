@@ -309,7 +309,14 @@ export type Repo = {
   commits: Commit[];
   /** Under rules 7, the repair tasks retractions opened on it that aren't accepted yet. */
   owes?: string[];
+  /** Under rules 7, its checker floor: the path patterns the people keep, which no agent's accept changes. */
+  floor?: string[];
+  /** Under rules 7, the checker.permit grants waiting for their task's next accept, each of which may change the floor. */
+  permits?: Permit[];
 };
+
+/** A rules-7 checker.permit that applied: the task whose next accepted step may change the checker floor. */
+export type Permit = { task: string; proposal: string };
 
 export type StandbyCheck = {
   name: string;
@@ -444,6 +451,10 @@ export type Change = {
   added: number;
   removed: number;
   error?: string;
+  /** Under rules 7, the files it touches that its repository's checker floor holds, as members' bridges judge them. */
+  floor?: string[];
+  /** Under rules 7, the checker.permit its step used, or, before an accept, the one its task holds. */
+  permit?: string;
 };
 
 export type Related = { id: string; title: string; status: string; how: "needs" | "needed_by" | "mentions" | "mentioned_by" };
