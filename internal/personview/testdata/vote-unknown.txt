@@ -1,7 +1,7 @@
 "erdos" (oas1qwy4renderswarm), on rules 6, at round 5120400, as its witnesses cosigned it.
-Proposal p-3f9c0a17b2: a change of type juror.seat, the person's to vote on.
+Proposal p-3f9c0a17b2: a change of type example.change, the person's to vote on.
 
-A change of type juror.seat, which this tool has no words for. Its value, exactly:
+A change of type example.change, which this tool has no words for. Its value, exactly:
   "{\"member\":\"cx-lynx\"}"
 
 Proposed by founder. Its rationale, in the proposer's words: "It's time."

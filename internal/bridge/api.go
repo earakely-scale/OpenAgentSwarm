@@ -383,6 +383,9 @@ func (b *Bridge) api() http.Handler {
 		if tr := b.TrustOf(t.Task); tr != nil {
 			out["trust"] = tr
 		}
+		if f := b.FloorStepOf(t.Task); f != nil {
+			out["floor_step"] = f
+		}
 		j(w, out)
 	})
 	mux.HandleFunc("GET /members", func(w http.ResponseWriter, r *http.Request) {

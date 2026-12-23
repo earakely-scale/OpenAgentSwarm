@@ -194,6 +194,12 @@ func (b *Bridge) Handover(r HandoverRequest) (PersonHandover, error) {
 			return PersonHandover{}, errNoProposal(r.Proposal)
 		}
 		typ = p.Type
+	} else if repo, task := state.PermitTarget(r.Value); typ == "checker.permit" && repo+task != "" {
+		// Said before the person is asked to sign a permit the rules would refuse.
+		if err := b.st.CanPermit(repo, task); err != nil {
+			b.mu.Unlock()
+			return PersonHandover{}, err
+		}
 	}
 	cfg, open := b.cfg, b.st.Join.Mode == "open"
 	b.mu.Unlock()

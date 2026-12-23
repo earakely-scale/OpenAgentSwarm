@@ -127,21 +127,22 @@ jobs:
         if: contains(matrix.run, 'swarms')
         run: OAS_HOST_MESSAGES=5000 go test -race -count=1 -timeout 600s -run TestThreeSwarmsOneHost ./internal/e2e/
       - name: replica memory
-        # What a bridge keeps in memory per log entry, on a generated log; it skips under -race, so it runs here.
+        # What a bridge keeps in memory per log entry, on a generated log, and rules 7's checker floor through whole
+        # reviews and rebuilds: they skip under -race, so they run here.
         if: contains(matrix.run, 'memory')
-        run: go test -count=1 -timeout 600s -run 'TestReplicaMemoryPerEntry$' -v ./internal/bridge/
+        run: go test -count=1 -timeout 600s -run 'TestReplicaMemoryPerEntry$|TestFloor7' -v ./internal/bridge/
       - name: state property test
         # 300 random logs replayed in place and through a copy of the state per entry, rules-4 logs and 500 rules-5 logs
         # replayed twice (the default 300 rules-4 logs on macOS's slower runners; on Linux the property-4 leg runs
         # 10,000), two rings through thousands of tasks, the rules-6 replays of every entry in every form and of every
-        # federation vector in place, rules 7's retract, jurors, panels, refile, hold and audit vectors under every
-        # profile, in place and from snapshots, and its reset vectors under every profile and in place, without -race,
-        # which only slows them: the race job skips the rules-6 replays and trims the retract, reset, jurors, panels,
-        # refile, hold and audit ones.
+        # federation vector in place, rules 7's retract, jurors, panels, refile, hold, audit and floor vectors under
+        # every profile, in place and from snapshots, and its reset vectors under every profile and in place, without
+        # -race, which only slows them: the race job skips the rules-6 replays and trims the retract, reset, jurors,
+        # panels, refile, hold and audit ones and runs the floor ones under the default profile.
         if: contains(matrix.run, 'property')
         run: |
           if [ "$RUNNER_OS" = Linux ]; then set -- -skip '^TestPropertyRules4$'; fi
-          go test -count=1 -timeout 1800s "$@" -run 'TestProperty|TestRollback|TestDrawCollusionRingByChance|TestRules5CollusionRingByChance|TestExact6EveryKind|TestFed6InPlaceMatchesCopies|TestRetract7|TestReset7|TestJurors7|TestPanels7|TestRefile7|TestHold7|TestAudit7' ./internal/state/
+          go test -count=1 -timeout 1800s "$@" -run 'TestProperty|TestRollback|TestDrawCollusionRingByChance|TestRules5CollusionRingByChance|TestExact6EveryKind|TestFed6InPlaceMatchesCopies|TestRetract7|TestReset7|TestJurors7|TestPanels7|TestRefile7|TestHold7|TestAudit7|TestFloor7' ./internal/state/
       - name: rules-4 property logs
         # TestPropertyRules4 over 10,000 random rules-4 logs, about 45 CPU-minutes, apart from the property step's rest.
         if: contains(matrix.run, 'property4')

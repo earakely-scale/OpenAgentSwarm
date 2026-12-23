@@ -155,3 +155,57 @@ func TestThePersonIsToldWhyAVoteIsTheirs(t *testing.T) {
 		}
 	}
 }
+
+// TestAConstitutionalProposalIsHandedToThePerson checks swarm_propose in a person's session under rules 7: a
+// checker.permit, which opens only with the person's signature, sends nothing and gives the agent the command for the
+// person's device, while a goal change goes to the bridge as before.
+func TestAConstitutionalProposalIsHandedToThePerson(t *testing.T) {
+	dir, err := os.MkdirTemp("", "mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	var sent []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /propose", func(w http.ResponseWriter, r *http.Request) {
+		var in proposeIn
+		json.NewDecoder(r.Body).Decode(&in)
+		sent = append(sent, in.Type)
+		w.Write([]byte(`{"ok":true}`))
+	})
+	mux.HandleFunc("POST /person-handover", func(w http.ResponseWriter, r *http.Request) {
+		var in bridge.HandoverRequest
+		json.NewDecoder(r.Body).Decode(&in)
+		json.NewEncoder(w).Encode(bridge.PersonHandover{Why: "a constitutional change (" + in.Type + ")",
+			Command: "oas person propose 'https://swarms.example/s/otters#oas1x' " + in.Type + " '" + in.Value + "'"})
+	})
+	l, err := net.Listen("unix", bridge.SocketPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(l)
+	t.Cleanup(func() { srv.Close() })
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := newServer(func(context.Context) (string, error) { return dir, nil }).Connect(context.Background(), st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ss.Close() })
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(context.Background(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	value := `{"repo":"lib","task":"t-1a2b3c4d5e"}`
+	out, isErr := callTool(t, cs, "swarm_propose", map[string]any{"type": "checker.permit", "value": value,
+		"rationale": "the check gains the case its task asks for"})
+	if !isErr || !strings.Contains(out, "oas person propose 'https://swarms.example/s/otters#oas1x' checker.permit '"+
+		value+"'") || !strings.Contains(out, "oas person attach <line>") || len(sent) != 0 {
+		t.Fatalf("a checker.permit from a person's session: %v %s %v", isErr, out, sent)
+	}
+	if out, isErr := callTool(t, cs, "swarm_propose", map[string]any{"type": "goal.set", "value": "Map every reef",
+		"rationale": "the accepted tasks map reefs"}); isErr || strings.Join(sent, " ") != "goal.set" {
+		t.Fatalf("a goal change from a person's session: %v %s %v", isErr, out, sent)
+	}
+}

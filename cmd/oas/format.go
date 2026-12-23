@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -408,7 +409,37 @@ func writeGovernance(w io.Writer, g bridge.GovernanceView) {
 		}
 		fmt.Fprintln(w)
 	}
+	for _, repo := range slices.Sorted(maps.Keys(g.Floor)) {
+		fmt.Fprintf(w, "  checker floor of %s: %s\n", clean(repo), clean(strings.Join(g.Floor[repo], ", ")))
+	}
+	for _, repo := range slices.Sorted(maps.Keys(g.Permits)) {
+		for _, p := range g.Permits[repo] {
+			fmt.Fprintf(w, "  permit of %s in %s by %s: its next accept may change the floor\n", p.Task, clean(repo),
+				p.Proposal)
+		}
+	}
+	for _, p := range g.Permitting {
+		fmt.Fprintf(w, "  checker.permit %s open: %s\n", p.Proposal, permitSaid(p))
+	}
 	fmt.Fprintln(w, g.ToChange+".")
+}
+
+// permitSaid says what a checker.permit would let change: its task, and the floor paths its submission changes where
+// this bridge checked it, the worker's file names.
+func permitSaid(v bridge.PermitView) string {
+	s := fmt.Sprintf("permits task %s (%s) to change %s's checker floor at its next accept", v.Task,
+		cmp.Or(v.TaskStatus, "no such task"), v.Repo)
+	switch {
+	case !v.Checked:
+		return s + "; your bridge hasn't checked its submission (oas fetch-submission " + v.Task + " does)"
+	case len(v.Changes) == 0:
+		return s + "; its submission, as your bridge checked it, changes none of the floor"
+	}
+	names := make([]string, len(v.Changes))
+	for i, f := range v.Changes {
+		names[i] = strconv.Quote(clean(f))
+	}
+	return s + "; its submission, as your bridge checked it, changes " + strings.Join(names, ", ")
 }
 
 // auditCheckSaid says how the auditor's bridge's re-run of an audited step's own check stands.
@@ -1105,6 +1136,7 @@ type proposalView struct {
 		Author string `json:"author"`
 		Text   string `json:"text"`
 	} `json:"evidence_entries"`
+	Permit *bridge.PermitView `json:"permit"`
 }
 
 func (p proposalView) write(w io.Writer) {
@@ -1143,6 +1175,9 @@ func (p proposalView) write(w io.Writer) {
 	}
 	if p.Refusal != "" && p.Status == "open" {
 		fmt.Fprintf(w, "%-14s your vote isn't taken: %s\n", "", clean(p.Refusal))
+	}
+	if p.Permit != nil {
+		fmt.Fprintf(w, "%-14s %s\n", "", permitSaid(*p.Permit))
 	}
 	for _, e := range p.Evidence {
 		text := strings.ReplaceAll(clean(e.Text), "\n", " ")

@@ -91,7 +91,7 @@ func TestRenderGolden(t *testing.T) {
 		{"child.adopt", "child.adopt", `{"child":"oas1other","name":"adopted","checkpoint":"…","leaves":[]}`},
 		{"parent.set", "parent.set", `{"parent":"oas1parent","parent_url":"https://p.example/s/parent"}`},
 		{"parent.set-none", "parent.set", `{"parent":""}`},
-		{"unknown", "juror.seat", `{"member":"cx-lynx"}`},
+		{"unknown", "example.change", `{"member":"cx-lynx"}`},
 		{"unreadable", "role.grant", "not json \x1b[2J"},
 	}
 	for _, c := range cases {
@@ -107,6 +107,21 @@ func TestRenderGolden(t *testing.T) {
 		Rationale: "Trust" + hidden + " me", Proposer: "founder", OpenedAt: 5100000, MinRound: 5128800, MaxRound: 5301600,
 		Status: "open"}
 	golden(t, "vote-policy.set-hidden", Render(v, Act{Principal: "anon:1a2b3c4d5e6f7a8b", Choice: "yes"}))
+	v = testView()
+	var pol state.Policy
+	json.Unmarshal(v.Leaves["policy"], &pol)
+	pol.Governance = &state.Governance{Preset: "base", Protected: map[string][]string{"lean": {"lakefile.lean",
+		"Checks/**"}}}
+	v.Leaves["policy"] = leaf(pol)
+	v.Leaves["tasks/t-5e6f7a8b9c"] = leaf(state.Task{ID: "t-5e6f7a8b9c", Title: "Tighten the \u202echeck\u202c",
+		Status: "submitted", Repo: "lean", Submission: &state.Submitted{By: "cx-lynx",
+			Git: &state.GitChange{Base: strings.Repeat("a", 40), Head: strings.Repeat("b", 40)}}})
+	for name, value := range map[string]string{"checker.permit": `{"repo":"lean","task":"t-5e6f7a8b9c"}`,
+		"checker.permit-none": `{"repo":"lib","task":"t-0000000000"}`} {
+		v.Proposal = &state.Proposal{ID: "p-3f9c0a17b2", Type: "checker.permit", Value: value, Rationale: "It's time.",
+			Proposer: "founder", OpenedAt: 5100000, MinRound: 5128800, MaxRound: 5301600, Status: "open"}
+		golden(t, "vote-"+name, Render(v, Act{Principal: "anon:1a2b3c4d5e6f7a8b", Choice: "yes"}))
+	}
 	v = testView()
 	v.Witnessed, v.Keys.Witnesses = false, nil
 	golden(t, "propose-goal.set", Render(v, Act{Principal: "anon:1a2b3c4d5e6f7a8b", Type: "goal.set",

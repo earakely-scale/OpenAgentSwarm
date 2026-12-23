@@ -314,6 +314,7 @@ type Bridge struct {
 	repoChecks        map[string]repoCheck     // what the last rebuild of each repository found
 	checks            map[string]*checkJob     // the repository check of each task's submission, by task (trust.go)
 	checkerSteps      map[string]bool          // repository steps already alarmed on for changing what a check protects
+	floorSteps        map[string]*FloorStep    // rules 7: steps that changed the checker floor with no permit (floor7.go)
 	checkOnce         sync.Once
 	checkRun          chan struct{}           // held by the check running (checkSlot)
 	firstSeen         map[string]time.Time    // when this bridge first saw each thing it staggers wakes for
@@ -3180,6 +3181,9 @@ func (b *Bridge) Proposals() []ProposalView {
 			v.EvidenceEntries = b.evidenceLocked(rd, p.Evidence, -1)
 		}
 		b.caseVoteLocked(p, &v)
+		if p.Type == "checker.permit" {
+			v.Permit = b.permitViewLocked(p)
+		}
 		v.CanContest = p.Rule != "" && b.contestRefusalLocked(p) == nil
 		if until := b.reconfirmUntilLocked(p); until > 0 {
 			v.ReconfirmUntil, v.CanReconfirm = until, b.st.Round <= until
@@ -3216,6 +3220,9 @@ type ProposalView struct {
 	PanelSeat       int            `json:"panel_seat,omitempty"`
 	VoteBy          uint64         `json:"vote_by_round,omitempty"`
 	EvidenceEntries []EvidenceView `json:"evidence_entries,omitempty"`
+	// Permit is a checker.permit's repository and task, and the floor paths the task's submission changes where this
+	// bridge has checked it (floor7.go).
+	Permit *PermitView `json:"permit,omitempty"`
 }
 
 // tallyHiddenUntilLocked is the round from which p's tally shows, or 0 if it shows now. Call with b.mu held.

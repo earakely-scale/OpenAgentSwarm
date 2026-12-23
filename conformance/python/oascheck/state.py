@@ -36,10 +36,11 @@ HEX64 = re.compile(r"^[0-9a-f]{64}\Z")
 RESERVED = {"system", "user", "owner", "admin", "host", "anthropic", "openai", "google", "claude", "codex", "gemini"}
 SPACE = set("\t\n\v\f\r \x85\xa0     　") | {chr(c) for c in range(0x2000, 0x200b)}
 MARGIN = {"member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind",
-          "child.adopt", "parent.set", "person.unbind", "governance.set", "task.retract", "juror.seat", "juror.unseat"}
+          "child.adopt", "parent.set", "person.unbind", "governance.set", "task.retract", "juror.seat", "juror.unseat",
+          "checker.permit"}
 
 # Rules 7's constitutional change types, which only people decide; each opens for a day and closes within a week.
-CONSTITUTIONAL = {"person.unbind", "governance.set", "juror.seat", "juror.unseat"}
+CONSTITUTIONAL = {"person.unbind", "governance.set", "juror.seat", "juror.unseat", "checker.permit"}
 # Rules 7's people rule (constitutional.md, "Voting"): its dormancy and late-quorum extension are fixed by the rules'
 # text, and a person signature counts for a day after the round it names.
 PEOPLE = "people"
@@ -223,6 +224,8 @@ MAX_EVIDENCE, MAX_FILINGS, REPLAY_ROUNDS = 10, 3, DAY
 # case never counts below; the streak of cases closed without its vote from which a juror is absent; and the kinds no
 # agent of a juror's principal sends.
 JUROR_SEAT, JUROR_UNSEAT = struct(member=STR, replaces=STR), struct(member=STR)
+# Rules 7's checker floor: a checker.permit's value.
+CHECKER_PERMIT = struct(repo=STR, task=STR)
 MIN_BENCH, ABSENT_STREAK = 3, 2
 JUROR_REFUSES = {"task.claim", "task.submit", "task.review", "task.reveal", "task.audit", "task.challenge",
                  "task.confirm", "member.vouch"}
@@ -2279,8 +2282,7 @@ class State:
                 self.paid(t)
             if repo is not None:
                 g = sub["git"]
-                repo["steps"].append({"base": g["base"], "head": g["head"], "bundle": g["bundle"], "task": t["id"],
-                                      "entry": sub["entry"]})
+                repo["steps"].append(self.step_of(repo, t))
                 repo["head"] = g["head"]
                 self.requeue_stale(repo)
             if not self.replayed(t) and worker is not None:
@@ -2657,8 +2659,7 @@ class State:
             if t["repo"]:
                 repo = self.repos[t["repo"]]
                 g = sub["git"]
-                repo["steps"].append({"base": g["base"], "head": g["head"], "bundle": g["bundle"], "task": t["id"],
-                                      "entry": sub["entry"]})
+                repo["steps"].append(self.step_of(repo, t))
                 repo["head"] = g["head"]
                 self.requeue_stale(repo)
             if not self.replayed(t) and worker is not None:
@@ -3165,6 +3166,9 @@ class State:
         if typ == "juror.unseat" and self.rules_in() >= 7:
             self.check_unseat(value)
             return PEOPLE, typ, ""
+        if typ == "checker.permit" and self.rules_in() >= 7:
+            self.check_permit(value)
+            return PEOPLE, typ, ""
         raise rule("change type %r is not supported" % typ)
 
     @staticmethod
@@ -3256,6 +3260,8 @@ class State:
         if typ == "juror.seat":
             v = read_value(value, JUROR_SEAT)
             return ["juror/" + v["member"]] + (["juror/" + v["replaces"]] if v["replaces"] else [])
+        if typ == "checker.permit":
+            return ["permit/" + read_value(value, CHECKER_PERMIT)["task"]]
         return []
 
     def leaf_value(self, key):
@@ -3305,6 +3311,10 @@ class State:
             return None if t is None else {"status": t["status"], "submission": self._task_json(t).get("submission")}
         if kind == "juror":
             return rest in self.jurors
+        if kind == "permit":
+            t = self.tasks.get(rest)
+            p = self.permit_of(self.repos.get(t["repo"]) if t is not None and t["repo"] else None, rest)
+            return None if p is None else p["proposal"]
         return None
 
     def leaf_hash(self, key):
@@ -3696,13 +3706,17 @@ class State:
         elif typ == "person.unbind":
             self.unbind(value)
         elif typ == "governance.set":
+            was = self.governance().get("protected") or {}
             self.policy["governance"], self.policy["audit"] = self.resolve_governance(value)
+            self.floor_changed(was, self.governance().get("protected") or {})
         elif typ == "task.retract":
             conflict = self.retract(p)
         elif typ == "juror.seat":
             conflict = self.seat_juror(p)
         elif typ == "juror.unseat":
             self.unseat_juror(read_value(value, JUROR_UNSEAT)["member"])
+        elif typ == "checker.permit":
+            conflict = self.grant_permit(p)
         if conflict:
             p["status"], p["result"], p["conflicted_round"] = "conflicted", conflict, self.round
         elif p["rule"] == LAZY and self.round < p["max_round"]:
@@ -5527,6 +5541,8 @@ class State:
             else:
                 self.give_back(t)
                 returned.append(t["id"])
+                if step.get("permit"):
+                    repo["permits"] = (repo.get("permits") or []) + [{"task": t["id"], "proposal": step["permit"]}]
         if returned:
             rec["returned"] = returned
         repo["resets"].append(rec)
@@ -5599,6 +5615,57 @@ class State:
             self.owe(self.tasks[rid])
         self.hold_dependents({t["id"]})
         return ""
+
+    # Rules 7's checker floor: a checker.permit adds its task to its repository's permits, and the task's next accepted
+    # step uses the permit up and names it; a fair reset's returned step holds it again.
+
+    @staticmethod
+    def permit_of(repo, task):
+        return next((p for p in (repo or {}).get("permits") or [] if p["task"] == task), None)
+
+    def check_permit(self, value):
+        v = read_value(value, CHECKER_PERMIT)
+        repo = self.repos.get(v["repo"])
+        if repo is None:
+            raise rule('no repository "%s"' % v["repo"])
+        t = self.tasks.get(v["task"])
+        if t is None:
+            raise rule('no task "%s"' % v["task"])
+        if t["repo"] != repo["name"]:
+            raise rule("task %s isn't a code task of %s, so it changes none of its paths" % (t["id"], repo["name"]))
+        if t["status"] == "accepted":
+            raise rule("task %s is accepted: a permit is for a task's next accept" % t["id"])
+        p = self.permit_of(repo, t["id"])
+        if p is not None:
+            raise rule("task %s holds a permit already (%s)" % (t["id"], p["proposal"]))
+        return v
+
+    def grant_permit(self, p):
+        try:
+            v = self.check_permit(p["value"])
+        except Refused as e:
+            return str(e)
+        repo = self.repos[v["repo"]]
+        repo["permits"] = (repo.get("permits") or []) + [{"task": v["task"], "proposal": p["id"]}]
+        return ""
+
+    def floor_changed(self, was, now):
+        """Records this entry as floor_at on each repository whose protected paths, as a set, differ between was and
+        now; a repository that doesn't exist records nothing."""
+        for name in set(was) | set(now):
+            r = self.repos.get(name)
+            if r is not None and set(was.get(name) or []) != set(now.get(name) or []):
+                r["floor_at"] = self.entries
+
+    def step_of(self, repo, t):
+        """The step t's accepted submission makes on repo, naming the permit it uses up."""
+        sub, g = t["submission"], t["submission"]["git"]
+        step = {"base": g["base"], "head": g["head"], "bundle": g["bundle"], "task": t["id"], "entry": sub["entry"]}
+        p = self.permit_of(repo, t["id"])
+        if p is not None:
+            step["permit"] = p["proposal"]
+            repo["permits"] = [x for x in repo["permits"] if x["task"] != t["id"]]
+        return step
 
     def owe(self, t):
         r = self.repos[t["repo"]]

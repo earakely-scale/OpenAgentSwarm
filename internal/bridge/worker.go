@@ -625,6 +625,9 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 	if cid, why := b.confirmDueLocked(); cid != "" {
 		return true, why, "challenge:" + cid
 	}
+	if why, offer := b.floorWakeLocked(now, seen); why != "" {
+		return true, why, offer
+	}
 	for _, p := range b.st.Proposals {
 		if !p.TakesVotes() || b.cfg.VoteMode(p.Type) != "auto" {
 			continue // a vote its person decides or one the agent sits out; a lazy proposal is checked below instead

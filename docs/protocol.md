@@ -1076,7 +1076,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `entries` | One more than the index of the last entry the replica processed, refused ones included; an entry refused because the swarm runs newer rules (below) doesn't move it |
 | `messages` | How many `msg.post` entries were accepted |
 | `accepted_log` | The accept records of the last 7 days |
-| `repos` | By name: `name`, `head`, `steps`, and `resets` when there are any (under rules 7 each with `returned` when a fair reset sent steps back), and under rules 7 `owes`, the repairs it owes, when there are any; omitted while the swarm has none, so older logs replay to the same roots |
+| `repos` | By name: `name`, `head`, `steps`, and `resets` when there are any (under rules 7 each with `returned` when a fair reset sent steps back), and under rules 7 `owes`, the repairs it owes, `permits`, the checker permits its tasks hold, when there are any, and `floor_at`, the entry at which a `governance.set` last changed its checker floor, once one has; omitted while the swarm has none, so older logs replay to the same roots |
 | `rules` | The genesis's rules version; omitted when the genesis named none |
 | `roles`, `delegates`, `goal_changed_round`, `upgrade` | Rules 4: the roles by name (`name`, `description`, `permissions`, `holders` with `member`, `since_round` and the granting `proposal`, and the `proposal` that created or last updated the role), each principal's chosen voting agent, the round the goal last changed, and the rules version scheduled to activate (`version`, `round`, `proposal`, `lapse_round`); each omitted when empty |
 | `records` | Rules 5: by principal, `score`, `upheld`, `overturned`, `withheld` and `work`, and under rules 7 `audits` and `audits_missed` ([Auditors (rules 7)](#auditors-rules-7)), each omitted when 0; omitted while empty |
@@ -2540,7 +2540,8 @@ principals to the state, and has them decide constitutional proposals with their
 ([governance/rules7.md](governance/rules7.md#the-policy-object), "The policy object"). `conformance/state7/people/`,
 `conformance/state7/constitutional/`, `conformance/state7/governance/`, `conformance/state7/retract/`,
 `conformance/state7/reset/`, `conformance/state7/jurors/`, `conformance/state7/panels/`,
-`conformance/state7/refile/`, `conformance/state7/hold/` and `conformance/state7/audit/` pin what follows.
+`conformance/state7/refile/`, `conformance/state7/hold/`, `conformance/state7/audit/` and `conformance/state7/floor/`
+pin what follows.
 
 **State.** `people/<principal>` = `{"key", "recovery", "round", "admitted_by"}`: the binding's keys as texts, each
 omitted when empty, the round it last changed, and the principal that admitted its first key (omitted for the root).
@@ -2644,8 +2645,8 @@ order with `audit` after `refile` and compared with rules 5's defaults filled in
 for none and `protected` when empty. On the base with no knob set otherwise and no path protected
 `policy.governance` is absent, as in a swarm that never voted one. Challenges read `retract`, and their cases
 `window`, `adjudicator`, `jurors`, `panel`, `rule`, `recusal` and `refile` (below), and so do reset and removal cases;
-removal cases read `hold` too, and the auditors `auditors` ([Auditors](#auditors-rules-7)). `protected` is stored and
-checked so far: rules 7's later piece, the checker floor, reads it.
+removal cases read `hold` too, the auditors `auditors` ([Auditors](#auditors-rules-7)), and bridges `protected`, the
+checker floor ([The checker floor](#the-checker-floor-rules-7)).
 
 **Policy under rules 7.** A `policy.set` refuses `audit`, which only `governance.set` sets, and a `windows` entry for
 `member.remove` or `repo.reset`, the case types; the constitutional types and `task.retract` have no window a policy
@@ -2990,6 +2991,40 @@ counts `close_round`. `audits` and `audits_missed` are omitted while 0.
 **Taken back.** An accept retracted, or taken back by a fair reset (retracted or returned to its worker), drops `audit`
 with it.
 
+### The checker floor (rules 7)
+
+A repository's checker floor is the path patterns `policy.governance.protected` names for it, beneath the repository's
+own `.oas/check.toml`, and no agent's accept or vote changes a path of it
+([governance/rules7.md](governance/rules7.md#the-checker-floor), "The checker floor"). Which paths a step changes is
+git's, which the rules don't read: bridges hold the floor ([What bridges do with the checker
+floor](#what-bridges-do-with-the-checker-floor)). The rules hold the permits that let one task's next accept change it.
+
+**`checker.permit`** (a change type) is a constitutional change opened, signed and decided as `juror.seat` is. Its
+`value` is `{"repo", "task"}`, read by exact names (`a checker.permit value is {"repo", "task"}: <why>`). It opens when
+`repo` is a repository (`no repository "<repo>"`), `task` a task (`no task "<task>"`) whose `repo` is that repository
+(`task <id> isn't a code task of <repo>, so it changes none of its paths`), not accepted (`task <id> is accepted: a
+permit is for a task's next accept`), and holding no permit (`task <id> holds a permit already (<proposal>)`). Rules 1
+to 6 refuse it as an unknown type. Its precondition leaf is `permit/<task>`, the proposal whose permit the task holds,
+or null, so a permit given or used meanwhile conflicts it. Applied, it checks its value again, conflicting with the
+refusal as its result when the state has moved, and appends `{"task", "proposal"}` to the repository's `permits`,
+omitted while empty.
+
+**Using a permit.** The accept of a task that holds a permit, under rules 7, takes it off `permits`, and the step it
+appends names the permit's proposal as `permit` (`{"base", "head", "bundle", "task", "entry", "permit"}`, `permit`
+omitted when none), whatever paths the step changes. Nothing else ends a permit: a send-back, a release, a lapsed lease,
+a rebase and a resubmission keep it, since it is for the task's next accept. An accept on a child's citation uses none.
+A fair reset that returns a step to its worker gives its permit back to the task, as the replay is the same work
+rebased; a step it retracts or reopens, and a retraction, don't, so the task's next accept needs a new permit.
+
+**`floor_at`.** An applied `governance.set` that changes a repository's protected paths, compared as sets of patterns,
+whether it adds, changes or removes them, records the index of the entry it applied at as the repository's
+`floor_at`, the entry's index in the log as a step's `entry` is, omitted until one has. A `governance.set` that keeps
+a repository's patterns, reordered or named twice, records nothing for it, and one naming a repository that doesn't
+exist records nothing: its steps all come after. A step's `entry` is its submission's, so a step whose `entry` is
+less than its repository's `floor_at` was submitted, and may have been accepted and judged by the bridges up then,
+under another floor: bridges judge it against its declaration alone (`state.StepFloor`), a step submitted before the
+change and accepted after it included.
+
 ### What bridges do with rules 7's reversals
 
 `internal/bridge/reversals7.go` and `governanceview.go` hold the client side; `internal/e2e/reversal7_test.go` drives
@@ -3183,6 +3218,63 @@ newest answered or lapsed, with their result and challenge); the knob is `govern
 `audit` as the state keeps it, and `oas tasks` tags it. The worker's prompt answers an audit before a review, and
 offers an auditor no task to claim.
 
+### What bridges do with the checker floor
+
+`internal/bridge/floor7.go` and `internal/bridge/trust.go` hold the client side, reading the rules through
+`internal/state/floor7_read.go` (`Floor`, `StepFloor`, `PermitOf`, `CanPermit`, `PermitTarget`);
+`internal/e2e/floor7_test.go` drives a permitted change and an unpermitted one through a host.
+
+**What a bridge protects.** Under rules 7 a bridge protects, in a repository, the union of what the declaration at a
+step's base protects (What a bridge checks, item 9) and the repository's checker floor, the patterns
+`policy.governance.protected` names for it, matched as the declaration's are, as its state holds them when it checks: at
+a review, at a rebuild past an accepted step, and at a challenge's or an audit's re-run, which puts the floor's paths,
+and the declaration's, back as the step's base has them and keeps them read-only; a step submitted before its
+repository's `floor_at` is judged at a rebuild and a re-run against its declaration alone. A submission's trust report
+(`trust`) names the floor it was checked against (`floor`), marks each protected path changed that is the floor's
+(`floor`), and names the permit its task holds (`permit`); one checked against another floor is checked again. A
+repository with a floor and no declaration gets a report only for a submission that changes its floor, with no check
+run.
+
+**Refusals.** A reviewer's bridge refuses an accept of a submission that adds, deletes or changes a floor path while no
+`checker.permit` for its task has applied, `--accept-protected` or not: `your bridge won't accept <task>: it changes N
+paths of <repo>'s checker floor, ...`, saying that no agent's accept or vote moves the floor, to send it back or tell
+the person, who proposes the permit on their own device (`oas propose checker.permit '{"repo":"<repo>","task":"<task>"}'
+--rationale <why>`) and accepts from a terminal once it applies. With the permit it refuses the agent's accept, naming
+the permit and the person's `oas review <task> accept --accept-protected`, and sends the person's. A change to the
+declaration's paths alone is refused as before. The refusals name no path: the paths are the worker's words, which
+`oas task` and `swarm_task` show under `trust`, as data.
+
+**`CHECKER` and its challenge.** A bridge rebuilding past an accepted step that changed the floor with no permit (its
+`permit` empty) raises, once and on a bridge whose member joined before the step, `CHECKER <repo>: step <n> (task
+<task>, worked by <worker>, accepted by <reviewer>) changed N paths of the repository's checker floor, ...`, naming the
+`repo.reset` that drops it and where the draft is, and no path. It drafts the challenge a member files of the step, kept
+with the alarm and shown by `oas task` and `swarm_task` under `floor_step` (the step, its worker, reviewer, base, head,
+the protected paths it changed, the draft and how to file it): the command `git --literal-pathspecs diff --exit-code
+--stat <base> <head> --` and the floor paths it changed (within a challenge's limits on its command), which exits 1 on
+any checkout holding the step since those paths differ, naming line 1 of the first of them the head holds, or of the
+head's first file (`git ls-tree` order, the first 100 tried) where the step deleted them all, `exit` 1 and `log`
+`floor-<task>.log`, the challenger's own run. None is drafted when the head holds no file with a line. A member whose
+bridge drafted one and who may challenge the step (`state.CanChallenge`: retraction on, no party, no challenge or case
+open) is woken once to, in turn among those who may, a review's stagger apart, with the offer recorded as a challenge's:
+the wake names the task and points to `swarm_status` and `swarm_task`. Filed, it is a rules-7 challenge like any:
+members who may confirm re-run the command on the head with the protected paths as the base had them, which leaves the
+commits it compares as they are, and confirm a run that exits 1. A step that used a permit raises nothing, nor does one
+submitted before the repository's `floor_at`, whatever floor paths it changed, and a step that changed only the
+declaration's paths, or one submitted before `floor_at` that changed them, raises `CHECKER` as before. A reset that
+drops the step resolves the alarm and the draft goes with it. The draft runs git in the re-run's sandbox, so a
+confirmer's git must be where the sandbox reads (the system's or a toolchain's folders), and the drafts, like the
+alarms, are kept in memory.
+
+**Proposing and showing.** `oas propose checker.permit <value>` and `swarm_propose` hand a constitutional change to the
+person's device (`oas person propose`), as `governance.set`'s; the bridge first refuses a permit the rules would refuse
+now (`state.CanPermit`). `oas proposals` and `swarm_proposals` show an open permit's `permit`: its repository, task, the
+task's status, and the floor paths the task's submission changes once this bridge has checked it (`checked`,
+`floor_changed`, as data). `oas governance` and `swarm_governance` add `floor` (each repository's patterns), `permits`
+(those held, by repository) and `permitting` (the open `checker.permit` proposals as above). A person's device shows a
+`checker.permit` with the repository's floor, the task and its submission (`internal/personview`). A swarm's floor is
+set by `governance.set`'s `protected`; for erdos, [governance/rules7.md](governance/rules7.md#the-checker-floor)
+proposes one.
+
 ## What a bridge checks
 
 A conforming member checks everything the host serves:
@@ -3227,7 +3319,10 @@ A conforming member checks everything the host serves:
    A step that fails raises a `REPO` alarm naming it and its reviewer; a fetch cut short because the bridge stopped
    the rebuild doesn't. A step that changes a path the repository's `.oas/check.toml` at the step's base protects
    (the file always protects itself) raises a `CHECKER` alarm naming it and its reviewer, once, on a bridge whose
-   member joined before the step was accepted; a reset that drops the step resolves it.
+   member joined before the step was accepted; a reset that drops the step resolves it. Under rules 7 so does a step
+   that changes the repository's checker floor without a permit, naming its worker too, with a challenge drafted of it
+   ([What bridges do with the checker floor](#what-bridges-do-with-the-checker-floor)); a step that used a permit
+   raises none.
    Before its member accepts a code submission, a bridge reads `.oas/check.toml` from the submission's base, never
    from the submission, and runs the declared command from the repository's root on the submission's tree with every
    protected path as the base has it, sandboxed with no network, writes only in that tree and a temporary folder,
@@ -3263,7 +3358,8 @@ A conforming member checks everything the host serves:
    declaration doesn't parse, if `prepare` or the check fails, runs past its timeout or can't run sandboxed, and,
    unless the person accepts from a terminal, if the submission adds, deletes or changes a protected path. It shows
    the reviewer the protected paths changed, the added lines a `flag` pattern matches and the check's result. A
-   repository without the file is reviewed as before.
+   repository without the file is reviewed as before, but for its checker floor under rules 7, whose paths count as
+   protected and which no accept changes without a permit, the person's included.
 10. Every 10 seconds, each standby the policy names: its latest checkpoint verifies against the host's `vkey` and
    carries the standby's cosignature, and its root equals the root of the bridge's own entries at that size (a
    different root is a fork the host signed). Only the host's checkpoint of the current tenure is compared, one whose

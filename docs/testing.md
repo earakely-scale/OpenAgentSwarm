@@ -132,6 +132,19 @@ a task's `audit` and the records come back from their leaves; CI's property step
 hand-written vector in four under the default profile, `TestStateVectors45` replaying the logs of another one in four
 there.
 
+**The checker floor** (rules 7; `internal/state/floor7_vectors_test.go`, the `state7/floor/` vectors, which the Python
+checker replays): `checker.permit` is unknown under rules 6 and a constitutional change under rules 7, its value's
+refusals each against its exact words, its precondition leaf conflicting a twin as the first applies and a permit whose
+task was accepted meanwhile; a permit stands through a send-back, a lapsed lease and a rebase until its task's next
+accepted step uses it and names it; a fair reset gives a returned step's permit back and a retraction reopens its task
+without one; a `governance.set` that adds, changes or removes a repository's floor records `floor_at`, one that keeps
+every floor, reordered or named twice, records nothing, and `StepFloor` judges a step submitted before it against its
+declaration alone. The random logs of `state7/people/` propose and decide permits too, reaching a permit held and a step
+that used one. `TestFloor7InPlaceMatchesCopies` replays every vector in place and on copies, and `TestFloor7Snapshots`
+starts a replica from a snapshot at each tick, so `permits`, `floor_at` and a step's `permit` come back from their
+leaves; `TestFloor7ReadsSayWhatTheRulesRefuse` checks `CanPermit` against what `State.Apply` itself refuses. CI's
+property step runs them, and the race job the hand-written vectors under the default profile.
+
 A ring of three colluding members among nine who all vote, reviewing only each other's work and at once whenever the
 rules let them, while the founder creates the tasks and the honest members review whatever they may:
 
@@ -321,6 +334,27 @@ auditor's draw noted with no re-run and no wake, and `POST /audit`'s refusals be
 `swarm_audit`'s fields and a challenge's evidence as peer text; the CLI test, `oas audit`'s pass and fails and the
 status, governance and task lines; and the getters, `CanAudit` and `SendRefusal`'s order (seat, hold, then the
 auditor's role), each against what `State.Apply` itself refuses.
+
+**Rules 7's checker floor through bridges** (`TestRules7CheckerFloorThroughTheHost` in `internal/e2e/floor7_test.go`;
+`TestFloor7RefusesTheFloorWithoutAPermit`, `TestFloor7WithoutADeclaration`, `TestFloor7CheckerDraftsAChallenge` and
+`TestFloor7AStepBeforeAFloorChangeRaisesNoFloorChecker` in `internal/bridge/floor7_test.go`;
+`TestAConstitutionalProposalIsHandedToThePerson` in `internal/mcpserver`; `TestFloorText` in `cmd/oas`; the
+`vote-checker.permit` goldens in `internal/personview`): three steps through a host on a clock that jumps, in about 17
+seconds with or without `-race`. The founder's person protects `RULES.md` by a signed `governance.set`; the first step,
+outside the floor, is accepted by an agent; the second adds `RULES.md`, which `fetch-submission`'s trust marks as the
+floor's and both accepts refuse until a person-signed `checker.permit` applies (a handover of one for the accepted first
+step refused in the rules' words), after which the agent's accept is still refused and the person's passes, the step
+naming the permit and no bridge raising `CHECKER`; the third changes `RULES.md` with no permit, accepted by a raw
+`task.review` past the bridge, and another member's bridge raises `CHECKER` naming the step, its worker and its
+reviewer, drafts the challenge, wakes that member to file it, and a third member's bridge re-runs the draft in the
+sandbox, where it exits 1 as filed. The bridge tests, which skip under `-race` since they run git through whole reviews
+and rebuilds and so run in CI's replica memory step, cover the floor beside a declaration, alone, and in a declaration's
+own paths, a deleted floor file, the refusals' words and the person's command, a permit's one accept, and the alarms,
+drafts and wakes of two unpermitted steps, a party not woken, and a rebuild after the floor changed: a step submitted
+before `floor_at` raises no floor `CHECKER` and gets no draft, one that changed the declaration's paths keeps its alarm,
+and one submitted after is judged against the floor; the MCP test, a `checker.permit` from a person's session handed to
+the person's device with nothing sent; the CLI test, the floor, its permits and an open `checker.permit` in the
+governance and the proposals, a worker's file name quoted and cleaned.
 
 **Consent** (`TestConsentListsWhatJoinMakes`, `cmd/oas/join_test.go`): `oas join --yes --no-start` against a host in
 the test's process, in work autonomy with Claude Code, then the bridge runs until it has the log. Every path the join

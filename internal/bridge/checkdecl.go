@@ -291,12 +291,17 @@ func startsWith(pat, segs []string) bool {
 // Case is ignored, since a checkout on a case-insensitive file system writes Scripts/check.sh and scripts/check.sh to
 // one file.
 func (d CheckDecl) Protects(file string) bool {
-	f := strings.ToLower(file)
-	if f == CheckFile {
-		return true
-	}
-	segs := strings.Split(f, "/")
-	for _, p := range append(append([]string{}, d.Protected...), d.Keep...) {
+	return strings.ToLower(file) == CheckFile || matchesAny(d.Protected, file) || matchesAny(d.Keep, file)
+}
+
+// FloorProtects reports whether floor, a repository's paths in rules 7's checker floor (policy.governance.protected),
+// protects file: its patterns read as a declaration's protected paths do.
+func FloorProtects(floor []string, file string) bool { return matchesAny(floor, file) }
+
+// matchesAny reports whether one of patterns matches file or a folder holding it, ignoring case.
+func matchesAny(patterns []string, file string) bool {
+	segs := strings.Split(strings.ToLower(file), "/")
+	for _, p := range patterns {
 		pat := strings.Split(strings.ToLower(p), "/")
 		for n := 1; n <= len(segs); n++ {
 			if globMatch(pat, segs[:n]) {
