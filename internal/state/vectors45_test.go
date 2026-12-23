@@ -33,30 +33,32 @@ import (
 // 400 seeds: a child created, conflicted, rejected, still open and passed, active, forked and retired, a retirement
 // rejected, a rebind open, a task delegated and cited, anchors settled, after an exit too, a live swarm adopted and an
 // adoption refused, a parent.set applied and refused, and the federation policy set by vote. vectorSeeds7
-// (randomLogRules(seed, logLength45, 7), written to state7/people/) reach every people, governance, jurors and case
-// situation reached7 reports of the first 400 seeds: the root, admissions, each kind of change of binding and strike,
-// keys reused, a recovery key alone, keys retired, members joining and rotating to person keys, a key recovery taken
-// and refused, person.unbind open, passed, applied, rejected and conflicted, with a dormant seat and with a quorum,
-// governance.set open, passed, applied, rejected and conflicted, each preset in policy.governance, person-signed votes
-// and proposals of other types taken and refused: fresh, a day old, stale, early, at an equal round, over another
-// choice, replacing a signed vote, and unsigned over a signed vote, a signed vote on another type moved by a delegation
-// and a leave and kept by a key recovery, a challenge open, repo.reset cases filed, applied, rejected and conflicted, a
-// retracted task open again, juror.seat open, passed, applied, rejected and conflicted, juror.unseat open, passed,
-// applied and rejected, jurors seated, member.remove cases filed, by a juror too, open, passed, applied, rejected
-// and unheard, on a short bench too, a dismissal on file, checker.permit open, passed, applied and rejected, a permit
-// held and a step that used one, and the federation floor's: a floor set, a child held, an anchor below the floor and
-// one lifting a hold, a delegation refused to a held child, a citation under a floor and one refused for work the
-// child accepted before its governance stood, a cited child task retracted, task.uncite applied and refused, the task
-// it reopened cited again, and parent.set opened by a person, applied and rejected. Seed 400 is never picked: a push of
-// its file was refused once, and no situation needs it. No seed of the first 2,400 seats a removal on a bench, so
-// none reaches a hold: the hold group's random vectors (randomHold) do. Nor does a random log name audit in a role, so
-// none reaches an auditor: the audit group's random vectors (randomAudit) do.
+// (randomLogRules(seed, logLength45, 7), written to state7/people/) reach every situation reached7 reports of the first
+// 400 seeds: the root, admissions, each kind of change of binding and strike, keys reused, a recovery key alone, keys
+// retired, members joining and rotating to person keys, a key recovery, person.unbind open, passed, applied and
+// rejected, with a dormant seat and with a quorum, governance.set open, passed, applied, rejected and conflicted, each
+// preset applied and in policy.governance, each knob set otherwise and protected paths set, person-signed votes and
+// proposals of other types taken and refused: fresh, a day old, stale, early, at an equal round, over another choice,
+// replacing a signed vote, and unsigned over a signed vote, a signed vote on another type moved by a delegation and a
+// leave and kept by a key recovery, challenges open, heard and lapsed, with a confirmation too, task.retract rejected
+// and unheard, a retracted task open again, repo.reset cases filed, passed, applied and rejected, juror.seat open,
+// passed, applied, rejected and conflicted, juror.unseat open, passed, applied and rejected, jurors seated,
+// member.remove cases filed, by a juror too, open, passed, applied, rejected and unheard, on a short bench too, a
+// dismissal on file, checker.permit open, passed, applied, rejected and conflicted, a permit held, and the federation
+// floor's: a floor set, a child held, an anchor below the floor and one lifting a hold, a delegation refused to a held
+// child, a citation under a floor and one refused for work the child accepted before its governance stood, a cited
+// child task retracted, task.uncite applied and refused, the task it reopened cited again, and parent.set opened by a
+// person, passed, applied and rejected. Seed 400 is never picked: a push of its file was refused once, and no
+// situation needs it. No seed of the first 2,400 seats a removal on a bench, so none reaches a hold: the hold group's
+// random vectors (randomHold) do. Nor does a random log name audit in a role, so none reaches an auditor: the audit
+// group's random vectors (randomAudit) do. No seed of the first 400 has a step use a permit: the floor group's
+// vectors do.
 var (
 	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
 	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
 	vectorSeeds6 = []uint64{4, 8, 13, 20, 26, 71, 134, 299}
-	vectorSeeds7 = []uint64{2, 3, 9, 10, 13, 21, 23, 26, 32, 39, 48, 54, 80, 84, 85, 140, 143, 186, 191, 199, 228, 268,
-		285, 351, 356, 366, 369, 371}
+	vectorSeeds7 = []uint64{4, 9, 13, 34, 36, 51, 54, 58, 104, 114, 140, 151, 166, 167, 172, 173, 191, 193, 203, 209, 217,
+		242, 248, 249, 289, 290, 304, 359, 369, 384, 388}
 )
 
 const logLength45 = 240
@@ -74,7 +76,7 @@ type vectorGroup struct {
 // groupDirs are the groups written in a folder of their own under state<rules>/, by name: rules 7's pieces.
 var groupDirs = map[string]string{"people": "people", "constitutional": "constitutional", "governance": "governance",
 	"retract": "retract", "reset": "reset", "jurors": "jurors", "panels": "panels", "refile": "refile",
-	"hold": "hold", "audit": "audit", "floor": "floor", "fedfloor": "fedfloor"}
+	"hold": "hold", "audit": "audit", "floor": "floor", "fedfloor": "fedfloor", "knobs": "knobs", "presets": "presets"}
 
 // file is where the group is written, under the conformance root.
 func (g vectorGroup) file() string {
@@ -216,6 +218,15 @@ func vectorGroups() []vectorGroup {
 			"while a child is held, a citation of work accepted before the child's governance stood refused, " +
 			"task.uncite reopening a cited task and each of its refusals, parent.set as a constitutional change, " +
 			"governance.since moving only with the knobs the floor reads, and child.hold kept and not read"},
+		{"knobs", 7, knobsVectors, "rules 7's knobs at the ends of their ranges, each in effect: a case's rule at " +
+			"its exact counts, its window at one round and at 576,000, hold at 1 and at jurors, a bench larger than " +
+			"jurors, jurors and hold at 15, a panel of 15, retract.k at 7, confirm_rounds at 1,200 and 201,600, " +
+			"refile.max at 0 and 3 with refile.rounds at 2,016,000, the auditors' window_rounds at 1,200 and " +
+			"201,600, 64 protected patterns of 200 bytes, and the federation floor at its ends"},
+		{"presets", 7, presetsVectors, "rules 7's presets end to end: small-trusted, open-public, research and the " +
+			"base with knobs set otherwise, each deciding a removal, retracting work through a challenge and " +
+			"running an audit, and a rules-6 swarm moved onto rules 7 and open-public with proposals, cases, " +
+			"windows, a claim, a binding and an audit policy from before"},
 	}
 }
 
@@ -514,7 +525,8 @@ func TestStateVectors45Current(t *testing.T) {
 	}
 	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6", "state7/people",
 		"state7/constitutional", "state7/governance", "state7/retract", "state7/reset", "state7/jurors",
-		"state7/panels", "state7/refile", "state7/hold", "state7/audit", "state7/floor", "state7/fedfloor"); err != nil {
+		"state7/panels", "state7/refile", "state7/hold", "state7/audit", "state7/floor", "state7/fedfloor",
+		"state7/knobs", "state7/presets"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -555,7 +567,7 @@ func TestStateVectors45(t *testing.T) {
 	var paths []string
 	for _, dir := range []string{"state4", "state5", "state6", "state7/people", "state7/constitutional",
 		"state7/governance", "state7/retract", "state7/reset", "state7/jurors", "state7/panels", "state7/refile",
-		"state7/hold", "state7/audit", "state7/floor", "state7/fedfloor"} {
+		"state7/hold", "state7/audit", "state7/floor", "state7/fedfloor", "state7/knobs", "state7/presets"} {
 		p, err := filepath.Glob(filepath.Join(vectorRoot, dir, "*.json"))
 		if err != nil || len(p) == 0 {
 			t.Fatalf("no state vectors under %s/%s (%v)", vectorRoot, dir, err)

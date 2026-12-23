@@ -211,7 +211,8 @@ replays to the same states under every later release, since the log itself recor
 notes where earlier versions differ; [Rules 4](#rules-4) describes what version 4 changes, and
 [rules-4.md](rules-4.md) its design; [Rules 5](#rules-5) what version 5 adds, and [rules-5/](rules-5/README.md) its
 design; [Federation (rules 6)](#federation-rules-6) what version 6 adds, and [rules-6/](rules-6/README.md) its design;
-[People (rules 7, unreleased)](#people-rules-7-unreleased) what version 7 adds so far.
+[People (rules 7, unreleased)](#people-rules-7-unreleased) and the sections after it what version 7 adds, and
+[rules-7/](rules-7/README.md) its design.
 Version 2 changes two things: a vote is earned only from a voter's accept, so
 votes trace back through accepted work to the founder and two identities of one person can't vote each other in; and
 only voters review code tasks, so a change reaches a shared repository's head only on a voter's word. Version 3
@@ -2541,8 +2542,21 @@ principals to the state, and has them decide constitutional proposals with their
 ([governance/rules7.md](governance/rules7.md#the-policy-object), "The policy object"). `conformance/state7/people/`,
 `conformance/state7/constitutional/`, `conformance/state7/governance/`, `conformance/state7/retract/`,
 `conformance/state7/reset/`, `conformance/state7/jurors/`, `conformance/state7/panels/`,
-`conformance/state7/refile/`, `conformance/state7/hold/`, `conformance/state7/audit/`, `conformance/state7/floor/`
-and `conformance/state7/fedfloor/` pin what follows.
+`conformance/state7/refile/`, `conformance/state7/hold/`, `conformance/state7/audit/`, `conformance/state7/floor/`,
+`conformance/state7/fedfloor/`, `conformance/state7/knobs/` (each knob at the ends of its range, in effect) and
+`conformance/state7/presets/` (each preset end to end, and a rules-6 swarm moving onto rules 7) pin what follows.
+
+This section has the people: their state, `principal.person_key`, `person.unbind`, `person_sig`, constitutional
+proposals and the people rule, signed votes, `governance.set` and the policy under rules 7. The sections after it have
+the rest of rules 7: [Challenges and `task.retract`](#challenges-and-taskretract-rules-7),
+[Fair resets](#fair-resets-rules-7), [Jurors and cases](#jurors-and-cases-rules-7), [The hold](#the-hold-rules-7),
+[Auditors](#auditors-rules-7), [The checker floor](#the-checker-floor-rules-7) and
+[The federation floor](#the-federation-floor-rules-7), then what bridges do with
+[reversals](#what-bridges-do-with-rules-7s-reversals),
+[jurors, panels and holds](#what-bridges-do-with-jurors-panels-and-holds),
+[auditors](#what-bridges-do-with-auditors), [the checker floor](#what-bridges-do-with-the-checker-floor) and
+[the federation floor](#what-bridges-do-with-the-federation-floor). [rules-7/](rules-7/README.md) says how they fit
+together, which preset suits which swarm, and how a swarm moves onto rules 7.
 
 **State.** `people/<principal>` = `{"key", "recovery", "round", "admitted_by"}`: the binding's keys as texts, each
 omitted when empty, the round it last changed, and the principal that admitted its first key (omitted for the root).
@@ -2584,8 +2598,8 @@ proposal id, the proposal's `thread` as `entry`, its `type` and `value`, and the
 whatever the proposal, so every person signature a rules-7 log holds checks out (`state.CheckPersonSig`, which a bridge
 carrying a line runs too).
 
-**Constitutional proposals.** One opens only with its proposer's `person_sig`, and by a principal no hold sets aside
-(rules 7's cases bring holds; until they are built none is). Its seats are fixed when it opens: the voting agents of
+**Constitutional proposals.** One opens only with its proposer's `person_sig`, and by a principal no hold sets aside:
+a held principal's agents send no `proposal.create` ([The hold (rules 7)](#the-hold-rules-7)). Its seats are fixed when it opens: the voting agents of
 the principals with a person key bound, less its subject's, custodial and unvouched principals left out as for
 `policy.set`. Its constants are rules 7's text's, never the policy's: `min_round` the opening round plus 28,800 and
 `max_round` plus 201,600; a tenure of 28,800 counted by `min_round`, which leaves out no principal that votes when it
@@ -2648,9 +2662,29 @@ for none and `protected` when empty; `since` the entry from which the knobs a pa
 stood ([The federation floor (rules 7)](#the-federation-floor-rules-7)), omitted while 0. It sets
 `policy.federation.floor` to `set.floor`, and removes it when `set` names none. On the base with no knob set otherwise and no path protected
 `policy.governance` is absent, as in a swarm that never voted one. Challenges read `retract`, and their cases
-`window`, `adjudicator`, `jurors`, `panel`, `rule`, `recusal` and `refile` (below), and so do reset and removal cases;
-removal cases read `hold` too, the auditors `auditors` ([Auditors](#auditors-rules-7)), and bridges `protected`, the
-checker floor ([The checker floor](#the-checker-floor-rules-7)).
+`window`, `adjudicator`, `panel`, `rule`, `recusal` and `refile` (below), and so do reset and removal cases; removal
+cases read `hold` too, the auditors `auditors` ([Auditors](#auditors-rules-7)), and bridges `protected`, the checker
+floor ([The checker floor](#the-checker-floor-rules-7)). `jurors` is the bench the people mean to keep: it bounds
+`hold`, a parent's federation floor reads it, and bridges raise `JURORS` while fewer are seated
+([What bridges do with jurors, panels and holds](#what-bridges-do-with-jurors-panels-and-holds)), but a case seats
+every juror seated, however many ([Jurors and cases](#jurors-and-cases-rules-7)).
+
+The presets resolve to these values, `window` as `min` / `max` and `retract`, `refile` and `auditors` as their two
+fields:
+
+| Knob | `small-trusted` | `open-public` | `research` | `base` |
+|---|---|---|---|---|
+| `adjudicator` | `jurors` | `jurors` | `panel+jurors` | `electorate` |
+| `jurors` | 3 | 5 | 3 | 0 |
+| `panel` | 0 | 0 | 7 | 0 |
+| `rule` | `majority` | `majority` | `two-thirds` | `two-thirds` |
+| `window` | 200 / 28,800 | 1,200 / 57,600 | 200 / 28,800 | the swarm's `member.remove` window |
+| `hold` | 1 | 2 | 2 | 0 |
+| `recusal` | false | true | true | false |
+| `retract` | 1, 28,800 | 2, 57,600 | 3, 28,800 | 0, 0 (off) |
+| `refile` | 1, 201,600 | 1, 201,600 | 1, 201,600 | none |
+| `auditors` | 0, 0 (off) | 100, 86,400 | 200, 28,800 | 0, 0 (off) |
+| `policy.audit` | rules 5's defaults | rules 5's defaults | rules 5's defaults | as it stands |
 
 **Policy under rules 7.** A `policy.set` refuses `audit`, which only `governance.set` sets, and a `windows` entry for
 `member.remove` or `repo.reset`, the case types; the constitutional types and `task.retract` have no window a policy
@@ -2685,7 +2719,7 @@ typically the challenger's post naming the head, the file and lines, a command a
 - the task is accepted, and not on a citation of a child's work, which the child's own swarm retracts;
 - no challenge of the task is open, no `task.retract` case on it is open or passed, and its repository owes no repair
   of an earlier retraction of it;
-- its author is vouched while vouching is on, not of a held principal (holds aren't built, so none is) or a juror's,
+- its author is vouched while vouching is on, not of a held principal ([The hold](#the-hold-rules-7)) or a juror's,
   and of no party's principal: not the worker's, nor an accepting reviewer's (each member whose revealed
   verdict accepted it, or its `reviewer` for an accept without verdicts);
 - its author has fewer than 3 challenges open and cases filed open or passed;

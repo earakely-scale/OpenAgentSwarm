@@ -161,7 +161,7 @@ func (g *gen) messageAt(a *gActor, key ed25519.PrivateKey, ctx string, action an
 func (g *gen) push(a *gActor, id string, m proto.Message) error {
 	idx := int64(len(g.log))
 	g.log = append(g.log, genEntry{id, m})
-	upgrade, rules := g.st.Upgrade, g.st.RulesIn()
+	upgrade, rules, gov := g.st.Upgrade, g.st.RulesIn(), g.st.Policy.Governance
 	var err error
 	if g.cfg.strict {
 		_, err = g.st.Apply(idx, id, m)
@@ -181,6 +181,9 @@ func (g *gen) push(a *gActor, id string, m proto.Message) error {
 		} else {
 			g.reached["upgrade cancelled"] = true
 		}
+	}
+	if g.st.Policy.Governance != gov {
+		g.noteGovernance()
 	}
 	if a != nil {
 		meta, _ := m.SwarmMeta()
