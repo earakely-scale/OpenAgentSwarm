@@ -81,6 +81,7 @@ export type FakeSwarm = {
    * that audits through it), and the tasks whose audit
    * waits for its draw, is open, passed, failed (cases7's lapsed challenge) and lapsed, counted or excused. */
   audited?: { auditor: string; held: string; juror: string; sibling?: string; waiting: string; open: string; pass: string; fail: string; missed: string; excused: string };
+  floorTasks?: { permitted: string; unpermitted: string; held: string; refused: string };
 };
 /** A log its fake host serves: each entry's message in its exact bytes, and its checkpoint at a size, signed by its host
  * and cosigned by its witness, of this log or of the one `origin` names. */

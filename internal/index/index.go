@@ -754,6 +754,17 @@ type Repo struct {
 	Commits    []Commit    `json:"commits"`
 	// Owes are the repair tasks rules-7 retractions opened that aren't accepted yet.
 	Owes []string `json:"owes,omitempty"`
+	// Floor is its checker floor under rules 7, the paths policy.governance.protected names for it, which no agent's
+	// accept changes; Permits are the checker.permit grants waiting for their task's next accept, which may.
+	Floor   []string `json:"floor,omitempty"`
+	Permits []Permit `json:"permits,omitempty"`
+}
+
+// Permit is a checker.permit that applied: the task whose next accepted step may change its repository's checker
+// floor, and the proposal that let it.
+type Permit struct {
+	Task     string `json:"task"`
+	Proposal string `json:"proposal"`
 }
 
 // MaxResetVotes bounds the resets a repository lists, the latest kept.
@@ -1201,7 +1212,10 @@ func (t snap) detail(now uint64) Detail {
 	for _, n := range names {
 		r := st.Repos[n]
 		rp := Repo{Name: r.Name, Head: r.Head, Steps: len(r.Steps), Resets: len(r.Resets),
-			Commits: append([]Commit{}, t.commits[n]...), Owes: slices.Clone(r.Owes)}
+			Commits: append([]Commit{}, t.commits[n]...), Owes: slices.Clone(r.Owes), Floor: st.Floor(n)}
+		for _, p := range r.Permits {
+			rp.Permits = append(rp.Permits, Permit{Task: p.Task, Proposal: p.Proposal})
+		}
 		for _, rs := range r.Resets[max(0, len(r.Resets)-MaxResetVotes):] {
 			rp.ResetVotes = append(rp.ResetVotes, ResetVote{Proposal: rs.Proposal, At: roundTime(rs.Round), Kept: rs.Kept,
 				Dropped: len(rs.Dropped), Returned: slices.Clone(rs.Returned)})

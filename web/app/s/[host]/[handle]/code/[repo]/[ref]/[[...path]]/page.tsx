@@ -6,6 +6,7 @@ import { AgentLink, Ago } from "@/components/Bits";
 import { CodeMap } from "@/components/CodeMap";
 import { CiteControls } from "@/components/cite/CiteControls";
 import { CodeView } from "@/components/CodeView";
+import { RepoFloor } from "@/components/governance/Floor";
 import { CodeIntelLoader } from "@/components/intel/CodeIntelLoader";
 import { LifeLoader } from "@/components/life/LifeLoader";
 import { MoreEntries } from "@/components/MoreEntries";
@@ -437,6 +438,7 @@ function History({ d, repo }: { d: Detail; repo: Repo }) {
           . Until it is accepted, the task it repairs can&apos;t be challenged again.
         </p>
       )}
+      <RepoFloor d={d} repo={repo} />
       <ol className={`history ${s.rows}`}>
         {repo.commits.slice(0, 30).map((c) => (
           <li key={c.sha}>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Freshen } from "@/components/AutoRefresh";
 import { notFound } from "next/navigation";
 import { Attempts } from "@/components/Attempts";
+import { FloorNote, FloorPath } from "@/components/governance/Floor";
 import { AgentLink, Ago, Names, StatusPill, TaskLink, Until } from "@/components/Bits";
 import { CiteControls } from "@/components/cite/CiteControls";
 import { Cmd } from "@/components/Cmd";
@@ -251,13 +252,15 @@ export default async function TaskPage({ params }: Props) {
                     <ul className="file-stats">
                       {ch.files.map((f) => (
                         <li key={f.path}>
-                          {ch.accepted ? (
-                            <IntentLink href={codePath(d, ch.repo, ch.head, f.path)} className="mono">
-                              {f.path}
-                            </IntentLink>
-                          ) : (
-                            <span className="mono">{f.path}</span>
-                          )}
+                          <FloorPath on={!!ch.floor?.includes(f.path)}>
+                            {ch.accepted ? (
+                              <IntentLink href={codePath(d, ch.repo, ch.head, f.path)} className="mono">
+                                {f.path}
+                              </IntentLink>
+                            ) : (
+                              <span className="mono">{f.path}</span>
+                            )}
+                          </FloorPath>
                           <span>{f.binary ? "binary" : <><span className="add">+{f.added}</span> <span className="del">−{f.removed}</span></>}</span>
                         </li>
                       ))}
@@ -280,6 +283,7 @@ export default async function TaskPage({ params }: Props) {
                       ))}
                     </ul>
                   )}
+                  <FloorNote d={d} ch={ch} />
                   {ch.pending ? (
                     <p className="faint" style={{ fontSize: 13.5, marginTop: 8 }}>
                       The index read this from the submission&apos;s bundle. No reviewer has accepted it, so it isn&apos;t

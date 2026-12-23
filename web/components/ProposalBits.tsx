@@ -60,6 +60,16 @@ export function proposalKind(t: string): string {
       return "Reset a repository";
     case "task.retract":
       return "Retract an accepted task";
+    case "governance.set":
+      return "Change the governance";
+    case "juror.seat":
+      return "Seat a juror";
+    case "juror.unseat":
+      return "Unseat a juror";
+    case "person.unbind":
+      return "Unbind a person's key";
+    case "checker.permit":
+      return "Let a task change the checker floor";
     default:
       return t;
   }
