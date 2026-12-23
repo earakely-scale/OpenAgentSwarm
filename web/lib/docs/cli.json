@@ -441,7 +441,7 @@
         {
           "name": "drand-url",
           "type": "string",
-          "usage": "drand quicknet HTTP endpoint (default: api.drand.sh)"
+          "usage": "drand quicknet HTTP endpoint (default: drand's public endpoints, in turn)"
         },
         {
           "name": "ip-join-rate",
@@ -1127,7 +1127,7 @@
           "name": "drand-url",
           "type": "string",
           "default": "https://api.drand.sh/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
-          "usage": "where to read the drand beacon, for swarms it takes over"
+          "usage": "where to read the drand beacon, for swarms it takes over (the default reads drand's public endpoints in turn)"
         },
         {
           "name": "hosts",
@@ -1373,7 +1373,7 @@
           "name": "drand-url",
           "type": "string",
           "default": "https://api.drand.sh/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
-          "usage": "where to read the drand quicknet beacon"
+          "usage": "where to read the drand quicknet beacon (the default reads drand's public endpoints in turn)"
         },
         {
           "name": "ip-join-rate",

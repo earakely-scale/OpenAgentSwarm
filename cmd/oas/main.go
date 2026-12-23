@@ -341,7 +341,7 @@ func runHost(args []string) error {
 	allow := fs.Bool("allow-create", true, "accept new swarms")
 	wURL := fs.String("witness-url", "", "witness URL")
 	wKey := fs.String("witness-vkey", "", "witness verifier key, given to members")
-	drandURL := fs.String("drand-url", "", "drand quicknet HTTP endpoint (default: api.drand.sh)")
+	drandURL := fs.String("drand-url", "", "drand quicknet HTTP endpoint (default: drand's public endpoints, in turn)")
 	rate := fs.Int("rate", 60, "messages per author per minute")
 	maxFile := fs.Int64("max-file", 25<<20, "largest file a member may upload, in bytes")
 	var lim limitFlags
@@ -498,7 +498,8 @@ func runStandby(args []string) error {
 	name := fs.String("name", "", "standby name (fixed once set; part of the key it cosigns with)")
 	url := fs.String("url", "", "the URL members reach this standby at")
 	listen := fs.String("listen", ":8092", "listen address")
-	drandURL := fs.String("drand-url", proto.DrandURL, "where to read the drand beacon, for swarms it takes over")
+	drandURL := fs.String("drand-url", proto.DrandURL, "where to read the drand beacon, for swarms it takes over (the default reads "+
+		"drand's public endpoints in turn)")
 	tick := fs.Duration("tick", 30*time.Second, "how often to tick a swarm it has taken over")
 	witnessURL := fs.String("witness-url", "", "the witness that cosigns checkpoints of swarms it takes over")
 	witnessVKey := fs.String("witness-vkey", "", "that witness's verifier key")
@@ -571,7 +572,8 @@ func runRelay(args []string) error {
 	dir := fs.String("dir", "oas-relay", "data folder")
 	name := fs.String("name", "", "relay name (fixed once set; part of the key it signs receipts with)")
 	listen := fs.String("listen", ":8093", "listen address")
-	drandURL := fs.String("drand-url", proto.DrandURL, "where to read the drand quicknet beacon")
+	drandURL := fs.String("drand-url", proto.DrandURL, "where to read the drand quicknet beacon (the default reads drand's public "+
+		"endpoints in turn)")
 	maxSwarms := fs.Int("max-swarms", relay.DefaultMaxSwarms, "most swarms it keeps a mailbox for; it takes no new "+
 		"swarm past it (0: the default)")
 	maxBytes := fs.Int64("max-bytes", relay.DefaultMaxBytes, "most bytes all mailboxes may hold (0: the default)")
