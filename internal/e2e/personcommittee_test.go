@@ -2,16 +2,24 @@ package e2e
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"golang.org/x/mod/sumdb/note"
+
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person/persontest"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/personview"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
 // TestPersonSignsFromTheShareLinkOfACommittee is a rules-7 swarm hosted by a committee, whose share link names the
@@ -135,4 +143,78 @@ func TestPersonSignsFromTheShareLinkOfACommittee(t *testing.T) {
 		}
 	}
 	t.Fatalf("the device reading %s through a link to a host that handed the swarm on: %v", pid, err)
+}
+
+// TestPersonReadsTheSwarmsHostsAtOnce is a rules-6 swarm whose policy names four standbys, none of which hosts it: two
+// that hang, one that answers it hosts no swarm under the handle and one that fails. The device reads the swarm from
+// its share link's host in about one of its client's timeouts, not one per host that hangs, and keeps that host's
+// record. For a proposal no record holds, it names the hosts it couldn't read and where to sign instead of waiting,
+// and once every host answers that it hosts no swarm there, it says a minute's wait may show it.
+func TestPersonReadsTheSwarmsHostsAtOnce(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := startHostConfig(t, host.Config{Dir: t.TempDir(), Name: "test-host", Key: proto.NewKey(), DrandURL: fakeDrand(t),
+		AllowCreate: true, TickEvery: 200 * time.Millisecond})
+	goWait(t, ctx, func(ctx context.Context) { r.h.Run(ctx) })
+	var hang atomic.Bool
+	hang.Store(true)
+	standbyAt := func(name string, h http.HandlerFunc) state.Standby {
+		srv := httptest.NewServer(h)
+		t.Cleanup(srv.Close)
+		key := proto.NewKey()
+		pub := key.Public().(ed25519.PublicKey)
+		vkey, err := note.NewEd25519VerifierKey(name, pub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state.Standby{Name: name, URL: srv.URL, Key: proto.DIDKey(pub), VKey: vkey}
+	}
+	hung := func(w http.ResponseWriter, r *http.Request) {
+		if hang.Load() {
+			<-r.Context().Done()
+			return
+		}
+		http.Error(w, "no such swarm", http.StatusNotFound)
+	}
+	sbs := []state.Standby{standbyAt("hung-a", hung), standbyAt("hung-b", hung),
+		standbyAt("gone", func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "no such swarm", http.StatusNotFound)
+		}),
+		standbyAt("broken", func(w http.ResponseWriter, r *http.Request) {
+			if hang.Load() {
+				http.Error(w, "out of disk", http.StatusInternalServerError)
+				return
+			}
+			http.Error(w, "no such swarm", http.StatusNotFound)
+		})}
+	swarmURL, id := createSwarmRules(t, r, proto.NewKey(), state.Policy{Listed: true, Standbys: sbs}, 6)
+	const timeout = 2 * time.Second
+	device := &http.Client{Timeout: timeout}
+	start := time.Now()
+	v, err := personview.Read(ctx, device, swarmURL, id, personview.Query{Type: "goal.set", Value: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > timeout*3/2 || v.Keys.Tenure != 0 || v.Goal != "Stay honest" {
+		t.Fatalf("the device read the swarm in %v, at tenure %d, goal %q", took, v.Keys.Tenure, v.Goal)
+	}
+
+	_, err = personview.Read(ctx, device, swarmURL, id, personview.Query{Proposal: "p-0123456789"})
+	if err == nil || !strings.Contains(err.Error(), "holds no proposal p-0123456789") ||
+		strings.Contains(err.Error(), "try again") || !strings.Contains(err.Error(), "oas share") {
+		t.Fatalf("a proposal no record holds, two hosts hanging: %v", err)
+	}
+	for _, sb := range []state.Standby{sbs[0], sbs[1], sbs[3]} {
+		if !strings.Contains(err.Error(), sb.URL) {
+			t.Errorf("the device doesn't name %s, which it couldn't read: %v", sb.Name, err)
+		}
+	}
+	if strings.Contains(err.Error(), sbs[2].URL) {
+		t.Errorf("the device names %s, which hosts no swarm under the handle: %v", sbs[2].Name, err)
+	}
+	hang.Store(false)
+	_, err = personview.Read(ctx, device, swarmURL, id, personview.Query{Proposal: "p-0123456789"})
+	if err == nil || !strings.Contains(err.Error(), "try again in a minute") || !strings.Contains(err.Error(), "oas share") {
+		t.Fatalf("a proposal no record holds, every host read: %v", err)
+	}
 }
