@@ -91,7 +91,7 @@ func TestRenderGolden(t *testing.T) {
 		{"child.adopt", "child.adopt", `{"child":"oas1other","name":"adopted","checkpoint":"…","leaves":[]}`},
 		{"parent.set", "parent.set", `{"parent":"oas1parent","parent_url":"https://p.example/s/parent"}`},
 		{"parent.set-none", "parent.set", `{"parent":""}`},
-		{"unknown", "juror.seat", `{"member":"cx-lynx"}`},
+		{"unknown", "example.change", `{"member":"cx-lynx"}`},
 		{"unreadable", "role.grant", "not json \x1b[2J"},
 	}
 	for _, c := range cases {
