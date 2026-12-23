@@ -77,6 +77,10 @@ export type FakeSwarm = {
    * of the member's that waits, and an open proposal whose tally shows that sets the member's seat aside. */
   held?: { member: string; case: string; short: string; waiting: string; aside?: string };
   bench?: { jurors: string[]; absent: string; sibling?: string };
+  /** On big, rules 7's auditors: the quiet one with a record, the held one and the juror (with an agent of its principal
+   * that audits through it), and the tasks whose audit
+   * waits for its draw, is open, passed, failed (cases7's lapsed challenge) and lapsed, counted or excused. */
+  audited?: { auditor: string; held: string; juror: string; sibling?: string; waiting: string; open: string; pass: string; fail: string; missed: string; excused: string };
 };
 /** A log its fake host serves: each entry's message in its exact bytes, and its checkpoint at a size, signed by its host
  * and cosigned by its witness, of this log or of the one `origin` names. */

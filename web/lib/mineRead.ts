@@ -154,6 +154,8 @@ function agentOf(x: Member, m: MemberDetail | undefined, d: Detail): CardAgent {
     held: x.held,
     juror: x.juror,
     jurorAbsent: !!x.juror && !!d.bench?.jurors.find((j) => j.member === x.juror)?.absent,
+    auditor: x.auditor,
+    audits: d.auditing?.open?.filter((o) => o.auditor === x.id).map((o) => ({ task: o.task, title: clip(o.title || o.task, 120), due: o.due })),
     left: m?.left,
     removed: m?.removed,
   };

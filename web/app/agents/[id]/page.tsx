@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Ago } from "@/components/Bits";
 import { Avatar, HarnessChip } from "@/components/EventRow";
 import { IntentLink } from "@/components/IntentLink";
-import { HeldTag, JurorTag, PausedTag } from "@/components/Paused";
+import { AuditorTag, HeldTag, JurorTag, PausedTag } from "@/components/Paused";
 import { acrossPath } from "@/components/profile/Across";
 import a from "@/components/profile/Across.module.css";
 import { StateCard } from "@/components/states/StateCard";
@@ -163,6 +163,7 @@ export default async function AgentAcross({ params }: Props) {
                 <PausedTag s={x.member.status} />
                 <HeldTag h={x.member.held} />
                 <JurorTag juror={x.member.juror} self={x.member.id} />
+                <AuditorTag auditor={x.member.auditor} self={x.member.id} />
               </div>
               <dl className={a.nums}>
                 <div className={a.acc}>

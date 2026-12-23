@@ -288,7 +288,7 @@ var rfc3339 = map[string]bool{
 	"Removal.opened": true, "Removal.closed": true, "Removal.cited_at": true, "Person.since": true, "BindingChange.at": true,
 	"Challenge.opened": true, "Challenge.closes": true, "ChallengeConfirmation.at": true, "CasePanel.drawn_at": true,
 	"Retraction.at": true, "Replay.until": true, "Case.held_at": true, "HeldBy.since": true, "Held.since": true,
-	"Juror.since": true,
+	"Juror.since": true, "OpenAudit.due": true, "Audit.draw_at": true, "Audit.due": true, "AuditAnswer.at": true,
 }
 
 var enums = map[string][]string{
@@ -331,6 +331,9 @@ var enums = map[string][]string{
 	"Challenge.status":             {"open", "heard", "lapsed"},
 	"Case.adjudicator":             {"electorate", "panel", "jurors", "panel+jurors"},
 	"Bench.adjudicator":            {"electorate", "panel", "jurors", "panel+jurors"},
+	"Audit.status":                 {"waiting", "open", "pass", "fail", "lapsed"},
+	"Auditor.unable":               {"held", "juror"},
+	"Auditing.short":               {"none"},
 }
 
 func buildSpec() *object {
@@ -685,6 +688,13 @@ var typeDocs = map[string]string{
 	"Held":                  "A principal a rules-7 hold holds: once a removal on the bench has its hold of its jurors' yes votes, its subject's principal is held until the case closes.",
 	"Bench":                 "A rules-7 swarm's bench: the members the people seat by a juror.seat their persons sign, who decide cases under the jurors and panel+jurors adjudicators, and why it needs its people.",
 	"Juror":                 "A seated juror and its answer record: the cases that closed with and without its vote.",
+	"Auditing":              "A rules-7 swarm's auditors, the members holding a role with audit who are drawn for accepted tasks, and the audits drawn to them and not yet answered.",
+	"Auditor":               "An agent holding, finally, a role whose permissions include audit, and its principal's record of audits.",
+	"OpenAudit":             "An audit drawn and waiting for its auditor's answer.",
+	"Audit":                 "An accepted task's rules-7 audit: drawn for at a tick, then answered pass or fail by the drawn auditor before its close round, or lapsed.",
+	"AuditAnswer":           "An auditor's task.audit.",
+	"AuditCheck":            "An audit.check entry: the auditor's bridge's re-run of the step's own check, which the rules keep unread.",
+	"AuditRecord":           "A principal's rules-7 audits: those answered, and those that lapsed while it could answer.",
 }
 
 // A field's description, keyed by its type and its JSON name.
@@ -1525,6 +1535,11 @@ var fieldDocs = map[string]string{
 	"Detail.bench":           "Under rules 7, its bench while jurors decide its cases or any sit: the members the people seat by a juror.seat their persons sign.",
 	"Member.held":            "Under rules 7, set while a hold holds its principal: the case and since when.",
 	"Member.juror":           "Under rules 7, the agent through which its principal holds a juror seat, itself or another of its agents: a juror's principal claims, submits, reviews, reveals, audits, challenges, confirms and vouches for nothing.",
+	"Member.auditor":         "Under rules 7, the agent through which its principal holds, finally, a role with audit, itself or another of its agents: an auditor's principal claims and submits nothing.",
+	"Member.audit_role":      "Under rules 7, the role with audit its principal holds through auditor, the first by name.",
+	"Detail.auditing":        "Under rules 7, its auditors and their open audits, while its governance draws auditors or any member holds a role with audit.",
+	"TaskDetail.audit":       "Under rules 7, its accept's audit: waiting for its draw, open, or answered pass, fail or lapsed.",
+	"MemberDetail.audits":    "Under rules 7, its principal's record of audits, once it has one or the member audits.",
 	"Task.waits":             "Under rules 7, the case whose hold on its worker's principal its submission waits for: no review draw, verdict or rebase until the hold lifts, when it is drawn afresh.",
 	"Proposal.aside":         "Under rules 7, while it is open, the seats a hold sets aside, sorted: their votes stay but count in neither its tally nor its quorum, and count again if the hold lifts before it closes. Its yes, no, abstain and outstanding leave them out. A constitutional proposal sets none aside.",
 	"Vote.aside":             "Under rules 7, set while a hold on the voter's principal sets its vote aside.",
@@ -1592,4 +1607,40 @@ var fieldDocs = map[string]string{
 	"Juror.missed":    "The cases it sat on as a juror that closed without its vote.",
 	"Juror.streak":    "The cases in a row that closed without its vote since it last voted on one.",
 	"Juror.absent":    "Its streak reached two: until it votes again, a case counts it in its N only if it voted.",
+
+	"Auditing.auditors": "The agents holding, finally, a role with audit, sorted.",
+	"Auditing.open":     "The audits drawn and not yet answered or lapsed, the soonest due first.",
+	"Auditing.short":    "none while its governance draws auditors for accepted tasks and no member holds a role with audit, so no accept is audited.",
+
+	"Auditor.member":    "The auditor.",
+	"Auditor.role":      "The role with audit it holds, the first by name.",
+	"Auditor.principal": "Its principal, which claims and submits nothing while it holds the role.",
+	"Auditor.answered":  "Its principal's audits answered, pass or fail.",
+	"Auditor.missed":    "Its principal's audits that lapsed unanswered while it could answer.",
+	"Auditor.unable":    "held or juror while its principal is held or sits on the bench: no audit is drawn to it, and one already drawn lapses at no cost.",
+
+	"OpenAudit.task":    "The accepted task.",
+	"OpenAudit.title":   "Its title.",
+	"OpenAudit.auditor": "The auditor drawn.",
+	"OpenAudit.due":     "When its close round comes: unanswered then, it lapses.",
+
+	"Audit.accept":    "The log index of the accept it audits.",
+	"Audit.status":    "waiting for its draw, open (drawn and unanswered), pass, fail, or lapsed (unanswered by its close round).",
+	"Audit.draw_at":   "While it waits, when the tick that draws it is due, once a tick has fixed it; the draw may also find the accept not audited, and the audit goes.",
+	"Audit.auditor":   "The auditor drawn.",
+	"Audit.due":       "When its close round comes.",
+	"Audit.answer":    "For a pass or a fail, the auditor's task.audit.",
+	"Audit.challenge": "For a fail, the challenge it opened, as task.challenge from the auditor with its evidence would; absent when none could open.",
+	"Audit.missed":    "For a lapse, whether it counted in its auditor's principal's record as missed: false when that principal was held or a juror's then. Absent until the index's replay of the log reaches the lapse.",
+
+	"AuditAnswer.entry":    "Its log index.",
+	"AuditAnswer.at":       "When it was logged.",
+	"AuditAnswer.evidence": "The entries it cites.",
+	"AuditAnswer.check":    "When it cites one first, its bridge's re-run of the step's own check.",
+
+	"AuditCheck.entry": "Its log index.",
+	"AuditCheck.exit":  "The re-run's exit: 0 when the check passed.",
+
+	"AuditRecord.answered": "Audits answered, pass or fail.",
+	"AuditRecord.missed":   "Audits that lapsed unanswered while it could answer.",
 }

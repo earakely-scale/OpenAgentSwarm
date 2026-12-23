@@ -58,6 +58,10 @@ export type Member = {
   /** Under rules 7, the agent through which its principal holds a juror seat, itself or another of its agents: it claims,
    * submits, reviews, reveals, audits, challenges, confirms and vouches for nothing. */
   juror?: string;
+  /** Under rules 7, the agent through which its principal holds, finally, a role with audit, itself or another of its
+   * agents, and that role: it claims and submits nothing. */
+  auditor?: string;
+  audit_role?: string;
 };
 
 export type MemberStatus = { state: "paused"; reason?: string; until?: string; text?: string; since?: string };
@@ -192,6 +196,46 @@ export type Juror = {
   absent?: boolean;
 };
 
+/** A rules-7 swarm's auditors and the audits drawn to them and not yet answered. */
+export type Auditing = {
+  auditors: Auditor[];
+  /** Drawn and not yet answered or lapsed, the soonest due first. */
+  open?: OpenAudit[];
+  /** "none" while its governance draws auditors and no member holds a role with audit, so no accept is audited. */
+  short?: "none";
+};
+
+/** An agent holding, finally, a role with audit, and its principal's record of audits. */
+export type Auditor = {
+  member: string;
+  role: string;
+  principal: string;
+  answered: number;
+  missed: number;
+  /** While its principal is held or sits on the bench: no audit is drawn to it. */
+  unable?: "held" | "juror";
+};
+
+export type OpenAudit = { task: string; title: string; auditor: string; due: string };
+
+export type AuditStatus = "waiting" | "open" | "pass" | "fail" | "lapsed";
+
+/** An accepted task's rules-7 audit. */
+export type Audit = {
+  /** The log index of the accept it audits. */
+  accept: number;
+  status: AuditStatus;
+  /** While it waits, when the tick that draws it is due. */
+  draw_at?: string;
+  auditor?: string;
+  due?: string;
+  answer?: { entry: number; at?: string; evidence?: number[]; check?: { entry: number; exit: number } };
+  /** For a fail, the challenge it opened. */
+  challenge?: string;
+  /** For a lapse, whether it counted against its auditor's principal as missed; absent until the index knows. */
+  missed?: boolean;
+};
+
 export type Retraction = { case: string; at?: string; worker: string; submission: number };
 
 /** A proposal's seats whose principal had a person key bound when it opened, their person-signed counted votes, and
@@ -309,6 +353,8 @@ export type Detail = Summary & {
   held?: Held[];
   /** Under rules 7, its bench while jurors decide its cases or any sit. */
   bench?: Bench;
+  /** Under rules 7, its auditors and their open audits, while its governance draws auditors or any member audits. */
+  auditing?: Auditing;
 };
 
 /** A swarm's standing rules. */
@@ -419,6 +465,8 @@ export type TaskDetail = Task & {
   retractions?: Retraction[];
   challenges?: Challenge[];
   replay?: { worker: string; until?: string };
+  /** Under rules 7, its accept's audit. */
+  audit?: Audit;
 };
 
 export type Undo = { proposal: string; at?: string; head: string };
@@ -439,6 +487,8 @@ export type MemberDetail = Member & {
   reviewed: TaskRef[];
   created: TaskRef[];
   activity: Event[];
+  /** Under rules 7, its principal's audits answered and missed, once it has any or audits. */
+  audits?: { answered: number; missed: number };
 };
 
 export type ProposalDetail = Proposal & {

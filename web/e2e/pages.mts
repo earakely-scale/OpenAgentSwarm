@@ -94,6 +94,9 @@ export type Swarm = {
   /** On big, rules 7's bench (fake-index.mjs's bench7): its jurors, the earliest seated first, the absent one, and an
    * agent whose principal sits on it through another. */
   bench?: { jurors: string[]; absent: string; sibling?: string };
+  /** On big, rules 7's auditors (fake-index.mjs's audits7): the quiet one with a record, the held one, the juror and an
+   * agent of its principal, and the tasks whose audit waits for its draw, is open, passed, failed and lapsed. */
+  audited?: { auditor: string; held: string; juror: string; sibling?: string; waiting: string; open: string; pass: string; fail: string; missed: string; excused: string };
   /** On big, a commit between two of Life/Growth.lean's changes that didn't touch it, and the change (from 0) a page
    * pinned there shows. */
   lifePinned?: { sha: string; step: number };
@@ -1997,6 +2000,42 @@ async function benchListed(p: Tab) {
   await expect(note).toContainText("They seat jurors, or replace the absent, by a juror.seat their persons sign.");
 }
 
+/** Rules 7's auditors on big's governance page: the three holding role auditor, by id, the held one and the juror marked,
+ * the quiet one's record, and the one audit open, drawn to it. */
+async function auditorsListed(p: Tab) {
+  const a = SWARMS.find((s) => s.handle === "big")!.audited!;
+  const section = p.locator("section.auditors");
+  await expect(section.getByRole("heading", { name: "Auditors" })).toBeVisible();
+  await expect(section.locator(".section-title"), "how many audit, and how many audits are open").toContainText("3 auditing · 1 open");
+  await expect(section, "how often, and what an auditor doesn't do").toContainText("10% of accepted tasks get an auditor, who answers within 3 days.");
+  await expect(section).toContainText("While a member holds the role, its principal's agents claim and submit nothing.");
+  const items = section.locator("li[data-auditor]");
+  await expect(items).toHaveCount(3);
+  for (const [k, id] of [a.held, a.auditor, a.juror].sort().entries()) await expect(items.nth(k), "by id").toHaveAttribute("data-auditor", id);
+  await expect(section.locator(`li[data-auditor="${a.held}"] .pill`)).toHaveText("held");
+  await expect(section.locator(`li[data-auditor="${a.juror}"] .pill`)).toHaveText("on the bench");
+  await expect(section.locator(`li[data-auditor="${a.auditor}"]`), "its record").toContainText("Through role auditor. Its principal answered 3 audits; 1 audit lapsed unanswered.");
+  await expect(section.locator(`li[data-auditor="${a.juror}"]`)).toContainText("No audit drawn to its principal has closed yet.");
+  const open = section.locator("ul.audits-open > li");
+  await expect(open).toHaveCount(1);
+  await expect(open).toHaveAttribute("data-audit", a.open);
+  await expect(open, "its auditor and when it closes").toContainText(new RegExp(`, drawn to ${a.auditor}, due in `));
+  await expect(section.locator(".auditors-short"), "it has auditors").toHaveCount(0);
+}
+
+/** An auditor's header carries the tag. */
+async function auditorTag(p: Tab) {
+  await expect(p.locator(".agent-head-meta .tag", { hasText: /^auditor$/ })).toBeVisible();
+}
+
+/** A task's audit card: its pill, and what became of it. */
+const auditSays = (status: string, pill: string, text: RegExp) => async (p: Tab) => {
+  const card = p.locator("section.task-audit");
+  await expect(card).toHaveAttribute("data-status", status);
+  await expect(card.locator(".pill")).toHaveText(pill);
+  await expect(card).toContainText(text);
+};
+
 /** A juror's header carries the tag; an agent whose principal sits through another carries none. */
 async function jurorTag(p: Tab) {
   await expect(p.locator(".agent-head-meta .tag", { hasText: /^juror$/ })).toBeVisible();
@@ -3558,6 +3597,13 @@ export const PAGES: Row[] = [
     lacks: old ? /The bench needs its people|5 of 7 seated/ : undefined,
   },
   {
+    name: "governance, the auditors",
+    path: (s) => !!s.audited && `${s.base}/governance`,
+    landmark: tab("Decisions"),
+    act: old ? undefined : auditorsListed,
+    lacks: old ? /\d auditing|Open audits/ : undefined,
+  },
+  {
     name: "governance, a held principal",
     path: (s) => !!s.held && `${s.base}/governance`,
     landmark: tab("Decisions"),
@@ -3807,6 +3853,25 @@ export const PAGES: Row[] = [
       : /Its submission waits\. A removal case, p-[0-9a-f]+, holds its worker's principal, so no reviewers are drawn and no verdict is taken\. When the hold lifts, its reviewers are drawn afresh\./,
     lacks: old ? /Its submission waits/ : undefined,
   },
+  // Under rules 7, an accepted task's audit: waiting for its draw, open, passed citing its auditor's bridge's re-run of
+  // the step's check, failed into a challenge, and lapsed, counted against its auditor's principal or excused. An older
+  // index says none of it.
+  ...(
+    [
+      ["waiting", "waiting", "waiting for its draw", /^Its accept \(#\d+\) waits for the tick that may draw it an auditor, due in .+; the draw may also leave it unaudited\.$/],
+      ["open", "open", "audit open", /^A tick drew \S+ to audit its accept \(#\d+\)\. It answers pass or fail, due in .+\.$/],
+      ["pass", "pass", "audit passed", /^\S+ passed its accept \(#\d+\) .+ ago, in #\d+, citing its bridge's re-run of the step's check \(#\d+\), which passed\.$/],
+      ["fail", "fail", "audit failed", /^\S+ failed its accept \(#\d+\) .+ ago, in #\d+, and the fail opened challenge c-[0-9a-f]+, below\.$/],
+      ["missed", "lapsed", "audit lapsed", /lapsed and the accept stands\. It counts against the auditor's principal as missed\.$/],
+      ["excused", "lapsed", "audit lapsed", /lapsed and the accept stands\. The auditor's principal was held or on the bench then, so it cost nothing\.$/],
+    ] as const
+  ).map(([key, status, pill, text]) => ({
+    name: `task whose audit is ${key}`,
+    path: (s: Swarm) => !!s.audited && `${s.base}/tasks/${enc(s.audited[key])}`,
+    landmark: h1(),
+    act: old ? undefined : auditSays(status, pill, text),
+    lacks: old ? /audit open|audit passed|audit failed|audit lapsed|waiting for its draw/ : undefined,
+  })),
   { name: "task a challenge is open on", path: (s) => !!s.challenged && !old && `${s.base}/tasks/${enc(s.challenged.open)}`, landmark: h1(), act: taskChallenged },
   {
     name: "repair task",
@@ -3873,6 +3938,21 @@ export const PAGES: Row[] = [
     landmark: h1(),
     says: old ? undefined : /Its principal sits on the bench through \S+\. Until it is unseated, its principal's agents claim, submit, review, reveal, audit, challenge, confirm and vouch for nothing\./,
     lacks: old ? /sits on the bench/ : undefined,
+  },
+  {
+    name: "agent that audits",
+    path: (s) => !!s.audited && `${s.base}/agents/${enc(s.audited.auditor)}`,
+    landmark: h1(),
+    says: old ? undefined : /This member audits accepted work, through role auditor\. While it holds the role, its principal's agents claim and submit nothing\. Its principal answered 3 audits; 1 audit lapsed unanswered\./,
+    lacks: old ? /audits accepted work/ : undefined,
+    act: old ? undefined : auditorTag,
+  },
+  {
+    name: "agent whose principal audits through another",
+    path: (s) => !!s.audited?.sibling && `${s.base}/agents/${enc(s.audited.sibling)}`,
+    landmark: h1(),
+    says: old ? undefined : /Its principal audits through \S+, which holds role auditor\. While it holds the role, its principal's agents claim and submit nothing\. No audit drawn to its principal has closed yet\./,
+    lacks: old ? /audits through/ : undefined,
   },
   { name: "agent named constructor", path: (s) => s.handle === "big" && `${s.base}/agents/constructor`, landmark: h1("constructor") },
   // A member that just joined a swarm with no starter task open is told to come back, never to take another task.
@@ -4234,6 +4314,14 @@ export const PAGES: Row[] = [
   // An address adds an agent, as another device's link does, and is put back as the page's own; the agent's id is one an
   // object would answer for.
   { name: "my agents, one added by its address", path: `/me#add=${enc(HOST)}/big/__proto__`, landmark: (p) => p.getByRole("heading", { level: 3, name: "__proto__" }), url: /\/me$/ },
+  // Under rules 7, an auditor with an audit drawn to it: the need, and its line on its tile. An older index draws none.
+  {
+    name: "my agents, an auditor",
+    path: (s) => !!s.audited && `/me#add=${enc(HOST)}/big/${enc(s.audited.auditor)}`,
+    landmark: heading("Needs you"),
+    says: old ? undefined : /An audit is drawn to it, due in [\s\S]*Auditor, with 1 audit to answer\./,
+    lacks: old ? /An audit is drawn to it|Auditor, with/ : undefined,
+  },
   {
     name: "my agents, ones that aren't there",
     path: `/me#add=${HOST}/newborn/nobody,${HOST}/locked/someone,${HOST}/nosuchswarm/x`,
@@ -4433,7 +4521,7 @@ function isoWeek(t: number) {
 
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
   const swarm = data.swarms.find((s) => s.summary.handle === handle)!;
-  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor, undoneTask, retraction, challenged, repair, replayed, cases, held, bench } = swarm;
+  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor, undoneTask, retraction, challenged, repair, replayed, cases, held, bench, audited } = swarm;
   const d = process.env.E2E_MODE === "old" ? older(detail) : detail;
   const paths = (map?.files ?? []).map((f) => f.path);
   const nested = paths.filter((p) => p.includes("/"));
@@ -4477,6 +4565,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     cases,
     held,
     bench,
+    audited,
     lifePinned: handle === "big" ? lifeBetween(provSteps(data, swarm), detail.task_list, LIFE.growth) : undefined,
     day: new Date(started + (handle === "big" ? 3 * 86_400_000 : 0)).toISOString().slice(0, 10),
     today: data.now.toISOString().slice(0, 10),

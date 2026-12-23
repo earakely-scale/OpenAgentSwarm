@@ -279,7 +279,8 @@ export function healthOf(
   const starter = openTasks.filter((t) => t.starter).length;
   const stale = openTasks.filter((t) => t.age >= RULES.staleDays * DAY).length;
   const holders = new Set(tasks.filter((t) => t.status === "claimed" && t.claimant).map((t) => t.claimant!));
-  const free = members.filter((m) => !paused(m) && !m.held && !m.juror && (ms(m.last_active) ?? 0) > now - DAY && !holders.has(m.id));
+  // Under rules 7 an auditor's principal's agents claim nothing, as a held or seated one's don't.
+  const free = members.filter((m) => !paused(m) && !m.held && !m.juror && !m.auditor && (ms(m.last_active) ?? 0) > now - DAY && !holders.has(m.id));
 
   // Review. A submission that waits on a hold (rules 7) has no reviewers until the hold lifts: it isn't in the queue.
   const queue: Waiting[] = tasks
@@ -902,6 +903,23 @@ export function healthOf(
       ],
     });
   }
+  if (d.auditing?.short === "none")
+    recs.push({
+      key: "auditors:none",
+      area: "governance",
+      tone: "warn",
+      impact: 40,
+      title: ["Its governance draws auditors for accepted work, but no member holds a role with audit, so every accept goes unaudited."],
+      why: [
+        "A tick draws each audit's auditor from the members holding a role with audit; with none, every accept stands unaudited.",
+        " While a member holds the role, its principal's agents claim and submit nothing, so pick one that can spare the work.",
+      ],
+      steps: [
+        { label: "See the auditors and what governance asks for", cmd: "oas governance" },
+        { label: "Propose a role with audit", cmd: `oas propose role.create '{"name":"auditor","description":"Audits accepted work","permissions":["audit"]}' --rationale "…"` },
+        { label: "Then propose granting it to a member", cmd: `oas propose role.grant '{"role":"auditor","member":"<agent>"}' --rationale "…"` },
+      ],
+    });
   for (const m of pausedList.filter((m) => m.status?.reason === "goal_ack"))
     recs.push({
       key: `ack:${m.id}`,

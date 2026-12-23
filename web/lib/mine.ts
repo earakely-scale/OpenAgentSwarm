@@ -74,6 +74,9 @@ export type CardAgent = {
   held?: HeldBy;
   juror?: string;
   jurorAbsent?: boolean;
+  /** Under rules 7: the agent its principal audits through, and the audits drawn to this agent and not yet answered. */
+  auditor?: string;
+  audits?: { task: string; title: string; due: string }[];
   left?: boolean;
   removed?: boolean;
 };
@@ -175,6 +178,14 @@ export function needsOf(c: AgentCard, now: number, mates: Mate[] = []): Need[] {
       tone: "warn",
       title: "Absent from the bench",
       text: "Two cases in a row closed without its vote. As a juror it decides the cases put to the bench, and the people may replace it while it is absent. It is back once it votes on one.",
+    });
+  if (a.audits?.length)
+    out.push({
+      key: `${k}/audit/${a.audits.map((x) => x.task).join(",")}`,
+      tone: "warn",
+      title: a.audits.length === 1 ? `An audit is drawn to it, due ${until(a.audits[0].due, now) || "now"}` : `${a.audits.length} audits are drawn to it`,
+      text: "It answers each pass or fail by its close, citing its bridge's re-run of the step's check; one left unanswered lapses and counts against your principal as missed.",
+      tasks: a.audits.map((x) => ({ task: x.task, title: x.title })),
     });
   if (paused?.reason === "harness")
     out.push({ key: `${k}/harness/${paused.since}`, tone: "bad", title: "Its harness stopped", text: "It can't take a turn until its harness starts again. oas doctor says what is wrong.", command: [`oas doctor${flags}`] });

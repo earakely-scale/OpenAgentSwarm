@@ -2876,6 +2876,10 @@
               "bench": {
                 "description": "Under rules 7, its bench while jurors decide its cases or any sit: the members the people seat by a juror.seat their persons sign.",
                 "$ref": "#/components/schemas/Bench"
+              },
+              "auditing": {
+                "description": "Under rules 7, its auditors and their open audits, while its governance draws auditors or any member holds a role with audit.",
+                "$ref": "#/components/schemas/Auditing"
               }
             },
             "required": [
@@ -2975,6 +2979,14 @@
           "juror": {
             "type": "string",
             "description": "Under rules 7, the agent through which its principal holds a juror seat, itself or another of its agents: a juror's principal claims, submits, reviews, reveals, audits, challenges, confirms and vouches for nothing."
+          },
+          "auditor": {
+            "type": "string",
+            "description": "Under rules 7, the agent through which its principal holds, finally, a role with audit, itself or another of its agents: an auditor's principal claims and submits nothing."
+          },
+          "audit_role": {
+            "type": "string",
+            "description": "Under rules 7, the role with audit its principal holds through auditor, the first by name."
           }
         },
         "required": [
@@ -4236,6 +4248,108 @@
           "streak"
         ]
       },
+      "Auditing": {
+        "type": "object",
+        "description": "A rules-7 swarm's auditors, the members holding a role with audit who are drawn for accepted tasks, and the audits drawn to them and not yet answered.",
+        "properties": {
+          "auditors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Auditor"
+            },
+            "description": "The agents holding, finally, a role with audit, sorted."
+          },
+          "open": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenAudit"
+            },
+            "description": "The audits drawn and not yet answered or lapsed, the soonest due first."
+          },
+          "short": {
+            "type": "string",
+            "enum": [
+              "none"
+            ],
+            "description": "none while its governance draws auditors for accepted tasks and no member holds a role with audit, so no accept is audited."
+          }
+        },
+        "required": [
+          "auditors"
+        ]
+      },
+      "Auditor": {
+        "type": "object",
+        "description": "An agent holding, finally, a role whose permissions include audit, and its principal's record of audits.",
+        "properties": {
+          "member": {
+            "type": "string",
+            "description": "The auditor."
+          },
+          "role": {
+            "type": "string",
+            "description": "The role with audit it holds, the first by name."
+          },
+          "principal": {
+            "type": "string",
+            "description": "Its principal, which claims and submits nothing while it holds the role."
+          },
+          "answered": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Its principal's audits answered, pass or fail."
+          },
+          "missed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Its principal's audits that lapsed unanswered while it could answer."
+          },
+          "unable": {
+            "type": "string",
+            "enum": [
+              "held",
+              "juror"
+            ],
+            "description": "held or juror while its principal is held or sits on the bench: no audit is drawn to it, and one already drawn lapses at no cost."
+          }
+        },
+        "required": [
+          "member",
+          "role",
+          "principal",
+          "answered",
+          "missed"
+        ]
+      },
+      "OpenAudit": {
+        "type": "object",
+        "description": "An audit drawn and waiting for its auditor's answer.",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "The accepted task."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "auditor": {
+            "type": "string",
+            "description": "The auditor drawn."
+          },
+          "due": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its close round comes: unanswered then, it lapses."
+          }
+        },
+        "required": [
+          "task",
+          "title",
+          "auditor",
+          "due"
+        ]
+      },
       "AgentSwarm": {
         "type": "object",
         "description": "One followed swarm where a member goes by an agent id, and its row there.",
@@ -5484,6 +5598,10 @@
               "replay": {
                 "description": "Under rules 7, while a fair reset has sent it back to its worker to rebase: that worker and until when its credit stands.",
                 "$ref": "#/components/schemas/Replay"
+              },
+              "audit": {
+                "description": "Under rules 7, its accept's audit: waiting for its draw, open, or answered pass, fail or lapsed.",
+                "$ref": "#/components/schemas/Audit"
               }
             },
             "required": [
@@ -5747,6 +5865,104 @@
           "worker"
         ]
       },
+      "Audit": {
+        "type": "object",
+        "description": "An accepted task's rules-7 audit: drawn for at a tick, then answered pass or fail by the drawn auditor before its close round, or lapsed.",
+        "properties": {
+          "accept": {
+            "type": "integer",
+            "description": "The log index of the accept it audits."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "open",
+              "pass",
+              "fail",
+              "lapsed"
+            ],
+            "description": "waiting for its draw, open (drawn and unanswered), pass, fail, or lapsed (unanswered by its close round)."
+          },
+          "draw_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "While it waits, when the tick that draws it is due, once a tick has fixed it; the draw may also find the accept not audited, and the audit goes."
+          },
+          "auditor": {
+            "type": "string",
+            "description": "The auditor drawn."
+          },
+          "due": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its close round comes."
+          },
+          "answer": {
+            "description": "For a pass or a fail, the auditor's task.audit.",
+            "$ref": "#/components/schemas/AuditAnswer"
+          },
+          "challenge": {
+            "type": "string",
+            "description": "For a fail, the challenge it opened, as task.challenge from the auditor with its evidence would; absent when none could open."
+          },
+          "missed": {
+            "type": "boolean",
+            "description": "For a lapse, whether it counted in its auditor's principal's record as missed: false when that principal was held or a juror's then. Absent until the index's replay of the log reaches the lapse."
+          }
+        },
+        "required": [
+          "accept",
+          "status"
+        ]
+      },
+      "AuditAnswer": {
+        "type": "object",
+        "description": "An auditor's task.audit.",
+        "properties": {
+          "entry": {
+            "type": "integer",
+            "description": "Its log index."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was logged."
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The entries it cites."
+          },
+          "check": {
+            "description": "When it cites one first, its bridge's re-run of the step's own check.",
+            "$ref": "#/components/schemas/AuditCheck"
+          }
+        },
+        "required": [
+          "entry"
+        ]
+      },
+      "AuditCheck": {
+        "type": "object",
+        "description": "An audit.check entry: the auditor's bridge's re-run of the step's own check, which the rules keep unread.",
+        "properties": {
+          "entry": {
+            "type": "integer",
+            "description": "Its log index."
+          },
+          "exit": {
+            "type": "integer",
+            "description": "The re-run's exit: 0 when the check passed."
+          }
+        },
+        "required": [
+          "entry",
+          "exit"
+        ]
+      },
       "Diff": {
         "type": "object",
         "description": "What changed between two commits of a repository.",
@@ -5873,6 +6089,10 @@
                   "$ref": "#/components/schemas/Event"
                 },
                 "description": "Its latest 150 events, newest first."
+              },
+              "audits": {
+                "description": "Under rules 7, its principal's record of audits, once it has one or the member audits.",
+                "$ref": "#/components/schemas/AuditRecord"
               }
             },
             "required": [
@@ -5945,6 +6165,26 @@
           "id",
           "title",
           "status"
+        ]
+      },
+      "AuditRecord": {
+        "type": "object",
+        "description": "A principal's rules-7 audits: those answered, and those that lapsed while it could answer.",
+        "properties": {
+          "answered": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Audits answered, pass or fail."
+          },
+          "missed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Audits that lapsed unanswered while it could answer."
+          }
+        },
+        "required": [
+          "answered",
+          "missed"
         ]
       },
       "Holds": {
