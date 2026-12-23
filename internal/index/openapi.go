@@ -679,6 +679,8 @@ var typeDocs = map[string]string{
 	"CasePanel":             "A case's panel: seats drawn with drand's randomness from the members who would otherwise sit, a seat whose member doesn't vote in time drawn again.",
 	"Retraction":            "An applied retraction of a task: the case, and the accepted submission it took back.",
 	"Replay":                "A step a rules-7 fair reset sent back to its worker to rebase.",
+	"HeldBy":                "A rules-7 hold on a member's principal: the removal case that holds it, and since when.",
+	"Held":                  "A principal a rules-7 hold holds: once a removal on the bench has its hold of its jurors' yes votes, its subject's principal is held until the case closes.",
 }
 
 // A field's description, keyed by its type and its JSON name.
@@ -1515,6 +1517,11 @@ var fieldDocs = map[string]string{
 	"TaskDetail.retractions": "Under rules 7, each case that retracted it, oldest first: an applied retraction reopens the task and takes back its worker's credit.",
 	"TaskDetail.challenges":  "Under rules 7, its challenges, newest first, the latest 100.",
 	"TaskDetail.replay":      "Under rules 7, while a fair reset has sent it back to its worker to rebase: that worker and until when its credit stands.",
+	"Detail.held":            "Under rules 7, the principals a hold holds now, the earliest held first: while held their agents claim, submit, review, file, vouch and vote no more, their waiting work waits and their seats count nowhere.",
+	"Member.held":            "Under rules 7, set while a hold holds its principal: the case and since when.",
+	"Task.waits":             "Under rules 7, the case whose hold on its worker's principal its submission waits for: no review draw, verdict or rebase until the hold lifts, when it is drawn afresh.",
+	"Proposal.aside":         "Under rules 7, while it is open, the seats a hold sets aside, sorted: their votes stay but count in neither its tally nor its quorum, and count again if the hold lifts before it closes. Its yes, no, abstain and outstanding leave them out. A constitutional proposal sets none aside.",
+	"Vote.aside":             "Under rules 7, set while a hold on the voter's principal sets its vote aside.",
 
 	"Challenge.id":            "Its id: c- and the first ten hex digits of its entry's digest.",
 	"Challenge.task":          "The accepted task it challenges.",
@@ -1539,6 +1546,9 @@ var fieldDocs = map[string]string{
 	"Case.recused":     "The members tied to its parties that were left out of its seats, sorted.",
 	"Case.short_bench": "Whether it sits on the base's seats and decides by two-thirds, since fewer than three jurors are seated.",
 	"Case.panel":       "Its panel, under the panel and panel+jurors adjudicators.",
+	"Case.hold":        "For a removal on the bench, how many of its jurors' yes votes hold its subject's principal; left out where it can hold no one.",
+	"Case.held_at":     "When its jurors' yes votes reached its hold and held its subject's principal; the hold stands until the case closes.",
+	"Case.juror_yes":   "While it is open and short of its hold, how many yes votes it has from jurors sitting on it as jurors, not on its panel, whose principal isn't held.",
 
 	"CasePanel.seats":          "How many seats it has.",
 	"CasePanel.drawn":          "Each seat's member, in seat order; empty for a seat no candidate was left for.",
@@ -1553,4 +1563,12 @@ var fieldDocs = map[string]string{
 
 	"Replay.worker": "The worker, whose credit and accepted count for the task stand meanwhile.",
 	"Replay.until":  "Until when: an accept by then replaces the old one, and after it they go back.",
+
+	"HeldBy.case":  "The member.remove case that holds it.",
+	"HeldBy.since": "When the case's jurors' yes votes held it.",
+
+	"Held.principal": "The held principal.",
+	"Held.members":   "Its members in the swarm, sorted; an agent that joins under it while it is held is held too.",
+	"Held.case":      "The member.remove case that holds it.",
+	"Held.since":     "When the case's jurors' yes votes held it.",
 }

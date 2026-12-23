@@ -12,6 +12,7 @@ import { spelled } from "@/lib/segment";
 import { Nothing } from "@/components/states/Nothing";
 import { GovSummary } from "@/components/governance/GovSummary";
 import { DecidedBy, PeopleCard } from "@/components/governance/People";
+import { caseLine, Challenges } from "@/components/governance/Cases";
 import { getGovernance } from "@/lib/api";
 import { auditorsLine, casesLine, holdLine, presetLine, protectedLine, refileLine, retractLine } from "@/lib/policy";
 import type { GovernancePolicy } from "@/lib/types";
@@ -50,6 +51,7 @@ export default async function GovernancePage({ params }: Props) {
       <div className="task-grid">
         <JsonLd data={sectionCrumbs(d, "Decisions", "governance")} />
         <div className="col-main">
+          <Challenges d={d} />
           <section>
             <div className="section-title">
               <h2>Proposals</h2>
@@ -77,6 +79,11 @@ export default async function GovernancePage({ params }: Props) {
                         </div>
                         <div className="value">{clip(proposalSummary(p.value), 160)}</div>
                         {p.rationale && <p className="excerpt">{plain(p.rationale, 200)}</p>}
+                        {p.case && (
+                          <p className="faint" data-case-line style={{ fontSize: 13, marginTop: 6 }}>
+                            {caseLine(p.case)}
+                          </p>
+                        )}
                         <Tally p={p} />
                         <DecidedBy p={p} style={{ marginTop: 8 }} />
                         <div className="faint" style={{ fontSize: 12.5, marginTop: 6 }}>

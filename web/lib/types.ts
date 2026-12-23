@@ -84,6 +84,9 @@ export type Task = {
   /** The first members who may review a waiting submission, and how many may in all. */
   waiting_for?: string[];
   reviewers_total?: number;
+  /** Under rules 7: how many times a case retracted it, and for a repair task the task whose retraction it repairs. */
+  retracted?: number;
+  repairs?: string;
 };
 
 export type Proposal = {
@@ -105,7 +108,42 @@ export type Proposal = {
   result?: string;
   /** What its people did, from an index that reads person keys: left out by an older one. */
   people?: ProposalPeople;
+  /** Under rules 7, for a removal, a retraction or a reset: who seats it and who it is about. */
+  case?: Case;
 };
+
+/** Rules 7's challenge of an accepted task: a member says its work is wrong, others confirm, and once the governance's
+ * retract.k principals stand behind it a retraction case opens. Evidence names log entries by index. */
+export type Challenge = {
+  id: string;
+  task: string;
+  by: string;
+  evidence: number[];
+  opened?: string;
+  /** When its window to confirm it ends; an open challenge lapses after. */
+  closes?: string;
+  confirmations?: { by: string; evidence?: number[]; at?: string }[];
+  /** Principals standing behind it, its challenger's and each confirmer's, counted once each. */
+  behind: number;
+  status: "open" | "heard" | "lapsed";
+  case?: string;
+};
+
+/** What rules 7 adds to a proposal that is a case. */
+export type Case = {
+  adjudicator: "electorate" | "panel" | "jurors" | "panel+jurors";
+  /** Its parties' principals: none has a seat on it. */
+  parties?: string[];
+  evidence?: number[];
+  /** For a retraction, the challenge that opened it. */
+  challenge?: string;
+  unheard?: boolean;
+  recused?: string[];
+  short_bench?: boolean;
+  panel?: { seats: number; drawn?: string[]; passed?: string[]; drawn_at?: string; redraw_seconds?: number };
+};
+
+export type Retraction = { case: string; at?: string; worker: string; submission: number };
 
 /** A proposal's seats whose principal had a person key bound when it opened, their person-signed counted votes, and
  * whether people decided it (absent while it is open). */
@@ -174,8 +212,10 @@ export type Repo = {
   steps: number;
   resets?: number;
   /** The latest voted resets, oldest first, from an index that lists them: corrections that took accepted work back out. */
-  reset_votes?: { proposal: string; at?: string; kept: number; dropped: number }[];
+  reset_votes?: { proposal: string; at?: string; kept: number; dropped: number; returned?: string[] }[];
   commits: Commit[];
+  /** Under rules 7, the repair tasks retractions opened on it that aren't accepted yet. */
+  owes?: string[];
 };
 
 export type StandbyCheck = {
@@ -214,6 +254,8 @@ export type Detail = Summary & {
   charter?: Charter;
   /** From an index that reads person keys: left out by an older one. */
   people?: People;
+  /** Under rules 7, its challenges of accepted tasks, newest first, the latest 100. */
+  challenges?: Challenge[];
 };
 
 /** A swarm's standing rules. */
@@ -319,6 +361,11 @@ export type TaskDetail = Task & {
   reviewers?: { id: string; credits: boolean }[];
   /** Each voted reset that took its accepted change back out, oldest first, from an index that says: a correction. */
   undone?: Undo[];
+  /** Under rules 7: each case that retracted it, oldest first; its challenges, newest first; and while a fair reset has
+   * sent it back to its worker to rebase, that worker and until when its credit stands. */
+  retractions?: Retraction[];
+  challenges?: Challenge[];
+  replay?: { worker: string; until?: string };
 };
 
 export type Undo = { proposal: string; at?: string; head: string };

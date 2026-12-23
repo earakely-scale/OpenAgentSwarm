@@ -295,16 +295,34 @@ func holdVectors() []vector {
 		{"hold/a held principal's claims are released as a leave releases them: a claim reopens, a bid is withdrawn, " +
 			"a claimant's window passes to the next bid, a drawn claim goes to its runner-up, and a held runner-up " +
 			"takes nothing over", func(c *vctx) {
-			w := c.holdWorld(10, "small-trusted", nil, "m00", "m01", "m02")
+			w := c.holdWorld(30, "small-trusted", nil, "m00", "m01", "m02")
 			m4 := w.by["m04"]
 			b, cc := w.joinUnder("m04-b", m4), w.joinUnder("m04-c", m4)
-			drawn := map[string]string{} // until a draw leaves an agent of m04 its runner-up
-			for i, other := range []string{"m06", "m03", "m08", "m09"} {
-				tid := w.drawnTask(w.joinUnder(fmt.Sprintf("m04-d%d", i), m4).id, other)
-				drawn[tid] = other
-				if w.st.Tasks[tid].Claimant == other {
-					break
+			// Each draw is a coin between an agent of m04 and a member drawn nowhere else, all run side by side so no
+			// claim's lease runs out first: an agent of m04 wins one, whose claim passes on, and loses another, left a
+			// runner-up the hold passes over, but in about one run in eight million.
+			others := []string{"m03", "m06"}
+			for i := 8; i < 30; i++ {
+				others = append(others, fmt.Sprintf("m%02d", i))
+			}
+			drawn, tids := map[string]string{}, []string{}
+			for i, other := range others {
+				tid := w.newTask()
+				mustOK(c.t, w.claimBy(w.joinUnder(fmt.Sprintf("m04-d%d", i), m4), tid))
+				mustOK(c.t, w.claimBy(w.by[other], tid))
+				drawn[tid], tids = other, append(tids, tid)
+			}
+			won, lost := 0, 0
+			for _, tid := range tids {
+				w.settle(tid)
+				if w.st.Tasks[tid].Claimant == drawn[tid] {
+					lost++
+				} else {
+					won++
 				}
+			}
+			if won == 0 || lost == 0 {
+				c.t.Fatalf("%d draws, an agent of m04 won %d", len(drawn), won)
 			}
 			alone := w.newTask()
 			mustOK(c.t, w.claimBy(m4, alone))
@@ -330,13 +348,14 @@ func holdVectors() []vector {
 			if t := w.st.Tasks[passes]; t.Claimant != "m07" || len(t.Window.Bids) != 1 {
 				c.t.Fatalf("the window the held agent claimed first: %+v, %+v", t, t.Window)
 			}
-			runnerUp := false
+			passed, runnerUp := 0, 0
 			for _, tid := range slices.Sorted(maps.Keys(drawn)) {
 				t, other := w.st.Tasks[tid], drawn[tid]
 				if first[tid] != other {
 					if t.Claimant != other || t.Status != "claimed" || t.RunnersUp != nil {
 						c.t.Fatalf("the drawn claim the held agent held: %+v", t)
 					}
+					passed++
 					continue
 				}
 				if t.Claimant != other || len(t.RunnersUp) != 1 || !strings.HasPrefix(t.RunnersUp[0].Member, "m04-d") {
@@ -346,10 +365,11 @@ func holdVectors() []vector {
 				if t := w.st.Tasks[tid]; t.Status != "open" || t.Claimant != "" {
 					c.t.Fatalf("a release with a held runner-up: %+v", t)
 				}
-				runnerUp = true
+				runnerUp++
 			}
-			if !runnerUp {
-				c.t.Fatal("no draw left an agent of m04 a runner-up")
+			if passed != won || runnerUp != lost {
+				c.t.Fatalf("%d claims passed on and %d runners-up passed over; the draws gave %d and %d", passed, runnerUp,
+					won, lost)
 			}
 		}},
 		{"hold/a held worker's submission waits: no draw is scheduled or made, no verdict taken or revealed and no tick " +
