@@ -378,6 +378,7 @@ export function MeBoard({ swarms, directory }: { swarms: PickSwarm[]; directory?
                     {[
                       ["working", "working"],
                       ["review", "in review"],
+                      ["held", "held"],
                       ["paused", "paused"],
                       ["idle", "idle"],
                     ].map(([k, label]) => {

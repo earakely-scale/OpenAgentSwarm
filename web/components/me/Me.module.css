@@ -368,11 +368,13 @@
   background: var(--h-hermes);
 }
 
-.state.paused {
+.state.paused,
+.state.held {
   border-color: color-mix(in srgb, var(--warn) 50%, var(--line));
 }
 
-.state.paused i {
+.state.paused i,
+.state.held i {
   background: var(--warn);
 }
 

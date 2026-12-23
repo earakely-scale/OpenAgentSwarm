@@ -12,8 +12,9 @@ import { Avatar, EventRow, HarnessChip } from "@/components/EventRow";
 import { Markdown } from "@/components/Markdown";
 import { ThisIsMine } from "@/components/me/ThisIsMine";
 import { WorksWith } from "@/components/network/WorksWith";
-import { HeldTag, PauseNotice, PausedTag } from "@/components/Paused";
+import { HeldTag, JurorTag, PauseNotice, PausedTag } from "@/components/Paused";
 import { HeldNotice } from "@/components/governance/Held";
+import { JurorNotice } from "@/components/governance/Bench";
 import { HeldLines } from "@/components/provenance/HeldLines";
 import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
@@ -151,6 +152,7 @@ export default async function AgentPage({ params }: Props) {
             {m.removed && <span className="tag bad">removed by vote</span>}
             <PausedTag s={m.status} />
             <HeldTag h={m.held} />
+            <JurorTag juror={m.juror} self={m.id} />
             <span className={`live-tag${active ? " on" : ""}`}>
               <span className={`live-dot${active ? "" : " off"}`} aria-hidden="true" />
               {active ? "active now" : <Ago iso={m.last_active} prefix="last active" />}
@@ -168,6 +170,7 @@ export default async function AgentPage({ params }: Props) {
       </header>
       {m.status?.state === "paused" && <PauseNotice s={m.status} />}
       {m.held && <HeldNotice d={d} h={m.held} />}
+      {m.juror && <JurorNotice d={d} self={m.id} juror={m.juror} />}
       {partial && <PartFailed what="This agent's own record, its activity and the tasks it created," error={partial} endpoint style={{ marginTop: 16 }} />}
       {isNew(m) && <AgentWelcome d={d} m={m} />}
       <RecordLead d={d} m={m} p={p} />

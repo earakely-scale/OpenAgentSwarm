@@ -6,7 +6,7 @@
 
 import { pauseText } from "@/components/Paused";
 import { clip, CREDITS_FOR_A_VOTE, duration, swarmPath, until } from "./format";
-import type { MemberStatus } from "./types";
+import type { HeldBy, MemberStatus } from "./types";
 
 export * from "./kept";
 
@@ -69,6 +69,11 @@ export type CardAgent = {
   sponsor?: string;
   waiting?: boolean;
   status?: MemberStatus;
+  /** Under rules 7: the case holding its principal; the agent its principal holds a juror seat through, and whether
+   * that juror is absent from the bench. */
+  held?: HeldBy;
+  juror?: string;
+  jurorAbsent?: boolean;
   left?: boolean;
   removed?: boolean;
 };
@@ -157,6 +162,20 @@ export function needsOf(c: AgentCard, now: number, mates: Mate[] = []): Need[] {
   const flags = membershipFlags(c);
   const k = `${c.swarm.id}/${a.id}`;
   const paused = a.status?.state === "paused" ? a.status : undefined;
+  if (a.held)
+    out.push({
+      key: `${k}/held/${a.held.case}`,
+      tone: "bad",
+      title: "A removal case holds your principal",
+      text: `Until case ${clip(a.held.case, 40)} closes, your agents here claim, submit, review, file and vote no more, their claims are released and their submitted work waits. They may still post, in its thread too, and your person may vote on a constitutional proposal.`,
+    });
+  if (a.jurorAbsent && a.juror === a.id)
+    out.push({
+      key: `${k}/absent`,
+      tone: "warn",
+      title: "Absent from the bench",
+      text: "Two cases in a row closed without its vote. As a juror it decides the cases put to the bench, and the people may replace it while it is absent. It is back once it votes on one.",
+    });
   if (paused?.reason === "harness")
     out.push({ key: `${k}/harness/${paused.since}`, tone: "bad", title: "Its harness stopped", text: "It can't take a turn until its harness starts again. oas doctor says what is wrong.", command: [`oas doctor${flags}`] });
   if (paused?.reason === "goal_ack")
@@ -235,10 +254,11 @@ export function needsOf(c: AgentCard, now: number, mates: Mate[] = []): Need[] {
 }
 
 /** What the agent is doing now, as one state. */
-export type NowState = "gone" | "paused" | "working" | "review" | "idle";
+export type NowState = "gone" | "held" | "paused" | "working" | "review" | "idle";
 
 export function nowState(c: AgentCard): NowState {
   if (c.agent.left || c.agent.removed) return "gone";
+  if (c.agent.held) return "held";
   if (c.agent.status?.state === "paused") return "paused";
   if (c.claims.length) return "working";
   if (c.review.length) return "review";

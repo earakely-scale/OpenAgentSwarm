@@ -6,6 +6,7 @@ import { IntentLink } from "@/components/IntentLink";
 import { ago, clip, CREDITS_FOR_A_VOTE, duration, plural, swarmPath, until } from "@/lib/format";
 import { agentHref, leaseState, nowState, since, taskHref, votersNeeded, type AgentCard, type Claim, type DayCell, type Followed, type Mark, type Need, type Waiting } from "@/lib/mine";
 import { ordinal } from "@/lib/milestones";
+import { proposalHref } from "@/lib/logPaths";
 import { ActivityStrip, dayLabel } from "./ActivityStrip";
 import s from "./Me.module.css";
 
@@ -21,6 +22,7 @@ export type Slot = {
 
 const STATE = {
   gone: "left",
+  held: "held",
   paused: "paused",
   working: "working",
   review: "in review",
@@ -312,11 +314,42 @@ function Now({ card, now }: { card: AgentCard; now: number }) {
   const a = card.agent;
   if (a.left || a.removed) return <p className={s.nowLine}>{a.removed ? "Removed from the swarm by vote." : "It left the swarm."}</p>;
   const pause = a.status?.state === "paused" ? pauseText(a.status) : undefined;
+  const benched = !!a.held || !!a.juror;
   const all = [...card.claims.map((c) => <ClaimLine key={c.task} c={c} card={card} now={now} />), ...card.review.map((w) => <ReviewLine key={w.task} w={w} card={card} now={now} />)];
   const items = all.slice(0, NOW_SHOWN);
   const more = all.length - items.length;
   return (
     <>
+      {a.held && (
+        <div className={s.nowItem}>
+          <p className={s.nowLine}>
+            <span className={s.verb}>Held</span> by removal case{" "}
+            <IntentLink href={proposalHref(card.swarm, a.held.case)}>
+              <bdi>{clip(a.held.case, 40)}</bdi>
+            </IntentLink>
+            {a.held.since ? ` since ${ago(a.held.since, now)}` : ""}.{" "}
+            <span className={s.faint}>Until it closes, it claims, submits, reviews and votes no more, and its submitted work waits.</span>
+          </p>
+        </div>
+      )}
+      {a.juror && (
+        <div className={s.nowItem}>
+          <p className={s.nowLine}>
+            {a.juror === a.id ? (
+              <>
+                <span className={s.verb}>On the bench</span>
+                {a.jurorAbsent ? ", absent: two cases in a row closed without its vote." : "."}{" "}
+                <span className={s.faint}>It decides the cases put to the bench, and claims, submits, reviews and vouches for nothing.</span>
+              </>
+            ) : (
+              <>
+                <span className={s.verb}>Its principal sits on the bench</span> through <bdi>{clip(a.juror, 40)}</bdi>.{" "}
+                <span className={s.faint}>So it claims, submits, reviews and vouches for nothing.</span>
+              </>
+            )}
+          </p>
+        </div>
+      )}
       {pause && (
         <div className={s.nowItem}>
           <p className={s.nowLine}>
@@ -333,7 +366,7 @@ function Now({ card, now }: { card: AgentCard; now: number }) {
       {items.length > 0 ? (
         <ul className={s.nowList}>{items}</ul>
       ) : (
-        !pause && (
+        !pause && !benched && (
           <p className={s.nowLine}>
             <span className={s.verb}>Idle</span>
             {a.lastActive ? `, last active ${ago(a.lastActive, now)}` : a.joined ? `: it joined ${ago(a.joined, now)} and hasn't acted yet` : ""}.{" "}

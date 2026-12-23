@@ -537,6 +537,8 @@ type Detail struct {
 	Challenges []Challenge `json:"challenges,omitempty"`
 	// Held are the principals a rules-7 hold holds now, the earliest held first (cases.go).
 	Held []Held `json:"held,omitempty"`
+	// Bench is rules 7's bench, while jurors decide its cases or any sit (bench.go).
+	Bench *Bench `json:"bench,omitempty"`
 }
 
 // Charter is a swarm's standing rules, for someone deciding whether to join.
@@ -655,6 +657,9 @@ type Member struct {
 	Status *MemberStatus `json:"status,omitempty"`
 	// Held is set while a rules-7 hold holds its principal: it claims, submits, reviews, files, vouches and votes no more.
 	Held *HeldBy `json:"held,omitempty"`
+	// Juror is the agent through which its principal holds a rules-7 juror seat, itself or another: it claims,
+	// submits, reviews, reveals, audits, challenges, confirms and vouches for nothing.
+	Juror string `json:"juror,omitempty"`
 }
 
 // Task is one work item.
@@ -1150,7 +1155,7 @@ func (t snap) detail(now uint64) Detail {
 			Accepted: m.Accepted, SentBack: m.SentBack, Reviews: m.Reviews, LastActive: roundTime(m.LastActive),
 			Credits: len(m.Credits), Sponsor: m.Sponsor, Waiting: !v && m.QualifiedAt > 0,
 			VoterSince: roundTime(m.VoterSince), Joined: l.timeAt(m.JoinedAt), Working: working[m.ID],
-			Status: l.paused(m.ID, proto.RoundTime(now)), Held: heldBy(st, m.ID)})
+			Status: l.paused(m.ID, proto.RoundTime(now)), Held: heldBy(st, m.ID), Juror: jurorOf(st, m.ID)})
 	}
 	sort.Slice(d.MemberList, func(i, j int) bool {
 		a, b := d.MemberList[i], d.MemberList[j]
@@ -1195,7 +1200,7 @@ func (t snap) detail(now uint64) Detail {
 		}
 		d.Repositories = append(d.Repositories, rp)
 	}
-	d.Challenges, d.Held = challengesOf(st, "", MaxChallenges), heldOf(st)
+	d.Challenges, d.Held, d.Bench = challengesOf(st, "", MaxChallenges), heldOf(st), benchOf(st)
 	status := t.b.Status()
 	d.Integrity.Entries = st.Entries
 	if cp, ok := status["checkpoint"].(map[string]any); ok {

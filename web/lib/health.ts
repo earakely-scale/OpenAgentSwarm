@@ -5,6 +5,7 @@
  */
 
 import { checked, clip, plural, standbyProblem } from "./format";
+import { benchShort } from "./policy";
 import { withRebases } from "./rebases";
 import type { Detail, Member, Proposal, Task, Timeline } from "./types";
 
@@ -252,9 +253,9 @@ export function healthOf(
   const paused = (m?: Member) => m?.status?.state === "paused";
   const rules = d.rules ?? 1;
   /** Whether the rules let a member review a submission, as CanReview does but for the principal check, which the
-   * index's own list of who may already makes. */
+   * index's own list of who may already makes. Under rules 7 a held principal's agents review nothing, nor a juror's. */
   const canReview = (t: Task, m: Member) =>
-    m.id !== t.worker && !m.held && (rules >= 2 && t.repo ? m.voter : !!t.starter || m.voter || !!m.founder || (rules < 2 && m.accepted >= 1));
+    m.id !== t.worker && !m.held && !m.juror && (rules >= 2 && t.repo ? m.voter : !!t.starter || m.voter || !!m.founder || (rules < 2 && m.accepted >= 1));
   const started =
     ms(d.charter?.started) ??
     Math.min(now, ...tasks.map((t) => ms(t.created) ?? now), ...members.map((m) => ms(m.joined) ?? now));
@@ -278,7 +279,7 @@ export function healthOf(
   const starter = openTasks.filter((t) => t.starter).length;
   const stale = openTasks.filter((t) => t.age >= RULES.staleDays * DAY).length;
   const holders = new Set(tasks.filter((t) => t.status === "claimed" && t.claimant).map((t) => t.claimant!));
-  const free = members.filter((m) => !paused(m) && !m.held && (ms(m.last_active) ?? 0) > now - DAY && !holders.has(m.id));
+  const free = members.filter((m) => !paused(m) && !m.held && !m.juror && (ms(m.last_active) ?? 0) > now - DAY && !holders.has(m.id));
 
   // Review. A submission that waits on a hold (rules 7) has no reviewers until the hold lifts: it isn't in the queue.
   const queue: Waiting[] = tasks
@@ -425,8 +426,8 @@ export function healthOf(
   const voters = members.filter((m) => m.voter);
   const ableVoters = voters.filter((m) => !paused(m) && !m.held);
   /** Who may review a task that isn't a starter task: under rules 2 and later a voter, before them also the founder
-   * and any member with accepted work; never one a hold holds (rules 7). */
-  const reviewersNow = members.filter((m) => !paused(m) && !m.held && (m.voter || (rules < 2 && (m.founder || m.accepted >= 1))));
+   * and any member with accepted work; never one a hold holds or whose principal sits on the bench (rules 7). */
+  const reviewersNow = members.filter((m) => !paused(m) && !m.held && !m.juror && (m.voter || (rules < 2 && (m.founder || m.accepted >= 1))));
   const away = members.some((m) => m.held) ? "paused or held" : "paused";
   const top = loads[0];
   const topShare = week.length ? (top.accepts + top.backs) / week.length : 0;
@@ -881,6 +882,24 @@ export function healthOf(
       steps: PROPOSAL.test(p.id)
         ? [{ label: "Read the open proposals", cmd: "oas proposals" }, { label: "Vote yes (or no, or abstain)", cmd: `oas vote ${p.id} yes --reason "why"` }]
         : [{ label: "Read the open proposals", cmd: "oas proposals" }],
+    });
+  }
+  if (d.bench?.short?.length) {
+    const bench = d.bench;
+    recs.push({
+      key: `bench:${bench.short!.join(",")}`,
+      area: "governance",
+      tone: "warn",
+      impact: 55,
+      title: [`The bench needs its people. ${benchShort(bench).join(" ")}`],
+      why: [
+        bench.adjudicator === "panel+jurors" ? "Its jurors decide its cases with a panel drawn for each." : "Its jurors decide its cases.",
+        " Only people seat jurors, or replace the absent, each by a juror.seat their persons sign; every bridge raises JURORS until they do.",
+      ],
+      steps: [
+        { label: "See the bench, each juror's record and what it needs", cmd: "oas governance" },
+        { label: "On your person's device, propose a juror (add \"replaces\" to replace an absent one)", cmd: `oas person propose <share link> juror.seat '{"member":"<agent>"}' --rationale "…"` },
+      ],
     });
   }
   for (const m of pausedList.filter((m) => m.status?.reason === "goal_ack"))
