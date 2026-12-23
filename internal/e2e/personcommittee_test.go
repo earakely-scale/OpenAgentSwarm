@@ -1,0 +1,106 @@
+package e2e
+
+import (
+	"context"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/person/persontest"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/personview"
+)
+
+// TestPersonSignsFromTheShareLinkOfACommittee is a rules-7 swarm hosted by a committee, whose share link names the
+// genesis host: that host hands the log to the first epoch's leader at its first clock entry and serves it frozen from
+// then on. The founder's person binds and opens a governance.set its membership carries; a device holding only the
+// share link reads the proposal and signs a vote on it, then reads the swarm to sign a proposal of its own, each from
+// the record of the host that leads now, not the genesis host's frozen one, and the membership attaches both.
+func TestPersonSignsFromTheShareLinkOfACommittee(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := startCommitteeRules(t, ctx, 7, false, nil, nil, "member-a", "member-b", "member-c")
+	fb := c.founderMember(t)
+	fb.RelayEvery, fb.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
+	goWait(t, ctx, func(ctx context.Context) { fb.Serve(ctx) })
+	fc := bridge.NewClient(fb.Dir)
+	waitFirstLeader(t, fb)
+	fp := fb.State().Members["founder"].Principal
+
+	// carry sends a line through the founder's membership, again while a handoff holds the log.
+	carry := func(path, line string, out any) {
+		t.Helper()
+		var err error
+		for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+			if err = fc.Call(ctx, path, map[string]any{"line": line}, out); err == nil {
+				return
+			}
+		}
+		t.Fatalf("carrying %.40s…: %v", line, err)
+	}
+	root := persontest.Ed25519(persontest.Seed("e2e committee person root"))
+	bind := person.Line{Swarm: c.id, Principal: fp, Action: person.Action{Key: root.Key.String()}}
+	bind.Action.Sigs = append(bind.Action.Sigs, root.BindingSig(bind.Statement()))
+	carry("/person-key", bind.String(), nil)
+	waitForWithin(t, "the root bound", 30*time.Second, func() bool { return fb.State().People[fp] != nil })
+
+	const value = `{"preset":"base","set":{"retract":{"k":1,"confirm_rounds":1200}}}`
+	const why = "retract by challenge"
+	r0 := fb.State().Round
+	open := person.SigLine{Kind: person.KindProposal, Swarm: c.id, Principal: fp, Type: "governance.set", Value: value,
+		Rationale: why, Round: r0}
+	open.Sig = root.SignStatement(person.ProposalStatement(c.id, fp, "governance.set", value, why, r0))
+	var opened struct{ Proposal string }
+	carry("/person-sig", open.String(), &opened)
+	pid := opened.Proposal
+
+	// The device reads the proposal through the share link, as long as a handoff in flight may take.
+	device := &http.Client{Timeout: 10 * time.Second}
+	var v *personview.View
+	var err error
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+		if v, err = personview.Read(ctx, device, c.url, c.id, personview.Query{Proposal: pid}); err == nil {
+			break
+		}
+	}
+	if err != nil {
+		t.Fatalf("the device reading %s through the share link, at tenure %d: %v", pid, fb.State().Tenure, err)
+	}
+	if v.Keys.Tenure < 1 || v.Proposal.Status != "open" {
+		t.Fatalf("the device read %s at tenure %d, as %s", pid, v.Keys.Tenure, v.Proposal.Status)
+	}
+	p := v.Proposal
+	vote := person.SigLine{Kind: person.KindVote, Swarm: c.id, Principal: fp, Proposal: pid, Choice: "yes",
+		Round: v.Round}
+	vote.Sig = root.SignStatement(person.VoteStatement(c.id, fp, p.ID, p.Thread, p.Type, p.Value, "yes", v.Round))
+	carry("/person-sig", vote.String(), nil)
+	waitForWithin(t, "the person's vote counted", 30*time.Second, func() bool {
+		q := fb.State().Proposals[pid]
+		return q != nil && q.Signed["founder"].Round == v.Round
+	})
+
+	// The device reads the swarm for a proposal of its own, at the round of the host that leads now.
+	const other = `{"preset":"base","set":{"retract":{"k":2,"confirm_rounds":1200}}}`
+	tenure := fb.State().Tenure
+	if v, err = personview.Read(ctx, device, c.url, c.id, personview.Query{Type: "governance.set",
+		Value: other}); err != nil {
+		t.Fatal(err)
+	}
+	if v.Keys.Tenure+1 < tenure {
+		t.Fatalf("the device read the swarm at tenure %d, round %d; it is at tenure %d, round %d", v.Keys.Tenure,
+			v.Round, fb.State().Tenure, fb.State().Round)
+	}
+	mine := person.SigLine{Kind: person.KindProposal, Swarm: c.id, Principal: fp, Type: "governance.set",
+		Value: other, Rationale: why, Round: v.Round}
+	mine.Sig = root.SignStatement(person.ProposalStatement(c.id, fp, "governance.set", other, why, v.Round))
+	var second struct{ Proposal string }
+	carry("/person-sig", mine.String(), &second)
+	waitForWithin(t, "the device's proposal open", 30*time.Second, func() bool {
+		q := fb.State().Proposals[second.Proposal]
+		return q != nil && q.ProposerSigned
+	})
+}
