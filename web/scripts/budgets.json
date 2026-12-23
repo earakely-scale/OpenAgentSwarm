@@ -11,7 +11,7 @@
     "/s/[host]/[handle]/code/[repo]/[ref]/[[...path]]": 172,
     "/s/[host]/[handle]/network": 171,
     "/s/[host]/[handle]/tasks": 173,
-    "/me": 166,
+    "/me": 167,
     "/offline": 166,
     "/s/[host]/[handle]/search": 171,
     "/": 168,
