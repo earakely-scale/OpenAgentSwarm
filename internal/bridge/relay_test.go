@@ -880,3 +880,133 @@ func TestARefusedProofIsSentAgainUnderTheLogCatchingUpReached(t *testing.T) {
 		t.Fatalf("the posts' proofs were under %q, not the winner's checkpoint and then the new host's", sent)
 	}
 }
+
+// TestASendEndsTheCatchUpsItStarts checks that a send returns only once the catch-up it started to fetch its entry has
+// ended, so that nothing it started writes to the bridge's folder after it returns: when that catch-up brings the
+// entry and goes on to ask the host for more, and when the host never answers it and the send gives up at RelayAfter.
+// A catch-up already running, as Follow's, isn't the send's to wait for: the send returns while that one holds the
+// lock, whether it brings the entry or stalls on the host.
+func TestASendEndsTheCatchUpsItStarts(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		other, entry bool // the test holds the catch-up lock as another catch-up; the entry reaches the replica
+	}{
+		{"its catch-up brings the entry and asks for more", false, true},
+		{"the host stalls its catch-up", false, false},
+		{"another catch-up brings the entry", true, true},
+		{"another catch-up stalls", true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			r := newRotateRig(t, false)
+			var b *Bridge
+			var pages atomic.Int32
+			var logged, held atomic.Bool // the host logged the send; the test holds the catch-up lock
+			acked, release := make(chan struct{}), make(chan struct{})
+			letGo := func() {
+				if held.CompareAndSwap(true, false) {
+					b.catchMu.Unlock()
+				}
+			}
+			replay := func(w http.ResponseWriter, rec *httptest.ResponseRecorder) {
+				for k, v := range rec.Header() {
+					w.Header()[k] = v
+				}
+				w.WriteHeader(rec.Code)
+				w.Write(rec.Body.Bytes())
+			}
+			r.wrap = func(w http.ResponseWriter, req *http.Request, next http.Handler) {
+				switch {
+				case req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/a2a"):
+					rec := httptest.NewRecorder()
+					next.ServeHTTP(rec, req)
+					if c.other {
+						b.catchMu.Lock()
+						held.Store(true)
+					}
+					logged.Store(true)
+					close(acked)
+					replay(w, rec)
+				case strings.HasSuffix(req.URL.Path, "/entries") && !c.other && logged.Load():
+					if c.entry && pages.Add(1) == 1 {
+						// A page that doesn't say the host's size: the catch-up asks for the next one.
+						rec := httptest.NewRecorder()
+						next.ServeHTTP(rec, req)
+						rec.Header().Del("OAS-Log-Size")
+						replay(w, rec)
+						return
+					}
+					select {
+					case <-release:
+					case <-req.Context().Done():
+						return
+					}
+					next.ServeHTTP(w, req)
+				default:
+					next.ServeHTTP(w, req)
+				}
+			}
+			b = r.open()
+			t.Cleanup(func() {
+				letGo()
+				close(release)
+				b.catchMu.Lock() // a catch-up the send left running ends before the folder goes
+				b.Close()
+			})
+			type answer struct {
+				res Result
+				err error
+			}
+			done := make(chan answer, 1)
+			go func() {
+				res, err := b.Send(ctx, map[string]any{"oas": "msg.post"}, "hello", nil, "")
+				done <- answer{res, err}
+			}()
+			select {
+			case <-acked:
+			case <-ctx.Done():
+				t.Fatal("the host never had the send")
+			}
+			at := b.EntryCount()
+			if c.other && c.entry {
+				// As Follow's catch-up does, holding the lock: the entry reaches the replica, waking the send.
+				resp, err := http.Get(fmt.Sprintf("%s/entries?from=%d", r.url, at))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var page []host.Entry
+				err = json.NewDecoder(resp.Body).Decode(&page)
+				resp.Body.Close()
+				if err != nil || len(page) != 1 {
+					t.Fatalf("the host's page from %d: %d entries, %v", at, len(page), err)
+				}
+				if err := b.applyEntry(page[0], 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var got answer
+			select {
+			case got = <-done:
+			case <-time.After(30 * time.Second):
+				t.Fatal("the send didn't return")
+			}
+			switch {
+			case c.entry && got.err != nil:
+				t.Fatalf("the send: %v", got.err)
+			case c.other && c.entry && got.res.Index != at:
+				t.Fatalf("the send was logged at %d, the host's page had it at %d", got.res.Index, at)
+			case !c.entry && (got.err == nil || !strings.Contains(got.err.Error(), "hasn't logged it")):
+				t.Fatalf("a send the host never served: %+v, %v", got.res, got.err)
+			}
+			if c.other {
+				letGo() // it returned without waiting for the catch-up holding the lock
+				return
+			}
+			if !b.catchMu.TryLock() {
+				t.Fatal("the send returned while the catch-up it started still ran")
+			}
+			b.catchMu.Unlock()
+		})
+	}
+}

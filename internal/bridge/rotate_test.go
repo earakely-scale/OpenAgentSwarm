@@ -33,6 +33,8 @@ type rotateRig struct {
 	drandURL   string // a drand serving loadBeacon's rounds, ten a second from round 1000
 	blind      atomic.Bool
 	refused    atomic.Int32 // reads the host refused for their OAS-Auth
+	// wrap, set before open, serves each request to the host in its place, to change what the host serves.
+	wrap func(w http.ResponseWriter, r *http.Request, next http.Handler)
 }
 
 type statusSeen struct {
@@ -63,7 +65,11 @@ func newRotateRig(t *testing.T, password bool) *rotateRig {
 			return
 		}
 		sw := &statusSeen{ResponseWriter: w}
-		h.Handler().ServeHTTP(sw, req)
+		if r.wrap != nil {
+			r.wrap(sw, req, h.Handler())
+		} else {
+			h.Handler().ServeHTTP(sw, req)
+		}
 		if sw.code == http.StatusUnauthorized {
 			r.refused.Add(1)
 		}
