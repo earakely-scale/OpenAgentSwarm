@@ -2,6 +2,9 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/index"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person/persontest"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -26,7 +30,8 @@ import (
 // step's check in its sandbox and then wakes it with the rubric, and aud passes it, citing the run as an audit.check
 // entry. alice's second step keeps that check passing but gets its own answer wrong; aud fails its audit with a claim
 // a member can re-run, which opens a challenge and, at retract.k 1, its task.retract case at once. aud's status and
-// the governance show the auditor's record and both audits.
+// the governance show the auditor's record and both audits, and so does an index following the host: the auditor, its
+// open audit, each task's audit with the answer and the re-run a pass cites, and the record.
 func TestAnAuditorThroughTheHost(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("needs git")
@@ -44,6 +49,44 @@ func TestAnAuditorThroughTheHost(t *testing.T) {
 	url, id := createSwarmRules(t, r, founder, state.Policy{Listed: true, Voting: "all", Lease: 60000,
 		Review:  &state.ReviewPolicy{Delay: 1, Window: 20, Draws: 1},
 		Windows: map[string]state.Window{"role.create": {Min: 1, Max: 6000}, "role.grant": {Min: 1, Max: 40}}}, 7)
+	x := index.New(filepath.Join(t.TempDir(), "index"), func() ([]string, error) { return []string{r.url}, nil })
+	x.Refresh, x.CheckpointEvery = 300*time.Millisecond, 300*time.Millisecond
+	x.Clock = func() uint64 { return 0 }
+	goWait(t, ctx, func(ctx context.Context) { x.Run(ctx) })
+	api := httptest.NewServer(x.Handler())
+	t.Cleanup(api.Close)
+	get := func(path string, v any) bool {
+		resp, err := http.Get(api.URL + "/v1/swarms/" + id + path)
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(v) == nil
+	}
+	var d index.Detail
+	indexed := func(what string, ok func() bool) {
+		t.Helper()
+		waitForWithin(t, "the index to serve "+what, 30*time.Second, func() bool {
+			d = index.Detail{}
+			return get("", &d) && ok()
+		})
+	}
+	memberOf := func(name string) index.Member {
+		for _, m := range d.MemberList {
+			if m.ID == name {
+				return m
+			}
+		}
+		return index.Member{}
+	}
+	var td index.TaskDetail
+	taskIndexed := func(task, what string, ok func(a *index.Audit) bool) {
+		t.Helper()
+		waitForWithin(t, "the index to serve "+task+"'s audit "+what, 30*time.Second, func() bool {
+			td = index.TaskDetail{}
+			return get("/tasks/"+task, &td) && td.Audit != nil && ok(td.Audit)
+		})
+	}
 	fb := member(t, url, id, "founder", founder, r.url, "")
 	goWait(t, ctx, func(ctx context.Context) { fb.Serve(ctx) })
 	ws := map[string]string{}
@@ -138,6 +181,13 @@ func TestAnAuditorThroughTheHost(t *testing.T) {
 	waitFor(t, "aud told it audits now", func() bool {
 		return noted(aud, bridge.AuditorMode, "", "AUDITOR: your principal now holds role auditor, which audits, "+
 			"through aud")
+	})
+	indexed("aud auditing", func() bool {
+		a := d.Auditing
+		return a != nil && a.Short == "" && len(a.Auditors) == 1 && a.Auditors[0].Member == "aud" &&
+			a.Auditors[0].Role == "auditor" && a.Auditors[0].Principal == aud.State().Members["aud"].Principal &&
+			a.Auditors[0].Unable == "" && memberOf("aud").Auditor == "aud" && memberOf("aud").AuditRole == "auditor" &&
+			memberOf("alice").Auditor == "" && memberOf("alice").ID == "alice"
 	})
 
 	// alice's first step declares the check; aud is offered no claim of it and refused one, bob is offered it.
@@ -258,6 +308,13 @@ func TestAnAuditorThroughTheHost(t *testing.T) {
 		v.CloseRound != v.Round+2400 {
 		t.Fatalf("aud's status of the audit: %+v %+v", v, v.Check)
 	}
+	indexed(first+"'s audit open", func() bool {
+		return len(d.Auditing.Open) == 1 && d.Auditing.Open[0].Task == first && d.Auditing.Open[0].Auditor == "aud" &&
+			d.Auditing.Open[0].Due != ""
+	})
+	taskIndexed(first, "open", func(a *index.Audit) bool {
+		return a.Status == "open" && a.Auditor == "aud" && a.Due == d.Auditing.Open[0].Due && a.Answer == nil
+	})
 	pass, err := aud.Audit(ctx, bridge.AuditIn{ChallengeIn: bridge.ChallengeIn{Task: first}, Result: "pass"})
 	if err != nil || !strings.Contains(pass.Audit, "citing your bridge's re-run of the step's check") {
 		t.Fatalf("aud's pass: %+v %v", pass, err)
@@ -275,6 +332,16 @@ func TestAnAuditorThroughTheHost(t *testing.T) {
 	if check["oas"] != bridge.AuditCheck || check["task"] != first || check["exit"] != float64(0) ||
 		!strings.HasPrefix(check["output"].(string), "sha256:") {
 		t.Fatalf("the pass cites %v", check)
+	}
+	taskIndexed(first, "passed", func(a *index.Audit) bool {
+		return a.Status == "pass" && a.Answer != nil && a.Answer.Entry == pass.Index &&
+			slices.Equal(a.Answer.Evidence, []int64{int64(cited[0].(float64))}) && a.Answer.Check != nil &&
+			a.Answer.Check.Entry == int64(cited[0].(float64)) && a.Answer.Check.Exit == 0 && a.Challenge == ""
+	})
+	if !slices.ContainsFunc(td.Thread, func(p index.Post) bool {
+		return p.Kind == "task.audit" && p.Index == pass.Index && p.Actor == "aud" && p.Decision == "pass"
+	}) {
+		t.Fatalf("the pass in %s's thread on the index: %+v", first, td.Thread)
 	}
 
 	// alice's second step keeps the check passing with a wrong answer; aud fails it with a claim, which opens a case.
@@ -313,6 +380,19 @@ func TestAnAuditorThroughTheHost(t *testing.T) {
 		return noted(aud, bridge.AuditClosed, second, "you failed the audit of "+second+", which opened challenge "+
 			fail.Challenge+" (your principal's audits: 2 answered, 0 missed)")
 	})
+	taskIndexed(second, "failed", func(a *index.Audit) bool {
+		return a.Status == "fail" && a.Challenge == fail.Challenge && a.Answer != nil && a.Answer.Check == nil &&
+			len(a.Answer.Evidence) > 0 && a.Answer.Evidence[0] == c.Evidence[0]
+	})
+	indexed("aud's record", func() bool {
+		a := d.Auditing
+		return len(a.Open) == 0 && a.Auditors[0].Answered == 2 && a.Auditors[0].Missed == 0
+	})
+	var md index.MemberDetail
+	if !get("/members/aud", &md) || md.Audits == nil || md.Audits.Answered != 2 || md.Audits.Missed != 0 ||
+		md.Auditor != "aud" {
+		t.Fatalf("aud's page on the index: %+v %+v", md.Audits, md.Member)
+	}
 	g := fb.Governance()
 	results := map[string]string{}
 	for _, a := range g.AuditResults {

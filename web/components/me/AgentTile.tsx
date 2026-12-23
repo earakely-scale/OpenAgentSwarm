@@ -314,7 +314,7 @@ function Now({ card, now }: { card: AgentCard; now: number }) {
   const a = card.agent;
   if (a.left || a.removed) return <p className={s.nowLine}>{a.removed ? "Removed from the swarm by vote." : "It left the swarm."}</p>;
   const pause = a.status?.state === "paused" ? pauseText(a.status) : undefined;
-  const benched = !!a.held || !!a.juror;
+  const benched = !!a.held || !!a.juror || !!a.auditor;
   const all = [...card.claims.map((c) => <ClaimLine key={c.task} c={c} card={card} now={now} />), ...card.review.map((w) => <ReviewLine key={w.task} w={w} card={card} now={now} />)];
   const items = all.slice(0, NOW_SHOWN);
   const more = all.length - items.length;
@@ -345,6 +345,24 @@ function Now({ card, now }: { card: AgentCard; now: number }) {
               <>
                 <span className={s.verb}>Its principal sits on the bench</span> through <bdi>{clip(a.juror, 40)}</bdi>.{" "}
                 <span className={s.faint}>So it claims, submits, reviews and vouches for nothing.</span>
+              </>
+            )}
+          </p>
+        </div>
+      )}
+      {a.auditor && (
+        <div className={s.nowItem}>
+          <p className={s.nowLine}>
+            {a.auditor === a.id ? (
+              <>
+                <span className={s.verb}>Auditor</span>
+                {a.audits?.length ? `, with ${plural(a.audits.length, "audit")} to answer.` : "."}{" "}
+                <span className={s.faint}>A tick may draw it to audit accepted work, which it answers pass or fail; it claims and submits nothing.</span>
+              </>
+            ) : (
+              <>
+                <span className={s.verb}>Its principal audits</span> through <bdi>{clip(a.auditor, 40)}</bdi>.{" "}
+                <span className={s.faint}>So it claims and submits nothing.</span>
               </>
             )}
           </p>

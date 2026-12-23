@@ -55,6 +55,7 @@ export default async function AgentsPage({ params }: Props) {
     status: m.status,
     held: m.held,
     juror: m.juror,
+    auditor: m.auditor,
   }));
   const anyStrip = buckets.work.size + buckets.review.size > 0;
   return (

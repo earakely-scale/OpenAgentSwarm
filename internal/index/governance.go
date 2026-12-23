@@ -231,6 +231,9 @@ type govAcc struct {
 	latDays []LatencyDay
 
 	people *peopleAcc
+
+	lapsed map[string]bool   // by auditKey, each lapsed audit: whether it counted as missed
+	missed map[string]uint64 // by principal an audit lapsed to, its audits_missed after the last entry
 }
 
 type govReversal struct {
@@ -262,7 +265,8 @@ func newGovAcc() *govAcc {
 	return &govAcc{steps: map[string]int{}, resets: map[string]int{}, accepted: map[int64]uint64{},
 		challenges: map[string]govChallenge{}, waiting: map[string]uint64{}, days: map[string]*EscalationDay{},
 		counted: map[[2]string]bool{}, authors: map[string]bool{}, subjects: map[string]bool{},
-		window: map[[2]string]uint64{}, subs: map[string]*govSub{}, people: newPeopleAcc()}
+		window: map[[2]string]uint64{}, subs: map[string]*govSub{}, people: newPeopleAcc(),
+		lapsed: map[string]bool{}, missed: map[string]uint64{}}
 }
 
 // utcDay is the UTC date of a round, or "" for round 0: entries before a swarm's first tick have no time.
@@ -375,6 +379,7 @@ func (a *govAcc) note(st *state.State, b *bridge.Bridge, index int64, id string,
 	switch eff.Kind {
 	case "clock.tick":
 		a.surge(st, day)
+		a.lapses(st)
 		if d := a.days[day]; d != nil {
 			d.Active = bridge.ReportsActive(st)
 		}
@@ -415,6 +420,7 @@ func (a *govAcc) note(st *state.State, b *bridge.Bridge, index int64, id string,
 	a.repos(st, index, round, eff.Undone)
 	a.closeRemovals(st, round, day)
 	a.people.note(st, index, id, eff.Kind, eff.Author, act)
+	a.missedNow(st)
 }
 
 // day is the escalations of a UTC day, made on first use with the members active at st.

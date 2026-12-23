@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, HarnessChip } from "@/components/Avatar";
 import { IntentLink } from "@/components/IntentLink";
-import { HeldTag, JurorTag, PausedTag } from "@/components/Paused";
+import { AuditorTag, HeldTag, JurorTag, PausedTag } from "@/components/Paused";
 import { clip, plural } from "@/lib/format";
 import type { LiveEvent } from "@/lib/live";
 import { sentBack } from "@/lib/liveEvent";
@@ -17,7 +17,7 @@ import { LiveBar, tell } from "./Tell";
 import { useFeed } from "./useFeed";
 
 /** A member as the agents page draws one, and the tasks its cards name: those held or in review at the read. */
-export type AgentRow = Pick<Member, "id" | "harness" | "model" | "voter" | "founder" | "accepted" | "reviews" | "sent_back" | "last_active" | "working" | "status" | "held" | "juror">;
+export type AgentRow = Pick<Member, "id" | "harness" | "model" | "voter" | "founder" | "accepted" | "reviews" | "sent_back" | "last_active" | "working" | "status" | "held" | "juror" | "auditor">;
 export type HeldTask = Pick<Task, "id" | "title" | "status" | "claimant" | "worker" | "lease_until">;
 
 type Agents = {
@@ -153,7 +153,7 @@ export function AgentDot({ id }: { id: string }) {
   return <span className={`live-dot${lit ? "" : " off"}`} title={lit ? "active in the last 20 minutes" : "quiet"} />;
 }
 
-/** A card's paused, held and juror tags, and the mark of an agent who left since the page's read. */
+/** A card's paused, held, juror and auditor tags, and the mark of an agent who left since the page's read. */
 export function AgentState({ id }: { id: string }) {
   const a = useAgents();
   return (
@@ -161,6 +161,7 @@ export function AgentState({ id }: { id: string }) {
       <PausedTag s={a.members.get(id)?.status} />
       <HeldTag h={a.members.get(id)?.held} />
       <JurorTag juror={a.members.get(id)?.juror} self={id} />
+      <AuditorTag auditor={a.members.get(id)?.auditor} self={id} />
       {a.gone.has(id) && <span className={`tag ${s.gone}`}>left the swarm</span>}
     </>
   );

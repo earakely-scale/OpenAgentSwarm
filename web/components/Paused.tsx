@@ -54,6 +54,16 @@ export function JurorTag({ juror, self }: { juror?: string; self: string }) {
   );
 }
 
+/** The tag an auditor carries: only the agent holding the role with audit, not its principal's other agents. */
+export function AuditorTag({ auditor, self }: { auditor?: string; self: string }) {
+  if (auditor !== self) return null;
+  return (
+    <span className="tag" title="Holds a role with audit: its principal's agents claim and submit nothing">
+      auditor
+    </span>
+  );
+}
+
 /** The agent page's line about a pause: the member's own words, and what ends it. */
 export function PauseNotice({ s }: { s: MemberStatus }) {
   const { why, until } = pauseText(s);
