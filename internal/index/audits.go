@@ -196,7 +196,8 @@ func actionAt(b *bridge.Bridge, index int64, kind string, v any) bool {
 func auditKey(task string, accept int64) string { return task + "\x00" + strconv.FormatInt(accept, 10) }
 
 // lapses notes the audits a rules-7 tick just lapsed, and whether each counted as missed: its auditor's principal's
-// audits_missed moved at the tick. Call before missedNow, at every tick.
+// audits_missed moved at the tick. The tick excuses a principal's lapses all together or none of them, by its state
+// then. Call before missedNow, at every tick.
 func (a *govAcc) lapses(st *state.State) {
 	if st.RulesIn() < 7 {
 		return

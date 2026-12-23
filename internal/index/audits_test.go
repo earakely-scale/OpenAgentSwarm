@@ -128,7 +128,20 @@ func TestLapsesCountedOrNot(t *testing.T) {
 	st.Tasks["t-a"].Audit = &state.TaskAudit{Entry: 20, Auditor: "carol", CloseRound: 3, Result: "lapsed"}
 	st.Records[carol].AuditsMissed = 2
 	tick()
-	want := map[string]bool{auditKey("t-a", 10): true, auditKey("t-b", 11): false, auditKey("t-a", 20): true}
+	// A tick excuses a principal's lapses all together or none of them: two lapsing at once move its record by 2 or 0.
+	lapse := func(id string, entry int64, round uint64) {
+		st.Tasks[id] = &state.Task{ID: id, Audit: &state.TaskAudit{Entry: entry, Auditor: "carol", CloseRound: round,
+			Result: "lapsed"}}
+	}
+	lapse("t-c", 30, 4)
+	lapse("t-d", 31, 4)
+	st.Records[carol].AuditsMissed = 4
+	tick()
+	lapse("t-e", 40, 5)
+	lapse("t-f", 41, 5)
+	tick()
+	want := map[string]bool{auditKey("t-a", 10): true, auditKey("t-b", 11): false, auditKey("t-a", 20): true,
+		auditKey("t-c", 30): true, auditKey("t-d", 31): true, auditKey("t-e", 40): false, auditKey("t-f", 41): false}
 	if !reflect.DeepEqual(a.lapsed, want) {
 		t.Fatalf("lapses:\n got %v\nwant %v", a.lapsed, want)
 	}
