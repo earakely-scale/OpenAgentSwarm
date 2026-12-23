@@ -1159,8 +1159,11 @@ above, and a swarm moving onto rules 4 by `rules.set` has the map root from its 
 ## The clock
 
 Time is the drand quicknet beacon: chain hash `52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971`,
-genesis at Unix time 1692803367, one round every 3 seconds. The host reads `<drand URL>/public/latest`; by default
-the URL is `https://api.drand.sh/<chain hash>`.
+genesis at Unix time 1692803367, one round every 3 seconds. The host reads `<drand URL>/public/latest`. By default
+it reads drand's public endpoints in turn, `https://api.drand.sh/<chain hash>`, then `api2.drand.sh`, `api3.drand.sh`
+and `drand.cloudflare.com`, starting from the last that answered, and takes a beacon only if it verifies under
+quicknet's key, so one endpoint that fails or hangs doesn't stop the clock (`internal/drand`). Bridges read drand the
+same way. A `--drand-url` other than the first is read alone.
 
 The host appends a tick every `--tick` interval (30 s by default) while the swarm has entries since the last tick or
 something waits on the clock (a claimed task, an open or provisional proposal, a scheduled upgrade, or under rules 4 a
