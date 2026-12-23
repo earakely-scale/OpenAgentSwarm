@@ -2,7 +2,9 @@ package e2e
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +18,8 @@ import (
 // genesis host: that host hands the log to the first epoch's leader at its first clock entry and serves it frozen from
 // then on. The founder's person binds and opens a governance.set its membership carries; a device holding only the
 // share link reads the proposal and signs a vote on it, then reads the swarm to sign a proposal of its own, each from
-// the record of the host that leads now, not the genesis host's frozen one, and the membership attaches both.
+// the record of the host that leads now, not the genesis host's frozen one, and the membership attaches both. A link
+// to a committee member that led and handed the swarm on, as an agent's machine printed it then, reads it too.
 func TestPersonSignsFromTheShareLinkOfACommittee(t *testing.T) {
 	if raceEnabled {
 		t.Skip("too slow under the race detector; CI runs it without")
@@ -103,4 +106,33 @@ func TestPersonSignsFromTheShareLinkOfACommittee(t *testing.T) {
 		q := fb.State().Proposals[second.Proposal]
 		return q != nil && q.ProposerSigned
 	})
+
+	// A link to a member of the committee that led and handed the swarm on, as its agent's machine printed it then:
+	// that host serves the swarm read-only (no summary, a checkpoint) until it is two tenures past, and the device
+	// follows its record's policy to the host that leads now.
+	handle := c.url[strings.LastIndex(c.url, "/s/"):]
+	status := func(u string) int {
+		resp, err := http.Get(u)
+		if err != nil {
+			return 0
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	err = errors.New("no member of the committee served the swarm read-only")
+	for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+		for _, u := range c.urls {
+			if status(u+handle+"/summary") != http.StatusNotFound || status(u+handle+"/checkpoint") != http.StatusOK {
+				continue
+			}
+			if v, err = personview.Read(ctx, device, u+handle, c.id, personview.Query{Proposal: pid}); err == nil {
+				if v.Proposal.Status != "open" || v.Keys.Tenure < 2 {
+					t.Fatalf("the device read %s through %s at tenure %d, as %s", pid, u, v.Keys.Tenure,
+						v.Proposal.Status)
+				}
+				return
+			}
+		}
+	}
+	t.Fatalf("the device reading %s through a link to a host that handed the swarm on: %v", pid, err)
 }
