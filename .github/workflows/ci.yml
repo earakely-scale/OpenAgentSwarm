@@ -34,8 +34,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The race leg runs at 13 to 17 minutes, near the default 20.
+          # The race leg runs at 13 to 17 minutes, near the default 20. internal/bridge and internal/state run under
+          # the race detector in legs of their own: side by side with the rest on one runner, each neared its 600 s
+          # (bridge 455 to 554 s, state 595 s) and bridge's went past it once.
           - { part: race, run: [lint, race, chaos, swarms, memory], minutes: 30 }
+          - { part: race-bridge, run: [race-bridge] }
+          - { part: race-state, run: [race-state] }
           # The 10,000 rules-4 logs alone are about 45 CPU-minutes, so they get a leg of their own: with the rest and
           # the conformance vectors the leg ran 22 to 33 minutes, and once past its 35.
           - { part: property, run: [property, conformance], minutes: 35 }
@@ -71,8 +75,20 @@ jobs:
         # check tests keep adding to it); the packages run side by side either way. On Linux a package gets 600 s, a
         # budget for the sum of its tests rather than a wait on any one: internal/bridge's took 435 s and
         # internal/state's 393 s on main on hosted runners, whose CPUs differ from job to job, and each grows with the
-        # tests it gains; rules 6's exact reading of every entry adds to both.
-        run: go test -race $([ "$RUNNER_OS" = macOS ] && echo "-timeout 900s -short" || echo "-timeout 600s") ./...
+        # tests it gains; rules 6's exact reading of every entry adds to both. On Linux those two run in the race-bridge
+        # and race-state legs, so that neither shares its runner with the other packages.
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            go test -race -timeout 900s -short ./...
+          else
+            go test -race -timeout 600s $(go list ./... | grep -v -e '/internal/bridge$' -e '/internal/state$')
+          fi
+      - name: internal/bridge under the race detector
+        if: contains(matrix.run, 'race-bridge')
+        run: go test -race -timeout 600s ./internal/bridge/
+      - name: internal/state under the race detector
+        if: contains(matrix.run, 'race-state')
+        run: go test -race -timeout 600s ./internal/state/
       - name: chaos
         # The committee's chaos tests run on Linux: their epochs on the fake drand are too short for macOS's runners under
         # -race, where a successor's first entry can come after the test's wait.
