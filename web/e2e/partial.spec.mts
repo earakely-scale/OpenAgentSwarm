@@ -5,11 +5,11 @@ import { PAGES, SWARMS, TRIED_AGAIN, visits } from "./pages.mts";
 /**
  * Every page on an index too loaded to answer all of its reads (e2e/fake-index.mjs's /partial): the directory, each
  * swarm's detail, its tasks and its files answer, its activity, talk, timeline, search, members, proposals, pending
- * changes and repository maps don't, an agent id's swarms answer only after the site stopped waiting, and its host
- * doesn't answer at all. A page shows what it read and says, part by part, what it couldn't and why, never passing a
- * failed read off as nothing there or as an older index; a page with nothing to show without its read says the index
- * isn't answering (a swarm's page by answering 500, so a render cached from before keeps being served; an agent's,
- * across swarms or in one, in the page, answering 200). Nothing breaks, overflows or fails axe meanwhile.
+ * changes, repository maps and single commits don't, an agent id's swarms answer only after the site stopped waiting,
+ * and its host doesn't answer at all. A page shows what it read and says, part by part, what it couldn't and why, never
+ * passing a failed read off as nothing there or as an older index; a page with nothing to show without its read says
+ * the index isn't answering (a swarm's page by answering 500, so a render cached from before keeps being served; an
+ * agent's, across swarms or in one, in the page, answering 200). Nothing breaks, overflows or fails axe meanwhile.
  */
 
 /** The browser's word for a read of the partial index it made itself (a part read in the browser), which the page
