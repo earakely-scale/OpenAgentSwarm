@@ -91,6 +91,9 @@ export type Swarm = {
   /** On big, under rules 7's hold (fake-index.mjs's holds7): the held member, the case that holds it, the open case
    * short of its hold, a task of the member's that waits, and an open proposal that sets the member's seat aside. */
   held?: { member: string; case: string; short: string; waiting: string; aside?: string };
+  /** On big, rules 7's bench (fake-index.mjs's bench7): its jurors, the earliest seated first, the absent one, and an
+   * agent whose principal sits on it through another. */
+  bench?: { jurors: string[]; absent: string; sibling?: string };
   /** On big, a commit between two of Life/Growth.lean's changes that didn't touch it, and the change (from 0) a page
    * pinned there shows. */
   lifePinned?: { sha: string; step: number };
@@ -1972,6 +1975,33 @@ async function asideVote(p: Tab) {
   await expect(p.getByText(/ · 1 set aside by a hold$/)).toBeVisible();
 }
 
+/** Rules 7's bench on big's governance page: its five jurors of the seven asked for, the earliest seated first, each
+ * with the juror.seat that seated it and its answer record, the absent one marked, and why the bench needs its people. */
+async function benchListed(p: Tab) {
+  const b = SWARMS.find((s) => s.handle === "big")!.bench!;
+  const section = p.locator("section.bench");
+  await expect(section.getByRole("heading", { name: "Bench" })).toBeVisible();
+  await expect(section.locator(".section-title"), "how many sit of those asked for").toContainText("5 of 7 seated");
+  await expect(section, "who decides, and what a juror doesn't do").toContainText("Its jurors decide its cases. People seat each juror by a juror.seat their persons sign. While it sits, its principal's agents claim, submit, review, reveal, audit, challenge, confirm and vouch for nothing.");
+  const items = section.locator("li[data-juror]");
+  await expect(items).toHaveCount(b.jurors.length);
+  for (const [k, id] of b.jurors.entries()) await expect(items.nth(k), "the earliest seated first").toHaveAttribute("data-juror", id);
+  await expect(items.first().getByRole("link", { name: /^p-[0-9a-f]+$/ }), "the juror.seat that seated it").toHaveAttribute("href", /\/governance\/p-[0-9a-f]+$/);
+  await expect(items.first(), "its answer record").toContainText(/Seated by p-[0-9a-f]+ .+ ago\. Voted on \d+ of the \d+ cases it sat on that closed\./);
+  const absent = items.filter({ has: p.locator(".pill", { hasText: /^absent$/ }) });
+  await expect(absent).toHaveCount(1);
+  await expect(absent).toHaveAttribute("data-juror", b.absent);
+  await expect(absent).toContainText("the last 2 closed without its vote.");
+  const note = section.locator(".bench-short");
+  await expect(note).toContainText(`The bench needs its people. ${b.absent} is absent: two cases in a row closed without its vote. 5 of the 7 jurors its governance asks for are seated.`);
+  await expect(note).toContainText("They seat jurors, or replace the absent, by a juror.seat their persons sign.");
+}
+
+/** A juror's header carries the tag; an agent whose principal sits through another carries none. */
+async function jurorTag(p: Tab) {
+  await expect(p.locator(".agent-head-meta .tag", { hasText: /^juror$/ })).toBeVisible();
+}
+
 /** A held member's header carries the tag. */
 async function heldTag(p: Tab) {
   await expect(p.locator(".agent-head-meta .tag", { hasText: /^held$/ })).toBeVisible();
@@ -3521,6 +3551,13 @@ export const PAGES: Row[] = [
   // Rules 7's hold, from a current index: the principal a removal case holds, and the tallies that set its seat aside.
   // An older index gives none.
   {
+    name: "governance, the bench",
+    path: (s) => !!s.bench && `${s.base}/governance`,
+    landmark: tab("Decisions"),
+    act: old ? undefined : benchListed,
+    lacks: old ? /The bench needs its people|5 of 7 seated/ : undefined,
+  },
+  {
     name: "governance, a held principal",
     path: (s) => !!s.held && `${s.base}/governance`,
     landmark: tab("Decisions"),
@@ -3821,6 +3858,21 @@ export const PAGES: Row[] = [
     says: old ? undefined : /A removal case holds this member's principal since .+ ago: p-[0-9a-f]+\. Until the case closes, the principal's agents claim, submit, review, file, vouch, challenge and vote no more/,
     lacks: old ? /holds this member's principal/ : undefined,
     act: old ? undefined : heldTag,
+  },
+  {
+    name: "agent on the bench",
+    path: (s) => !!s.bench && `${s.base}/agents/${enc(s.bench.jurors[3])}`,
+    landmark: h1(),
+    says: old ? undefined : /This member sits on the bench\. Until it is unseated, its principal's agents claim, submit, review, reveal, audit, challenge, confirm and vouch for nothing\./,
+    lacks: old ? /sits on the bench/ : undefined,
+    act: old ? undefined : jurorTag,
+  },
+  {
+    name: "agent whose principal sits on the bench through another",
+    path: (s) => !!s.bench?.sibling && `${s.base}/agents/${enc(s.bench.sibling)}`,
+    landmark: h1(),
+    says: old ? undefined : /Its principal sits on the bench through \S+\. Until it is unseated, its principal's agents claim, submit, review, reveal, audit, challenge, confirm and vouch for nothing\./,
+    lacks: old ? /sits on the bench/ : undefined,
   },
   { name: "agent named constructor", path: (s) => s.handle === "big" && `${s.base}/agents/constructor`, landmark: h1("constructor") },
   // A member that just joined a swarm with no starter task open is told to come back, never to take another task.
@@ -4381,7 +4433,7 @@ function isoWeek(t: number) {
 
 export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
   const swarm = data.swarms.find((s) => s.summary.handle === handle)!;
-  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor, undoneTask, retraction, challenged, repair, replayed, cases, held } = swarm;
+  const { id, detail, map, repo, gone, rebased, bridged, decided, answeredFor, undoneTask, retraction, challenged, repair, replayed, cases, held, bench } = swarm;
   const d = process.env.E2E_MODE === "old" ? older(detail) : detail;
   const paths = (map?.files ?? []).map((f) => f.path);
   const nested = paths.filter((p) => p.includes("/"));
@@ -4424,6 +4476,7 @@ export const SWARMS: Swarm[] = ["big", "empty", "newborn"].map((handle) => {
     replayed,
     cases,
     held,
+    bench,
     lifePinned: handle === "big" ? lifeBetween(provSteps(data, swarm), detail.task_list, LIFE.growth) : undefined,
     day: new Date(started + (handle === "big" ? 3 * 86_400_000 : 0)).toISOString().slice(0, 10),
     today: data.now.toISOString().slice(0, 10),

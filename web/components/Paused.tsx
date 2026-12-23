@@ -43,6 +43,17 @@ export function HeldTag({ h }: { h?: HeldBy }) {
   );
 }
 
+/** A juror's tag: the member through which its principal holds a rules-7 juror seat. Its principal's other agents get
+ * none, their own page saying why they claim nothing. */
+export function JurorTag({ juror, self }: { juror?: string; self: string }) {
+  if (juror !== self) return null;
+  return (
+    <span className="tag" title="Sits on the bench: its principal's agents claim, submit, review, audit and vouch for nothing">
+      juror
+    </span>
+  );
+}
+
 /** The agent page's line about a pause: the member's own words, and what ends it. */
 export function PauseNotice({ s }: { s: MemberStatus }) {
   const { why, until } = pauseText(s);

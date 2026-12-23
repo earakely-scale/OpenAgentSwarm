@@ -2872,6 +2872,10 @@
                   "$ref": "#/components/schemas/Held"
                 },
                 "description": "Under rules 7, the principals a hold holds now, the earliest held first: while held their agents claim, submit, review, file, vouch and vote no more, their waiting work waits and their seats count nowhere."
+              },
+              "bench": {
+                "description": "Under rules 7, its bench while jurors decide its cases or any sit: the members the people seat by a juror.seat their persons sign.",
+                "$ref": "#/components/schemas/Bench"
               }
             },
             "required": [
@@ -2967,6 +2971,10 @@
           "held": {
             "description": "Under rules 7, set while a hold holds its principal: the case and since when.",
             "$ref": "#/components/schemas/HeldBy"
+          },
+          "juror": {
+            "type": "string",
+            "description": "Under rules 7, the agent through which its principal holds a juror seat, itself or another of its agents: a juror's principal claims, submits, reviews, reveals, audits, challenges, confirms and vouches for nothing."
           }
         },
         "required": [
@@ -3022,6 +3030,7 @@
           },
           "since": {
             "type": "string",
+            "format": "date-time",
             "description": "When the case's jurors' yes votes held it."
           }
         },
@@ -3372,6 +3381,7 @@
           },
           "held_at": {
             "type": "string",
+            "format": "date-time",
             "description": "When its jurors' yes votes reached its hold and held its subject's principal; the hold stands until the case closes."
           },
           "juror_yes": {
@@ -4126,12 +4136,104 @@
           },
           "since": {
             "type": "string",
+            "format": "date-time",
             "description": "When the case's jurors' yes votes held it."
           }
         },
         "required": [
           "principal",
           "case"
+        ]
+      },
+      "Bench": {
+        "type": "object",
+        "description": "A rules-7 swarm's bench: the members the people seat by a juror.seat their persons sign, who decide cases under the jurors and panel+jurors adjudicators, and why it needs its people.",
+        "properties": {
+          "adjudicator": {
+            "type": "string",
+            "enum": [
+              "electorate",
+              "panel",
+              "jurors",
+              "panel+jurors"
+            ],
+            "description": "Who decides its cases now, as its governance in force says."
+          },
+          "size": {
+            "type": "integer",
+            "description": "How many jurors its governance asks for."
+          },
+          "min": {
+            "type": "integer",
+            "description": "The fewest jurors a bench seats cases with: below it each case is a short bench, decided by the electorate less its parties by two-thirds."
+          },
+          "jurors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Juror"
+            },
+            "description": "The seated jurors, the earliest seated first."
+          },
+          "short": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "While jurors decide its cases, why the bench needs its people, who seat jurors or replace the absent by a juror.seat their persons sign: absent (a juror missed two cases in a row), below_min (fewer than min seated) or below_size (fewer than size seated)."
+          }
+        },
+        "required": [
+          "adjudicator",
+          "size",
+          "min",
+          "jurors"
+        ]
+      },
+      "Juror": {
+        "type": "object",
+        "description": "A seated juror and its answer record: the cases that closed with and without its vote.",
+        "properties": {
+          "member": {
+            "type": "string",
+            "description": "The juror: the member its seat was given to."
+          },
+          "principal": {
+            "type": "string",
+            "description": "Its principal, which holds the seat through it alone."
+          },
+          "seated": {
+            "type": "string",
+            "description": "The juror.seat proposal that seated it."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was seated."
+          },
+          "answered": {
+            "type": "integer",
+            "description": "The cases it sat on as a juror that closed with its vote."
+          },
+          "missed": {
+            "type": "integer",
+            "description": "The cases it sat on as a juror that closed without its vote."
+          },
+          "streak": {
+            "type": "integer",
+            "description": "The cases in a row that closed without its vote since it last voted on one."
+          },
+          "absent": {
+            "type": "boolean",
+            "description": "Its streak reached two: until it votes again, a case counts it in its N only if it voted."
+          }
+        },
+        "required": [
+          "member",
+          "principal",
+          "seated",
+          "answered",
+          "missed",
+          "streak"
         ]
       },
       "AgentSwarm": {

@@ -949,6 +949,40 @@ export function build(now = new Date(), { scale = false } = {}) {
     };
     cases7(s, { voters, quiet, persons, undoneTasks });
     holds7(s, { persons });
+    bench7(s, { voters, persons });
+  }
+
+  /**
+   * Big's bench under rules 7, as a current index reads it (internal/index's bench.go): the members whose votes are on
+   * cases7's open removal before the jurors, each seated by a juror.seat days before it opened, and one more voter, absent
+   * since two cases in a row closed without its vote; the governance asks for seven. Each member's juror is the agent its
+   * principal sits through, so the fourth person's other agent has one too. Their claims stay, as the held member's does,
+   * so the swarm's counts stay as they are.
+   */
+  function bench7(s, { voters, persons }) {
+    const d = s.detail;
+    const open = d.proposals.find((p) => p.id === s.cases.open);
+    const seated = (s.ballots.get(open.id) ?? []).map((b) => b.member);
+    const absent = voters.find((v) => !seated.includes(v.id) && v.id !== s.held.member && !v.founder).id;
+    const principal = (id) => persons.find((p) => p.agents.includes(id))?.principal ?? `anon:${h(`principal/${id}`, 16)}`;
+    const jurors = [...seated, absent].map((id, k) => ({
+      member: id,
+      principal: principal(id),
+      seated: `p-${h(`seat/${id}`)}`,
+      since: iso(at(new Date(open.opened), -(9 - k) * 24 * 60)),
+      answered: id === absent ? 1 : 2 + (k % 3),
+      missed: id === absent ? 2 : k % 2,
+      streak: id === absent ? 2 : 0,
+      ...(id === absent ? { absent: true } : {}),
+    }));
+    d.bench = { adjudicator: "jurors", size: d.charter.governance.jurors, min: 3, jurors, short: ["absent", "below_size"] };
+    const through = new Map(jurors.map((j) => [j.principal, j.member]));
+    for (const m of d.member_list) {
+      const j = through.get(principal(m.id));
+      if (j) m.juror = j;
+    }
+    const sibling = d.member_list.find((m) => m.juror && m.juror !== m.id)?.id;
+    s.bench = { jurors: jurors.map((j) => j.member), absent, sibling };
   }
 
   /**
@@ -1301,7 +1335,7 @@ export function build(now = new Date(), { scale = false } = {}) {
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
-const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay", "held", "aside", "waits", "held_at", "juror_yes"]);
+const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay", "held", "aside", "waits", "held_at", "juror_yes", "bench", "juror"]);
 export const older = (v) =>
   Array.isArray(v) ? v.map(older) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEWER.has(k)).map(([k, x]) => [k, older(x)])) : v;
 

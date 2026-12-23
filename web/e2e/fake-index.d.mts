@@ -76,6 +76,7 @@ export type FakeSwarm = {
   /** On big, under rules 7's hold: the held member, the case that holds it, the open case short of its hold, a task
    * of the member's that waits, and an open proposal whose tally shows that sets the member's seat aside. */
   held?: { member: string; case: string; short: string; waiting: string; aside?: string };
+  bench?: { jurors: string[]; absent: string; sibling?: string };
 };
 /** A log its fake host serves: each entry's message in its exact bytes, and its checkpoint at a size, signed by its host
  * and cosigned by its witness, of this log or of the one `origin` names. */

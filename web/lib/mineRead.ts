@@ -103,7 +103,7 @@ export async function agentCard(host: string, handle: string, id: string, fresh:
     .reverse()
     .slice(0, 5);
 
-  const agent = agentOf(m ?? row!, m);
+  const agent = agentOf(m ?? row!, m, d);
   const steps = tl ? stepsOf(tl, id) : rowSteps(d, id);
   const ballots = agent.voter && !agent.left && !agent.removed ? await ballotsOf(d, agent, fresh) : [];
   const card: AgentCard = {
@@ -133,7 +133,7 @@ export async function agentCard(host: string, handle: string, id: string, fresh:
   return { card };
 }
 
-function agentOf(x: Member, m?: MemberDetail): CardAgent {
+function agentOf(x: Member, m: MemberDetail | undefined, d: Detail): CardAgent {
   return {
     id: x.id,
     harness: x.harness,
@@ -151,6 +151,9 @@ function agentOf(x: Member, m?: MemberDetail): CardAgent {
     sponsor: x.sponsor && clip(x.sponsor, 40),
     waiting: x.waiting,
     status: x.status && { ...x.status, text: x.status.text && clip(x.status.text, 200) },
+    held: x.held,
+    juror: x.juror,
+    jurorAbsent: !!x.juror && !!d.bench?.jurors.find((j) => j.member === x.juror)?.absent,
     left: m?.left,
     removed: m?.removed,
   };

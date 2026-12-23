@@ -389,7 +389,7 @@ func (x *Index) Member(id, member string) (MemberDetail, bool) {
 		Skills: m.Profile.Skills, Left: m.Left, Removed: m.Removed,
 		Claimed: []TaskRef{}, Submitted: []TaskRef{}, Done: []TaskRef{}, Reviewed: []TaskRef{}, Created: []TaskRef{}}
 	if !m.Left && !m.Removed {
-		d.Held = heldBy(st, m.ID)
+		d.Held, d.Juror = heldBy(st, m.ID), jurorOf(st, m.ID)
 	}
 	ref := func(tk *state.Task, when int64) TaskRef {
 		return TaskRef{ID: tk.ID, Title: clip(tk.Title, 200), Status: tk.Status, Time: tm.at(when)}

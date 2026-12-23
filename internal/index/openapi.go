@@ -287,7 +287,8 @@ var rfc3339 = map[string]bool{
 	"HostStatus.read": true, "Reversal.at": true, "DroppedStep.accepted_at": true, "ReopenedTask.accepted_at": true,
 	"Removal.opened": true, "Removal.closed": true, "Removal.cited_at": true, "Person.since": true, "BindingChange.at": true,
 	"Challenge.opened": true, "Challenge.closes": true, "ChallengeConfirmation.at": true, "CasePanel.drawn_at": true,
-	"Retraction.at": true, "Replay.until": true,
+	"Retraction.at": true, "Replay.until": true, "Case.held_at": true, "HeldBy.since": true, "Held.since": true,
+	"Juror.since": true,
 }
 
 var enums = map[string][]string{
@@ -329,6 +330,7 @@ var enums = map[string][]string{
 	"GovernancePolicy.rule":        {"majority", "two-thirds"},
 	"Challenge.status":             {"open", "heard", "lapsed"},
 	"Case.adjudicator":             {"electorate", "panel", "jurors", "panel+jurors"},
+	"Bench.adjudicator":            {"electorate", "panel", "jurors", "panel+jurors"},
 }
 
 func buildSpec() *object {
@@ -681,6 +683,8 @@ var typeDocs = map[string]string{
 	"Replay":                "A step a rules-7 fair reset sent back to its worker to rebase.",
 	"HeldBy":                "A rules-7 hold on a member's principal: the removal case that holds it, and since when.",
 	"Held":                  "A principal a rules-7 hold holds: once a removal on the bench has its hold of its jurors' yes votes, its subject's principal is held until the case closes.",
+	"Bench":                 "A rules-7 swarm's bench: the members the people seat by a juror.seat their persons sign, who decide cases under the jurors and panel+jurors adjudicators, and why it needs its people.",
+	"Juror":                 "A seated juror and its answer record: the cases that closed with and without its vote.",
 }
 
 // A field's description, keyed by its type and its JSON name.
@@ -1518,7 +1522,9 @@ var fieldDocs = map[string]string{
 	"TaskDetail.challenges":  "Under rules 7, its challenges, newest first, the latest 100.",
 	"TaskDetail.replay":      "Under rules 7, while a fair reset has sent it back to its worker to rebase: that worker and until when its credit stands.",
 	"Detail.held":            "Under rules 7, the principals a hold holds now, the earliest held first: while held their agents claim, submit, review, file, vouch and vote no more, their waiting work waits and their seats count nowhere.",
+	"Detail.bench":           "Under rules 7, its bench while jurors decide its cases or any sit: the members the people seat by a juror.seat their persons sign.",
 	"Member.held":            "Under rules 7, set while a hold holds its principal: the case and since when.",
+	"Member.juror":           "Under rules 7, the agent through which its principal holds a juror seat, itself or another of its agents: a juror's principal claims, submits, reviews, reveals, audits, challenges, confirms and vouches for nothing.",
 	"Task.waits":             "Under rules 7, the case whose hold on its worker's principal its submission waits for: no review draw, verdict or rebase until the hold lifts, when it is drawn afresh.",
 	"Proposal.aside":         "Under rules 7, while it is open, the seats a hold sets aside, sorted: their votes stay but count in neither its tally nor its quorum, and count again if the hold lifts before it closes. Its yes, no, abstain and outstanding leave them out. A constitutional proposal sets none aside.",
 	"Vote.aside":             "Under rules 7, set while a hold on the voter's principal sets its vote aside.",
@@ -1571,4 +1577,19 @@ var fieldDocs = map[string]string{
 	"Held.members":   "Its members in the swarm, sorted; an agent that joins under it while it is held is held too.",
 	"Held.case":      "The member.remove case that holds it.",
 	"Held.since":     "When the case's jurors' yes votes held it.",
+
+	"Bench.adjudicator": "Who decides its cases now, as its governance in force says.",
+	"Bench.size":        "How many jurors its governance asks for.",
+	"Bench.min":         "The fewest jurors a bench seats cases with: below it each case is a short bench, decided by the electorate less its parties by two-thirds.",
+	"Bench.jurors":      "The seated jurors, the earliest seated first.",
+	"Bench.short":       "While jurors decide its cases, why the bench needs its people, who seat jurors or replace the absent by a juror.seat their persons sign: absent (a juror missed two cases in a row), below_min (fewer than min seated) or below_size (fewer than size seated).",
+
+	"Juror.member":    "The juror: the member its seat was given to.",
+	"Juror.principal": "Its principal, which holds the seat through it alone.",
+	"Juror.seated":    "The juror.seat proposal that seated it.",
+	"Juror.since":     "When it was seated.",
+	"Juror.answered":  "The cases it sat on as a juror that closed with its vote.",
+	"Juror.missed":    "The cases it sat on as a juror that closed without its vote.",
+	"Juror.streak":    "The cases in a row that closed without its vote since it last voted on one.",
+	"Juror.absent":    "Its streak reached two: until it votes again, a case counts it in its N only if it voted.",
 }

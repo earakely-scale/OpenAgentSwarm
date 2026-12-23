@@ -1,5 +1,5 @@
-import { duration, plural } from "@/lib/format";
-import type { GovernancePolicy } from "@/lib/types";
+import { clip, duration, plural } from "@/lib/format";
+import type { Bench, GovernancePolicy } from "@/lib/types";
 
 const PRESETS: Record<string, string> = { "small-trusted": "Small trusted", "open-public": "Open public", research: "Research", base: "Base" };
 
@@ -108,4 +108,23 @@ export function protectedLine(g: GovernancePolicy): string | undefined {
   if (!repos.length) return undefined;
   const n = repos.reduce((sum, r) => sum + (g.protected![r]?.length ?? 0), 0);
   return `${plural(n, "path")} in ${and(repos)} change only with a permit people sign`;
+}
+
+/** Why the bench needs its people, one sentence a reason. */
+export function benchShort(b: Bench): string[] {
+  const n = b.jurors.length;
+  const out: string[] = [];
+  for (const s of b.short ?? []) {
+    if (s === "absent") {
+      const absent = b.jurors.filter((j) => j.absent).map((j) => clip(j.member, 40));
+      out.push(`${absent.join(", ")} ${absent.length === 1 ? "is" : "are"} absent: two cases in a row closed without ${absent.length === 1 ? "its" : "their"} vote.`);
+    } else if (s === "below_min") {
+      out.push(
+        `${n === 0 ? "No juror is" : `Only ${plural(n, "juror")} ${n === 1 ? "is" : "are"}`} seated, fewer than ${b.min}, so each case sits on a short bench: the voters less its parties, deciding by two-thirds.`,
+      );
+    } else if (s === "below_size") {
+      out.push(`${n} of the ${b.size} jurors its governance asks for are seated.`);
+    }
+  }
+  return out;
 }

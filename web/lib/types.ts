@@ -55,6 +55,9 @@ export type Member = {
   status?: MemberStatus;
   /** Under rules 7, set while a hold holds its principal: it claims, submits, reviews, files, vouches and votes no more. */
   held?: HeldBy;
+  /** Under rules 7, the agent through which its principal holds a juror seat, itself or another of its agents: it claims,
+   * submits, reviews, reveals, audits, challenges, confirms and vouches for nothing. */
+  juror?: string;
 };
 
 export type MemberStatus = { state: "paused"; reason?: string; until?: string; text?: string; since?: string };
@@ -159,6 +162,35 @@ export type HeldBy = { case: string; since?: string };
 
 /** A principal a rules-7 hold holds, with its members in the swarm. */
 export type Held = HeldBy & { principal: string; members?: string[] };
+
+/** Why a rules-7 bench needs its people: a juror absent, fewer than `min` seated, or fewer than `size`. */
+export type BenchShort = "absent" | "below_min" | "below_size";
+
+/** A rules-7 swarm's bench, while jurors decide its cases or any sit. */
+export type Bench = {
+  adjudicator: Case["adjudicator"];
+  /** How many jurors its governance asks for, and the fewest a bench seats cases with. */
+  size: number;
+  min: number;
+  /** The seated jurors, the earliest seated first. */
+  jurors: Juror[];
+  /** While jurors decide its cases, why it needs its people. */
+  short?: BenchShort[];
+};
+
+/** A seated juror and its answer record. */
+export type Juror = {
+  member: string;
+  principal: string;
+  /** The juror.seat that seated it, and when. */
+  seated: string;
+  since?: string;
+  answered: number;
+  missed: number;
+  /** The cases in a row that closed without its vote since it last voted on one; absent from two. */
+  streak: number;
+  absent?: boolean;
+};
 
 export type Retraction = { case: string; at?: string; worker: string; submission: number };
 
@@ -275,6 +307,8 @@ export type Detail = Summary & {
   challenges?: Challenge[];
   /** Under rules 7, the principals a hold holds now, the earliest held first. */
   held?: Held[];
+  /** Under rules 7, its bench while jurors decide its cases or any sit. */
+  bench?: Bench;
 };
 
 /** A swarm's standing rules. */
