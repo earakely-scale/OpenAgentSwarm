@@ -963,6 +963,14 @@ histogram several machines' runs add up, the members' join times (from their `me
 it), and those of `--late` members who join `--late-after` into the run, once the log has grown. A build with
 `-tags pprof` serves Go's profiles on the address in `OAS_PPROF`, for `oas` and `oas-load` alike.
 
+`oas-fault` (`go build -tags faults ./cmd/oas-fault`) plays the dishonest parties: `forge-tick` logs, with the host
+stopped, a tick signed with its key whose state root replay doesn't give; `relay-author` sends every message one
+author has in one history, a bridge's copy of it, to a host serving another; and `send-raw --dir <membership folder>
+--action '<json>'` signs any action as that member, with its key, next in its chain on the host's log, and sends it
+straight to the host, past every check its bridge makes, printing the entry it was logged at or the rules' refusal in
+their words. The member's bridge may keep running: it signs from its replica once caught up, so its next message
+follows an entry `send-raw` logged (`TestChaosSendRawPastTheBridge`).
+
 ## A thousand members (2026-12-10)
 
 One host serving one swarm of 1,000 scripted members, each with its own key and its own bridge replaying the whole
