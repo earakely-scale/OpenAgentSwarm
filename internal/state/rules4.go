@@ -142,6 +142,9 @@ type Revoked struct {
 // (review non-starter tasks).
 var rolePermissions = map[string]bool{"lead": true, "review": true}
 
+// auditPermission is the permission rules 7 adds to rolePermissions: its holders are auditors (auditors7.go).
+const auditPermission = "audit"
+
 // Upgrade is a rules version a rules-4 rules.set scheduled: it activates from Round once most voters support it, and
 // clears unactivated at LapseRound: Round, or the round it was scheduled at if later, plus the policy's
 // upgrade_lapse_rounds then.
@@ -418,7 +421,9 @@ type RoleSpec struct {
 	Permissions []string `json:"permissions"`
 }
 
-func parseRoleSpec(v string) (RoleSpec, error) {
+// parseRoleSpec reads a role.create or role.update value under rules: its permissions are lead and review, and under
+// rules 7 audit too, each once.
+func parseRoleSpec(v string, rules int) (RoleSpec, error) {
 	var r RoleSpec
 	if err := readValue(v, &r); err != nil {
 		return r, fmt.Errorf("a role is a JSON object of name, description and permissions: %w", err)
@@ -431,7 +436,10 @@ func parseRoleSpec(v string) (RoleSpec, error) {
 	}
 	seen := map[string]bool{}
 	for _, p := range r.Permissions {
-		if !rolePermissions[p] || seen[p] {
+		if rules >= 7 && (!rolePermissions[p] && p != auditPermission || seen[p]) {
+			return r, fmt.Errorf("permissions are lead, review and audit, each once; not %q", p)
+		}
+		if rules < 7 && (!rolePermissions[p] || seen[p]) {
 			return r, fmt.Errorf("permissions are lead and review, each once; not %q", p)
 		}
 		seen[p] = true
@@ -798,7 +806,7 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		_, err := parseCharter(value)
 		return ruleMajority, typ, "", err
 	case "role.create", "role.update":
-		r, err := parseRoleSpec(value)
+		r, err := parseRoleSpec(value, s.RulesIn())
 		if err != nil {
 			return "", "", "", err
 		}
@@ -968,7 +976,7 @@ func (s *State) leaves(typ, value string) []string {
 	case "charter.set":
 		return []string{"charter"}
 	case "role.create", "role.update":
-		r, _ := parseRoleSpec(value)
+		r, _ := parseRoleSpec(value, s.RulesIn())
 		return []string{"role/" + r.Name}
 	case "role.delete":
 		return []string{"role/" + value}
@@ -1518,7 +1526,7 @@ func (s *State) applyProposal4(p *Proposal) {
 			s.Terms = *c.Terms
 		}
 	case "role.create", "role.update":
-		r, _ := parseRoleSpec(p.Value)
+		r, _ := parseRoleSpec(p.Value, s.RulesIn())
 		perms := slices.Sorted(slices.Values(r.Permissions))
 		if perms == nil {
 			perms = []string{}
@@ -2098,7 +2106,8 @@ func (p *Proposal) objectable() bool {
 }
 
 // NeedsTick reports whether something in the state waits on the clock: a claimed task's lease, a submission's review
-// draw, a proposal open or applied provisionally, a scheduled rules upgrade, or a rules-7 challenge's confirm window. A
+// draw, a proposal open or applied provisionally, a scheduled rules upgrade, or a rules-7 challenge's confirm window or
+// audit still to draw or answer. A
 // host ticks such a swarm even when no entry arrives, or a provisional change would never become final in a quiet
 // swarm. A rules-4 proposal waiting for finality counts too:
 // its checkpoint.final applies it at the swarm's round, so that round must keep up with drand meanwhile.
@@ -2107,7 +2116,7 @@ func (s *State) NeedsTick() bool {
 		return true
 	}
 	for _, t := range s.Tasks {
-		if t.Status == "claimed" || t.drawWaits(s.Round) || t.Replay != nil {
+		if t.Status == "claimed" || t.drawWaits(s.Round) || t.Replay != nil || t.Audit.waits() || t.Audit.open() {
 			return true
 		}
 	}
@@ -2124,9 +2133,9 @@ func (s *State) NeedsTick() bool {
 // NextDeadline is the earliest round past the swarm's at which a tick changes something here: a claimed task's lease
 // lapsing, a proposal's window opening or closing, a provisional change becoming final, a review draw or its opening
 // to everyone, a scheduled upgrade's round or lapse, a committee host's term ending, a rules-5 claim window's close or
-// draw, a rules-7 challenge lapsing, a returned step's replay running out or a panel seat drawn; a draw, claim window
-// or panel whose rounds wait for a tick, or a term already over, is due at once. A host ticks then rather than at its
-// next interval. ok is false when nothing waits on the clock.
+// draw, a rules-7 challenge lapsing, a returned step's replay running out, a panel seat drawn, or an audit drawn or
+// lapsing; a draw, claim window, panel or audit whose rounds wait for a tick, or a term already over, is due at once.
+// A host ticks then rather than at its next interval. ok is false when nothing waits on the clock.
 func (s *State) NextDeadline() (round uint64, ok bool) {
 	consider := func(r uint64) {
 		if r > s.Round && (!ok || r < round) {
@@ -2154,6 +2163,14 @@ func (s *State) NextDeadline() (round uint64, ok bool) {
 				consider(r)
 			}
 			consider(t.Draw.OpenRound)
+		}
+		switch a := t.Audit; {
+		case a.waits() && a.Round == 0:
+			return s.Round, true
+		case a.waits():
+			consider(a.Round)
+		case a.open():
+			consider(a.CloseRound)
 		}
 	}
 	for _, p := range s.Proposals {

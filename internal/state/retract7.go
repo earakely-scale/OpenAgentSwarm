@@ -96,13 +96,21 @@ func (s *State) challenge(index int64, id string, mem *Member, act proto.Action)
 	if err := checkEvidence(c.Evidence, index, 1); err != nil {
 		return c.Task, "", err
 	}
+	return s.fileChallenge(index, id, mem, c.Task, c.Evidence)
+}
+
+// fileChallenge is task.challenge's filing by mem of task, citing evidence already checked: it opens the challenge,
+// and its case at once when retract.k is 1, or says why it can't, changing nothing then. It returns the task and the
+// challenge.
+func (s *State) fileChallenge(index int64, id string, mem *Member, task string, evidence []int64) (string, string,
+	error) {
 	k := s.retractOn()
 	if k == nil {
-		return c.Task, "", errors.New("retraction is off: policy.governance's retract.k is 0")
+		return task, "", errors.New("retraction is off: policy.governance's retract.k is 0")
 	}
-	t := s.Tasks[c.Task]
+	t := s.Tasks[task]
 	if t == nil {
-		return "", "", fmt.Errorf("no task %q", c.Task)
+		return "", "", fmt.Errorf("no task %q", task)
 	}
 	if err := s.challengeable(t); err != nil {
 		return t.ID, "", err
@@ -120,7 +128,7 @@ func (s *State) challenge(index int64, id string, mem *Member, act proto.Action)
 	if _, dup := s.Challenges[cid]; dup {
 		return t.ID, "", errors.New("challenge id collision")
 	}
-	ch := &Challenge{Task: t.ID, By: mem.ID, Evidence: c.Evidence, Round: s.Round,
+	ch := &Challenge{Task: t.ID, By: mem.ID, Evidence: evidence, Round: s.Round,
 		CloseRound: satAdd(s.Round, k.ConfirmRounds), Status: "open"}
 	if k.K <= 1 {
 		pid, err := s.openCase(index, id, ch)
@@ -358,14 +366,14 @@ func (s *State) retract(p *Proposal) (conflict string) {
 }
 
 // unaccept takes back t's accept, as a reset or a retraction does: its worker's accepted count and the credit it gave,
-// and t open again with its claim, submission, reviewer and draw cleared. A challenge of t still open lapses, so none
-// outlives the submission it was about, and a repair taken back is owed again.
+// and t open again with its claim, submission, reviewer, draw and audit cleared. A challenge of t still open lapses, so
+// none outlives the submission it was about, and a repair taken back is owed again.
 func (s *State) unaccept(t *Task) {
 	s.touchTask(t)
 	s.takeBack(t.Submission.By, t.ID)
 	t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Submission, t.Reviewer, t.Rebase, t.SendBacks =
 		"open", "", 0, 0, nil, "", false, 0
-	t.Draw = nil
+	t.Draw, t.Audit = nil, nil
 	s.lapse(func(c *Challenge) bool { return c.Task == t.ID })
 	if t.Repairs != "" {
 		s.owe(t)

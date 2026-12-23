@@ -25,8 +25,7 @@ type Hold struct {
 func (s *State) held(principal string) bool { return s.Holds[principal] != nil }
 
 // heldRefuses lists the kinds a held principal's agents don't send (HeldInert). vote.cast is refused but on a
-// constitutional proposal (heldVote). task.audit is rules 7's auditors' kind, not built yet: until it is, the rules
-// keep it as an unknown kind, but not from a held principal, as not from a juror.
+// constitutional proposal (heldVote). An audit drawn to a held auditor lapses without the cost (auditors7.go).
 func heldRefuses(kind string) bool {
 	switch kind {
 	case "task.claim", "task.submit", "task.review", "task.reveal", "task.create", "repo.create", "proposal.create",

@@ -245,7 +245,7 @@ func (t *Task) drawWaits(round uint64) bool {
 }
 
 // NextForced is the earliest round no tick may pass, and what is due then: a review draw's task, under rules 5 a claim
-// window's task, or under rules 7 a panel draw's case; 0 and "" when none is.
+// window's task, or under rules 7 a panel draw's case or an audit draw's task; 0 and "" when none is.
 func (s *State) NextForced() (round uint64, what string) {
 	round, what = s.NextDraw()
 	if r, w := s.NextWindowRound(); w != "" && (what == "" || r < round) {
@@ -254,11 +254,15 @@ func (s *State) NextForced() (round uint64, what string) {
 	if r, p := s.NextPanelDraw(); p != "" && (what == "" || r < round) {
 		round, what = r, p
 	}
+	if r, t := s.NextAuditDraw(); t != "" && (what == "" || r < round) {
+		round, what = r, t
+	}
 	return round, what
 }
 
 // TickRound is the round a host whose drand reads latest ticks at next: the earliest pending draw round, under rules 5
-// claim window round or under rules 7 panel draw round, if latest is past it, since no tick may pass one, else latest.
+// claim window round or under rules 7 panel or audit draw round, if latest is past it, since no tick may pass one,
+// else latest.
 func (s *State) TickRound(latest uint64) uint64 {
 	if next, what := s.NextForced(); what != "" && next < latest {
 		return next

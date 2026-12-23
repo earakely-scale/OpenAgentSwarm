@@ -44,7 +44,8 @@ import (
 // retracted task open again, juror.seat open, passed, applied, rejected and conflicted, juror.unseat open, passed,
 // applied and rejected, jurors seated, member.remove cases filed, by a juror too, open, passed, applied, rejected
 // and unheard, on a short bench too, and a dismissal on file. No seed of the first 2,400 seats a removal on a bench, so
-// none reaches a hold: the hold group's random vectors (randomHold) do.
+// none reaches a hold: the hold group's random vectors (randomHold) do. Nor does a random log name audit in a role, so
+// none reaches an auditor: the audit group's random vectors (randomAudit) do.
 var (
 	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
 	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
@@ -68,7 +69,7 @@ type vectorGroup struct {
 // groupDirs are the groups written in a folder of their own under state<rules>/, by name: rules 7's pieces.
 var groupDirs = map[string]string{"people": "people", "constitutional": "constitutional", "governance": "governance",
 	"retract": "retract", "reset": "reset", "jurors": "jurors", "panels": "panels", "refile": "refile",
-	"hold": "hold"}
+	"hold": "hold", "audit": "audit"}
 
 // file is where the group is written, under the conformance root.
 func (g vectorGroup) file() string {
@@ -192,6 +193,13 @@ func vectorGroups() []vectorGroup {
 			"afresh or sent back to rebase at the lift, its sealed verdicts withheld without the cost, the draws " +
 			"that pass it over, its seats set aside and back, the lifts, two removals of one principal, a hold a " +
 			"lift brings about, and a fair reset's step whose worker is held"},
+		{"audit", 7, auditVectors, "rules 7's auditors: the audit permission under rules 6 and 7, an auditor's " +
+			"principal's claims and submissions refused and its claims and bids released as its grant becomes " +
+			"final or a role.update gives its role audit, a released claim's runner-up, a send-back to an auditor's " +
+			"agent, the accepts drawn for and not, the tick that fixes a draw and none past it, the coin at permille " +
+			"and one above, the candidates, task.audit's answers and refusals, the last round to answer and the " +
+			"lapse, a fail's challenge under retract.k 2 and 1 and a fail that stands alone, lapses that cost " +
+			"nothing, accepts taken back, a revoked auditor answering, and random audits while members work"},
 	}
 }
 
@@ -490,7 +498,7 @@ func TestStateVectors45Current(t *testing.T) {
 	}
 	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6", "state7/people",
 		"state7/constitutional", "state7/governance", "state7/retract", "state7/reset", "state7/jurors",
-		"state7/panels", "state7/refile", "state7/hold"); err != nil {
+		"state7/panels", "state7/refile", "state7/hold", "state7/audit"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -531,7 +539,7 @@ func TestStateVectors45(t *testing.T) {
 	var paths []string
 	for _, dir := range []string{"state4", "state5", "state6", "state7/people", "state7/constitutional",
 		"state7/governance", "state7/retract", "state7/reset", "state7/jurors", "state7/panels", "state7/refile",
-		"state7/hold"} {
+		"state7/hold", "state7/audit"} {
 		p, err := filepath.Glob(filepath.Join(vectorRoot, dir, "*.json"))
 		if err != nil || len(p) == 0 {
 			t.Fatalf("no state vectors under %s/%s (%v)", vectorRoot, dir, err)
@@ -570,12 +578,13 @@ func TestStateVectors45(t *testing.T) {
 		if f.Kind == "state-log" {
 			f.Vectors = []stateLogVector{{Name: "", Swarm: f.Swarm, Entries: f.Entries, FinalState: f.FinalState}}
 		}
-		hold := filepath.Base(filepath.Dir(path)) == "hold"
+		dir := filepath.Base(filepath.Dir(path))
+		quarter := dir == "hold" || dir == "audit"
 		for i, l := range f.Vectors {
 			if quick && strings.Contains(l.Name, "/random ") {
 				continue
 			}
-			if raceEnabled && hold && i%4 != 2 { // TestHold7Vectors runs the logs i%4 == 0 under -race
+			if raceEnabled && quarter && i%4 != 2 { // TestHold7Vectors and TestAudit7Vectors run i%4 == 0 there
 				continue
 			}
 			func() {
