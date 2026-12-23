@@ -330,6 +330,16 @@ func nextOwn(t *testing.T, b *Bridge, key []byte, action map[string]any) (proto.
 	return signAs(t, swarm, b.cfg.Agent, key, n, prev, action)
 }
 
+// nextOwnPost signs a post of text as the bridge's member's next message, chained after its last entry.
+func nextOwnPost(t *testing.T, b *Bridge, key []byte, text string) (proto.Message, string) {
+	t.Helper()
+	b.mu.Lock()
+	mem := b.st.Members[b.cfg.Agent]
+	n, prev, swarm := mem.N+1, mem.Last, b.st.SwarmID
+	b.mu.Unlock()
+	return signText(t, swarm, b.cfg.Agent, key, n, prev, map[string]any{"oas": "msg.post"}, text)
+}
+
 // member is another member of the rig's swarm, which sends to the old host itself.
 type member struct {
 	t    *testing.T
@@ -934,5 +944,113 @@ func TestAQueuedSubmissionTakesItsFileToTheNewHost(t *testing.T) {
 	}
 	if logged := entriesOf(t, x.nextURL(), base+1); len(logged) != 1 || logged[0].ID != sub.ID {
 		t.Fatalf("the new host logged %d entries after the exit, not the submission alone", len(logged))
+	}
+}
+
+// TestAnAckFromBeforeAnExitIsForgotten queues a post of the founder's that the old host acknowledges and logs while the
+// bridge can't see its entries, then follows an exit to the standby from a base before it. The new host has another
+// entry at the index the old one acknowledged, and nothing of the post: the bridge must send it to the new host, not
+// hold the old host's acknowledgement against the new one and find it logging another entry there.
+func TestAnAckFromBeforeAnExitIsForgotten(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	x := newExitRig(t)
+	b, err := Open(x.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.RelayAfter = 20 * time.Second
+	if err := b.catchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	base := b.EntryCount()
+	b.mu.Lock()
+	root, err := b.tree.Root(base)
+	b.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	post, id := nextOwnPost(t, b, x.founder, "a post")
+	queue(t, b, post, id)
+	x.oldBlind.Store(true)
+	if err := flush(ctx, b); err == nil {
+		t.Fatal("the post went though the bridge can't see the host log it")
+	}
+	b.mu.Lock()
+	acked := b.pending != nil && !b.pending.acked.IsZero()
+	b.mu.Unlock()
+	if !acked {
+		t.Fatalf("the old host's acknowledgement isn't held: %s", held(b))
+	}
+	x.oldBlind.Store(false)
+	b.tryRepoint(ctx, x.exitAt(base, root))
+	for i := 0; i < 5 && held(b) != "nothing"; i++ {
+		flush(ctx, b)
+	}
+	var logged []string
+	for _, e := range entriesOf(t, x.nextURL(), base+1) {
+		logged = append(logged, e.ID)
+	}
+	alarms, _ := b.Status()["open_alarms"].([]string)
+	if len(logged) != 1 || logged[0] != id {
+		t.Fatalf("the new host logged %v, want [%s]; the bridge holds %s; alarms %q", logged, id, held(b), alarms)
+	}
+	for _, a := range alarms {
+		if strings.Contains(a, "another entry") {
+			t.Fatalf("an alarm holds the old host's acknowledgement against the new one: %s", a)
+		}
+	}
+}
+
+// TestAHostThatLogsAnotherEntryWhereItAckedIsntWaitedOn has the host acknowledge a queued post of the founder's at the
+// log's next index without logging it, then log alice's join there. The bridge mustn't wait RelayAfter for a post the
+// host's own log shows it didn't take: it raises the alarm and posts the post to the relay at once, and sends it again
+// from there until the host logs it.
+func TestAHostThatLogsAnotherEntryWhereItAckedIsntWaitedOn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	x := newExitRig(t)
+	b, err := Open(x.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.RelayAfter = 20 * time.Second
+	if err := b.catchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	post, id := nextOwnPost(t, b, x.founder, "a post")
+	queue(t, b, post, id)
+	at := b.EntryCount()
+	x.fakeAck.Store(at)
+	if err := flush(ctx, b); err == nil {
+		t.Fatal("the post went though the host didn't log it")
+	}
+	x.fakeAck.Store(0)
+	x.join(ctx, t, "alice")
+	flush(ctx, b)
+	b.mu.Lock()
+	relayed := b.pending != nil && b.pending.id == id && b.pending.relayIndex >= 0
+	b.mu.Unlock()
+	if !relayed {
+		t.Fatalf("the post isn't on the relay once the host logged another entry where it acknowledged it: %s", held(b))
+	}
+	alarms, _ := b.Status()["open_alarms"].([]string)
+	want := fmt.Sprintf("another entry at index %d", at)
+	if !strings.Contains(strings.Join(alarms, "\n"), want) {
+		t.Fatalf("no alarm says %q: %q", want, alarms)
+	}
+	for i := 0; i < 5 && held(b) != "nothing"; i++ {
+		flush(ctx, b)
+	}
+	seen := 0
+	for _, e := range entriesOf(t, x.url, at) {
+		if e.ID == id {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("the host logged the post %d times, want once; the bridge holds %s", seen, held(b))
 	}
 }
