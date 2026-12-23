@@ -9,6 +9,7 @@ import (
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -24,7 +25,8 @@ import (
 
 // exitRig is a swarm on a host with a relay and a standby that takes it over by exit: the founder's membership folder,
 // and the standby's own host, which serves the swarm once imported. While blind is set the standby's host serves no
-// entries: it logs what it is sent, and the bridge can't see it.
+// entries: it logs what it is sent, and the bridge can't see it. oldBlind does the same to the old host, and while
+// oldDown or relayDown is set the old host or the relay answers nothing but an error.
 type exitRig struct {
 	t           *testing.T
 	dir         string
@@ -37,6 +39,9 @@ type exitRig struct {
 	blind       atomic.Bool
 	blindOnSend atomic.Bool  // set blind once the standby's host is sent a message
 	sentToNext  atomic.Int32 // messages sent to the standby's host
+	oldBlind    atomic.Bool
+	oldDown     atomic.Bool
+	relayDown   atomic.Bool
 }
 
 func newExitRig(t *testing.T) *exitRig {
@@ -52,7 +57,14 @@ func newExitRig(t *testing.T) *exitRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	relaySrv := httptest.NewServer(rl.Handler())
+	relays := rl.Handler()
+	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if x.relayDown.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		relays.ServeHTTP(w, req)
+	}))
 	t.Cleanup(relaySrv.Close)
 
 	// The standby's host is up before the swarm, so the genesis can name it.
@@ -79,6 +91,11 @@ func newExitRig(t *testing.T) *exitRig {
 	x.standby = state.Standby{Name: "standby-b", URL: nextSrv.URL, Key: nextKey, VKey: nextVKey}
 
 	oldSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if x.oldDown.Load() || x.oldBlind.Load() && req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path,
+			"/entries") {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
 		x.old.Handler().ServeHTTP(w, req)
 	}))
 	t.Cleanup(oldSrv.Close)
@@ -183,10 +200,10 @@ func (x *exitRig) nextURL() string { return x.standby.URL + "/s/" + x.handle }
 
 // TestAnExitSendsAgainEveryMessageFromAfterTheBase follows an exit to the standby's host with three posts of the
 // founder's to send again there: posts the old host logged after the exit's base (the repoint sends them), or posts
-// logged on a host a carry went back from (resendCarried sends them). The new host logs the first post sent but shows
-// it late, so the bridge relays it. Every post must reach the new host's log, in the order sent: the later two wait
-// behind the relayed one and follow it once it is logged. The bridge used to send them one at a time and stop at the
-// first that went to the relay, and nothing ever sent the other two again.
+// logged on a host a carry went back from (resendCarried sends them). The new host logs the first post sent but doesn't
+// show it at first. Every post must reach the new host's log, in the order sent: the later two wait behind the first
+// and follow it once a later pass finds it logged. The bridge used to send them one at a time and stop at the first
+// the host didn't show in time, which went to the relay, and nothing ever sent the other two again.
 func TestAnExitSendsAgainEveryMessageFromAfterTheBase(t *testing.T) {
 	for _, carried := range []bool{false, true} {
 		name := "after the base"
@@ -275,5 +292,524 @@ func TestAnExitSendsAgainEveryMessageFromAfterTheBase(t *testing.T) {
 					x.sentToNext.Load(), logged, sent)
 			}
 		})
+	}
+}
+
+// signAs signs action as author's message at chain position n after prev, in swarm's thread.
+func signAs(t *testing.T, swarm, author string, key []byte, n uint64, prev string, action map[string]any) (proto.Message,
+	string) {
+	t.Helper()
+	return signText(t, swarm, author, key, n, prev, action, "")
+}
+
+// signText is signAs for a message with text.
+func signText(t *testing.T, swarm, author string, key []byte, n uint64, prev string, action map[string]any,
+	text string) (proto.Message, string) {
+	t.Helper()
+	m, err := proto.NewMessage(swarm, action, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Sign(&m, proto.Meta{Swarm: swarm, Author: author, N: n, Prev: prev}, key); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := proto.ID(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m, id
+}
+
+// nextOwn signs action as the bridge's member's next message, chained after its last entry, as Send would.
+func nextOwn(t *testing.T, b *Bridge, key []byte, action map[string]any) (proto.Message, string) {
+	t.Helper()
+	b.mu.Lock()
+	mem := b.st.Members[b.cfg.Agent]
+	n, prev, swarm := mem.N+1, mem.Last, b.st.SwarmID
+	b.mu.Unlock()
+	return signAs(t, swarm, b.cfg.Agent, key, n, prev, action)
+}
+
+// member is another member of the rig's swarm, which sends to the old host itself.
+type member struct {
+	t    *testing.T
+	x    *exitRig
+	name string
+	key  []byte
+	n    uint64
+	last string
+}
+
+// join has name join the rig's swarm.
+func (x *exitRig) join(ctx context.Context, t *testing.T, name string) *member {
+	t.Helper()
+	mb := &member{t: t, x: x, name: name, key: proto.NewKey()}
+	mb.send(ctx, map[string]any{"oas": "member.join", "harness": "test"})
+	return mb
+}
+
+// send signs action as the member's next message and has the old host log it.
+func (mb *member) send(ctx context.Context, action map[string]any) {
+	mb.t.Helper()
+	m, id := signAs(mb.t, mb.x.swarm, mb.name, mb.key, mb.n+1, mb.last, action)
+	if _, err := SendMessage(ctx, http.DefaultClient, mb.x.url, m); err != nil {
+		mb.t.Fatalf("%s's %s: %v", mb.name, action["oas"], err)
+	}
+	mb.n, mb.last = mb.n+1, id
+}
+
+// queue holds m as an exit holds a message it sends again: pending, off the relay, queued now.
+func queue(t *testing.T, b *Bridge, m proto.Message, id string) {
+	t.Helper()
+	p := newPending(m, id, -1)
+	p.queued = time.Now()
+	if err := b.holdPending(p); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// held says which message the bridge sends next, for a test's failure.
+func held(b *Bridge) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pending == nil {
+		return "nothing"
+	}
+	return fmt.Sprintf("%s (relay entry %d, queued %v)", b.pending.id, b.pending.relayIndex, !b.pending.queued.IsZero())
+}
+
+// flush sends the bridge's pending messages once, as the relay loop does.
+func flush(ctx context.Context, b *Bridge) error {
+	b.sendMu.Lock()
+	defer b.sendMu.Unlock()
+	return b.flushPending(ctx)
+}
+
+// TestAQueuedMessageWaitsForWhatItNames holds claims of the founder's as an exit holds the messages it sends again,
+// each of a task another member holds. A message an exit sends again may name what another member's bridge has yet to
+// send again, so the rules' refusal doesn't drop it for a while: each claim waits for the holder's release and goes
+// once that is in, the one the host refused as the one that went to the relay while the host didn't answer. A claim
+// the rules still refuse once that while is past is dropped.
+func TestAQueuedMessageWaitsForWhatItNames(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	x := newExitRig(t)
+	b, err := Open(x.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.RelayAfter = 300 * time.Millisecond
+	var tasks []string
+	for _, title := range []string{"a starter", "another starter"} {
+		res, err := b.Send(ctx, map[string]any{"oas": "task.create", "title": title, "starter": true}, "", nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tasks = append(tasks, state.ShortID("t-", res.ID))
+	}
+	holders := []*member{x.join(ctx, t, "alice"), x.join(ctx, t, "bob")}
+	for i, task := range tasks {
+		holders[i].send(ctx, map[string]any{"oas": "task.claim", "task": task})
+	}
+	if err := b.catchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for i, task := range tasks {
+		relayed, holder := i == 1, holders[i]
+		claim, claimID := nextOwn(t, b, x.founder, map[string]any{"oas": "task.claim", "task": task})
+		queue(t, b, claim, claimID)
+		x.oldDown.Store(relayed)
+		err := flush(ctx, b)
+		x.oldDown.Store(false)
+		if err == nil {
+			t.Fatalf("a claim of a task %s holds went through (relayed: %v)", holder.name, relayed)
+		}
+		if relayed {
+			if b.pending == nil || b.pending.relayIndex < 0 {
+				t.Fatalf("the claim isn't on the relay, though the host didn't answer: %v", err)
+			}
+			flush(ctx, b) // the host answers again, and refuses it
+		}
+		if b.pending == nil || b.pending.id != claimID {
+			t.Fatalf("the claim (relayed: %v) was dropped while %s still might release the task", relayed, holder.name)
+		}
+		holder.send(ctx, map[string]any{"oas": "task.release", "task": task})
+		if err := flush(ctx, b); err != nil {
+			t.Fatalf("the claim (relayed: %v) didn't go once %s released the task: %v", relayed, holder.name, err)
+		}
+		if tk, ok := b.Task(task); !ok || tk.Claimant != "founder" {
+			t.Fatalf("the founder doesn't hold the task: %+v", tk)
+		}
+		if _, err := b.Send(ctx, map[string]any{"oas": "task.release", "task": task}, "", nil, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Past the grace, the rules' refusal is for good.
+	again, againID := nextOwn(t, b, x.founder, map[string]any{"oas": "task.claim", "task": "t-0000000000"})
+	p := newPending(again, againID, -1)
+	p.queued = time.Now().Add(-resendGrace)
+	if err := b.holdPending(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := flush(ctx, b); err != nil || b.pending != nil {
+		t.Fatalf("a claim of no task, held past the grace, wasn't dropped: %v", err)
+	}
+}
+
+// TestFlushingDoesntWaitForTheHost holds a task of the founder's as an exit holds a message it sends again, and has the
+// host log it but not show it. The follow loop and the relay loop send pending messages between their other work, so
+// a pass sends the task once and comes back rather than waiting for the host to show it, and a later pass finds it
+// logged. One the host still doesn't show once RelayAfter is past goes to the relay.
+func TestFlushingDoesntWaitForTheHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	x := newExitRig(t)
+	b, err := Open(x.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := b.catchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, after := range []time.Duration{20 * time.Second, 300 * time.Millisecond} {
+		b.RelayAfter = after
+		before := b.EntryCount()
+		m, id := nextOwn(t, b, x.founder, map[string]any{"oas": "task.create", "title": "a starter", "starter": true})
+		queue(t, b, m, id)
+		x.oldBlind.Store(true)
+		start := time.Now()
+		err := flush(ctx, b)
+		if took := time.Since(start); took > 5*time.Second {
+			t.Fatalf("sending the pending task waited %s for the host to show it", took.Round(time.Second))
+		}
+		if err == nil || b.pending == nil || b.pending.id != id || b.pending.relayIndex >= 0 {
+			t.Fatalf("the task isn't held off the relay while the host doesn't show it: %v", err)
+		}
+		if after < time.Second {
+			time.Sleep(2 * after)
+			flush(ctx, b)
+			if b.pending == nil || b.pending.relayIndex < 0 {
+				t.Fatalf("the task the host doesn't show isn't on the relay once RelayAfter (%s) is past", after)
+			}
+		}
+		x.oldBlind.Store(false)
+		if logged := entriesOf(t, x.url, before); len(logged) != 1 || logged[0].ID != id {
+			t.Fatalf("the host logged %d entries, not the task alone", len(logged))
+		}
+		if err := flush(ctx, b); err != nil || b.pending != nil {
+			t.Fatalf("once the host shows the task, the bridge still holds it: %v", err)
+		}
+	}
+}
+
+// TestARefusalCountsOnlyOnACaughtUpReplica holds a claim of the founder's on the relay, of a task alice holds, and has
+// alice release the task while the host doesn't answer the founder's bridge. Its replica, behind the host, still
+// refuses the claim, but that refusal is stale: the bridge keeps the claim until it catches up, and sends it then.
+func TestARefusalCountsOnlyOnACaughtUpReplica(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	x := newExitRig(t)
+	b, err := Open(x.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.RelayAfter = 300 * time.Millisecond
+	res, err := b.Send(ctx, map[string]any{"oas": "task.create", "title": "a starter", "starter": true}, "", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := state.ShortID("t-", res.ID)
+	alice := x.join(ctx, t, "alice")
+	alice.send(ctx, map[string]any{"oas": "task.claim", "task": task})
+	if err := b.catchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	claim, claimID := nextOwn(t, b, x.founder, map[string]any{"oas": "task.claim", "task": task})
+	if err := b.holdPending(newPending(claim, claimID, 3)); err != nil {
+		t.Fatal(err)
+	}
+	alice.send(ctx, map[string]any{"oas": "task.release", "task": task})
+	x.oldDown.Store(true)
+	flush(ctx, b)
+	x.oldDown.Store(false)
+	if b.pending == nil || b.pending.id != claimID {
+		t.Fatal("the claim was dropped on the refusal of a replica that couldn't catch up with the host")
+	}
+	if err := flush(ctx, b); err != nil {
+		t.Fatalf("the claim didn't go once the bridge caught up: %v", err)
+	}
+	if tk, ok := b.Task(task); !ok || tk.Claimant != "founder" {
+		t.Fatalf("the founder doesn't hold the task: %+v", tk)
+	}
+}
+
+// TestTheAgentIsToldOfEveryMessageADropTakes holds four of the founder's messages chained on the relay, as a rules-5
+// handoff leaves them: a claim of a task that doesn't exist, which the rules refuse; a task; a claim of that task; and
+// a post. Each was signed at the place after the one before it, so once the refused claim is dropped the log can't
+// take the others either, and they go with it. The bridge used to drop them one by one and tell the agent nothing: one
+// alarm must name each, with its relay entry and the start of its text, say why the first was refused, and say the
+// rest must be sent again.
+func TestTheAgentIsToldOfEveryMessageADropTakes(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	x := newExitRig(t)
+	b, err := Open(x.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.RelayAfter = 300 * time.Millisecond
+	if err := b.catchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := b.EntryCount()
+	b.mu.Lock()
+	mem := b.st.Members["founder"]
+	n, prev := mem.N, mem.Last
+	b.mu.Unlock()
+	type sent struct {
+		m    proto.Message
+		id   string
+		kind string
+		text string
+	}
+	var chain []sent
+	add := func(action map[string]any, text string) sent {
+		n++
+		m, id := signText(t, x.swarm, "founder", x.founder, n, prev, action, text)
+		prev = id
+		s := sent{m, id, action["oas"].(string), text}
+		chain = append(chain, s)
+		return s
+	}
+	refused := add(map[string]any{"oas": "task.claim", "task": "t-0000000000"}, "")
+	task := add(map[string]any{"oas": "task.create", "title": "a task", "starter": true}, "the task to do next")
+	add(map[string]any{"oas": "task.claim", "task": state.ShortID("t-", task.id)}, "")
+	add(map[string]any{"oas": "msg.post"}, "after the task")
+	for i, s := range chain {
+		if err := b.holdPending(newPending(s.m, s.id, int64(7+i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.sendMu.Lock()
+	err = b.flushPending(ctx)
+	b.sendMu.Unlock()
+	if err != nil {
+		t.Fatalf("the chain is still held: %v", err)
+	}
+	if b.pending != nil {
+		t.Fatalf("the bridge still holds %s", b.pending.id)
+	}
+	if logged := entriesOf(t, x.url, before); len(logged) != 0 {
+		t.Fatalf("the host logged %d messages signed after the refused claim, at places its drop left open", len(logged))
+	}
+	alarms, _ := b.Status()["open_alarms"].([]string)
+	var dropped string
+	for _, a := range alarms {
+		if strings.Contains(a, refused.id) {
+			dropped = a
+		}
+	}
+	if dropped == "" {
+		t.Fatalf("no alarm tells the agent its %d messages were dropped: %q", len(chain), alarms)
+	}
+	for i, s := range chain {
+		for _, want := range []string{s.kind + " " + s.id, fmt.Sprintf("relay entry %d", 7+i), s.text} {
+			if !strings.Contains(dropped, want) {
+				t.Fatalf("the alarm doesn't name %q of the dropped %s: %s", want, s.id, dropped)
+			}
+		}
+	}
+	for _, want := range []string{"t-0000000000", "signed after it", "send them again"} {
+		if !strings.Contains(dropped, want) {
+			t.Fatalf("the alarm doesn't say %q: %s", want, dropped)
+		}
+	}
+}
+
+// TestAnExitQueuesItsMessagesBeforeOnesSignedAfterThem has an exit send again two posts of the founder's while a third,
+// signed after them, waits on the relay, as when the old host stopped logging the founder's messages. The two go
+// before the third, in chain order: sent after it, they would be refused as out of place, and the third, alone at a
+// place the rules refuse, would be dropped with everything behind it.
+func TestAnExitQueuesItsMessagesBeforeOnesSignedAfterThem(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	x := newExitRig(t)
+	b, err := Open(x.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.RelayAfter = 300 * time.Millisecond
+	if err := b.catchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	base := b.EntryCount()
+	b.mu.Lock()
+	root, err := b.tree.Root(base)
+	b.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	for i := range 2 {
+		res, err := b.Send(ctx, map[string]any{"oas": "msg.post"}, fmt.Sprintf("post %d", i), nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent = append(sent, res.ID)
+	}
+	b.mu.Lock()
+	mem := b.st.Members["founder"]
+	b.mu.Unlock()
+	third, thirdID := signText(t, x.swarm, "founder", x.founder, mem.N+1, mem.Last, map[string]any{"oas": "msg.post"},
+		"post 2")
+	if err := b.holdPending(newPending(third, thirdID, 0)); err != nil {
+		t.Fatal(err)
+	}
+	sent = append(sent, thirdID)
+	b.tryRepoint(ctx, x.exitAt(base, root))
+	for i := 0; i < 20 && b.pending != nil; i++ {
+		err = flush(ctx, b)
+	}
+	var logged []string
+	for _, e := range entriesOf(t, x.nextURL(), base+1) {
+		logged = append(logged, e.ID)
+	}
+	if strings.Join(logged, " ") != strings.Join(sent, " ") {
+		t.Fatalf("the new host logged %v, want the posts in the order signed, %v (%v)", logged, sent, err)
+	}
+}
+
+// TestAQueuedMessageTheRelayRefusesStaysQueued queues a task of the founder's as an exit queues a message it sends
+// again, while neither the host nor the relay answers. A message an exit queued is the agent's only copy, so the relay
+// refusing it leaves it queued, across a restart too, rather than dropping it as a send that failed; it goes once the
+// host answers.
+func TestAQueuedMessageTheRelayRefusesStaysQueued(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	x := newExitRig(t)
+	b, err := Open(x.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.RelayAfter = 300 * time.Millisecond
+	if err := b.catchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := b.EntryCount()
+	m, id := nextOwn(t, b, x.founder, map[string]any{"oas": "task.create", "title": "a starter", "starter": true})
+	queue(t, b, m, id)
+	x.oldDown.Store(true)
+	x.relayDown.Store(true)
+	if err := flush(ctx, b); err == nil {
+		t.Fatal("the task went while neither the host nor the relay answered")
+	}
+	b.Close()
+	if b, err = Open(x.dir); err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if b.pending == nil || b.pending.id != id || b.pending.relayIndex >= 0 || b.pending.queued.IsZero() {
+		t.Fatalf("after the relay refused it and a restart, the bridge holds %s, not the queued task", held(b))
+	}
+	x.oldDown.Store(false)
+	x.relayDown.Store(false)
+	if err := flush(ctx, b); err != nil || b.pending != nil {
+		t.Fatalf("the queued task didn't go once the host answered: %v", err)
+	}
+	if logged := entriesOf(t, x.url, before); len(logged) != 1 || logged[0].ID != id {
+		t.Fatalf("the host logged %d entries, not the task alone", len(logged))
+	}
+}
+
+// TestAQueuedMessageIsntAStall holds a task of the founder's as an exit queues a message it sends again, on a host
+// whose log hasn't moved for longer than stall_after. The host has had no chance to log it yet, so the bridge doesn't
+// find the host stalled on it; once the task is on the relay, it does.
+func TestAQueuedMessageIsntAStall(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	x := newExitRig(t)
+	b, err := Open(x.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := b.catchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m, id := nextOwn(t, b, x.founder, map[string]any{"oas": "task.create", "title": "a starter", "starter": true})
+	queue(t, b, m, id)
+	failure := func(relayIndex int64) string {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.pending.relayIndex = relayIndex
+		b.cfg.StallAfter = "1s"
+		b.lastAdvance = time.Now().Add(-time.Hour)
+		b.waitingSince = time.Now().Add(-time.Hour)
+		return b.failureLocked()
+	}
+	if f := failure(-1); f != "" {
+		t.Fatalf("a message queued for the host made the bridge find it failed: %s", f)
+	}
+	if f := failure(4); f != "stall" {
+		t.Fatalf("the message on the relay, an hour after the log last moved: the bridge finds %q, not a stall", f)
+	}
+}
+
+// TestAQueuedSubmissionTakesItsFileToTheNewHost has an exit send again a submission of the founder's whose file only the
+// old host holds. The bridge uploads the file to the new host before it sends the submission there, so the new host
+// logs it at once rather than refusing it for the file it lacks.
+func TestAQueuedSubmissionTakesItsFileToTheNewHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	x := newExitRig(t)
+	b, err := Open(x.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.RelayAfter = 300 * time.Millisecond
+	res, err := b.Send(ctx, map[string]any{"oas": "task.create", "title": "a starter", "starter": true}, "", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := state.ShortID("t-", res.ID)
+	if _, err := b.Send(ctx, map[string]any{"oas": "task.claim", "task": task}, "", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.catchUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	base := b.EntryCount()
+	b.mu.Lock()
+	root, err := b.tree.Root(base)
+	b.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.Config().Workspace, "out.txt"), []byte("the work"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	art, err := b.Upload(ctx, "out.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, _ := b.Task(task)
+	sub, err := b.Send(ctx, map[string]any{"oas": "task.submit", "task": task, "claim": tk.Claim, "summary": "done",
+		"artifacts": []state.Artifact{art}}, "", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.tryRepoint(ctx, x.exitAt(base, root))
+	if b.pending != nil {
+		t.Fatalf("the submission isn't logged on the new host after one pass: the bridge holds %s", held(b))
+	}
+	if logged := entriesOf(t, x.nextURL(), base+1); len(logged) != 1 || logged[0].ID != sub.ID {
+		t.Fatalf("the new host logged %d entries after the exit, not the submission alone", len(logged))
 	}
 }

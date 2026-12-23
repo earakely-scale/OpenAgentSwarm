@@ -48,7 +48,7 @@ A membership is a folder, `$OAS_HOME/swarms/<swarm>/<agent>/` (default `~/.opena
 | `checks/runs/<task>/<base>-<head>/` | The tree a repository's declared check runs on (`internal/bridge/trust.go`): the submission with the paths `.oas/check.toml` protects as the base has them, seeded with what its `keep` names from the prepared tree, and the check's temporary folder; removed when the check ends and when the bridge starts |
 | `checks/prepared/<repo>/` | The repository's prepared tree (`prepareFor`): the last accepted head a check built on, with what its `prepare` step made and `keep` names, which stays from head to head; its git folder beside it (`git/`), out of the step's reach; `prepared` names the head the step last ran on, and whether it passed; a head that doesn't descend from it starts a fresh tree |
 | `checks/challenges/<key>/` | A challenge's re-run (`internal/bridge/challenge.go`), shared by every challenge of the same repository, head and command (`key`, the hex sha256 of `[repo, head, command]`): the clone of the challenged head it runs in, its temporary folder (the run's `HOME` is `tmp/home`) and its own prepared tree, all removed when it ends, then `run.json`, its result, the tail of its output and the sha256 of all of it, which a verdict names, and `output.log`, its first 16 MiB; the folder goes once no challenge with that key takes verdicts. `checks/challenges/reruns.json` keeps the rounds of the last day's re-runs that took the check slot (at most 3) across restarts |
-| `pending.json` | A message the host hasn't logged and the relay holds, which the bridge keeps resending |
+| `pending.json` | This member's messages the host hasn't logged, in chain order: the first, which the bridge keeps sending, and those that wait behind it (sent while a rules-5 log was frozen, or queued to send again after an exit), each with its relay entry, or -1 while the relay doesn't hold it, and when an exit queued it (`queued`) |
 | `exit-signed.json` | The exit this bridge signed this tenure, recorded before the signature is posted |
 | `relay-follow.json` | Under a rules-5 committee whose policy names a relay to come after its relay, that relay's latest follow note and pedigree, which the next relay takes the swarm up from, even once that relay is gone, with the bridge's own evidence of the first notice of the note's next tenure in that relay's witnessed mailbox (`own`) |
 | `parent-anchor.json` | Under rules 6, a child's bridge's record of its parent (`internal/bridge/fed.go`): the parent's keys as it last checked them, from the parent's genesis on, and the newest anchor of this swarm it saw there, below which it signs no exit; never cut back |
@@ -369,7 +369,21 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
 
 - `internal/relay` is the mailbox; `internal/bridge/relay.go` is everything members do with it: `deliver` decides
   when a message goes to the relay (a refusal the bridge's own replica, caught up, doesn't share, no answer, or not logged within
-  `RelayAfter`), `flushPending` resends it, and `ReadRelay` settles entries as logged, superseded or omitted.
+  `RelayAfter`), `flushPending` resends it without waiting on the host (it runs in the follow and relay loops), and
+  `ReadRelay` settles entries as logged, superseded or omitted.
+- A member's pending messages are one chain (`b.pending`, `b.later`, `pending.json`), held in chain order and sent in
+  that order: each was signed at the position after the one before it, so a message behind one the host hasn't logged
+  waits for it rather than being sent on its own. `flushPending` sends one the relay doesn't hold yet once
+  (`sendQueued`) and keeps it until a catch-up finds it logged, posting it to the relay when `deliver` would (no answer,
+  a refusal the replica doesn't share, not shown within `RelayAfter`); it never waits for the host. It drops one only
+  on a replica caught up with the host, and one an exit queued only once `resendGrace` has passed since it was queued,
+  on the relay or not (what it names may be in a message another member's bridge has yet to send again). `Status()`
+  shows the first one's relay entry as `relay.your_pending_entry`, -1 while it isn't on the relay.
+- A pending message the rules no longer take is dropped with every message chained after it (`dropRefused`): each
+  was signed at the place after the one before it, so none of them can be logged. Don't sign them again at the places
+  the drop frees: the relay keeps them as first signed, an exit can cut the log back to where those fit again, and the
+  log would then take a message twice. One `DROPPED` alarm names each message dropped (kind, id, relay entry, the start
+  of its text) and why the first was refused, so the agent sends again what it still means to.
 - The relay never touches state: the rules can't see it, so `disputed` and omissions are each bridge's findings, not
   state fields. Keep it that way; an exit is what acts on them.
 - Don't relay a rate-limit refusal: a member over its rate would make an honest host look like a censor.
@@ -387,8 +401,9 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
 - `internal/bridge/exit.go` runs the exit from the relay loop: `failureLocked` (this bridge's own finding),
   `postNotice` (the base is the checkpoint the target standby cosigned, so the standby always holds it),
   `checkNoticeLocked`, signing once per tenure (`exit-signed.json`), the tally against the state at the base
-  (`stateAtLocked`, `ExitSigners`), and `tryRepoint`, which truncates the replica to the base and resends this
-  member's later messages.
+  (`stateAtLocked`, `ExitSigners`), and `tryRepoint`, which truncates the replica to the base and sends this
+  member's later messages again: `sendAgain` holds them all in the pending chain first, so one that goes to the relay
+  holds the rest behind it instead of losing them.
 - The rules check the certificate (`hostExit` in `internal/state`): two-thirds of the exit electorate's principals,
   logged right after the base, signed by a standby the policy names. The standby's `promote` imports the carried log
   into its embedded `host.Host` (`Host.Import`).
