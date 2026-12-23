@@ -868,7 +868,8 @@ func (h *Host) Beacon(ctx context.Context) (drand.Beacon, error) { return h.dran
 // folder is kept aside as .retired-<handle> (replacing an older one), so the host can take it over again at a later
 // turn. Its event streams end at their next keepalive. Under a committee it goes on serving, read-only, what a late
 // member needs to reach the freeze it handed on from: the log, its entries, its latest witnessed checkpoint and the
-// card, as they stood (servedRetired); nothing more is logged or signed there, and sends and uploads find no swarm.
+// card, as they stood (servedRetired), and the person record, whose policy leaf a person's device follows to the host
+// that leads now; nothing more is logged or signed there, and sends and uploads find no swarm.
 // A member that missed the epoch.end before the host retired would otherwise find its host gone and its log not
 // frozen, and, with the relay lost too, never turn to the replacement relay, which only a frozen log does. It serves so
 // until ForgetRetired drops it, its log closing a minute later, after reads in flight; a restart serves it no more.
@@ -1298,7 +1299,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{h}/summary", h.withSwarm(h.summary))
 	mux.HandleFunc("GET /s/{h}/state", h.withSwarm(h.member(h.stateLeaf)))
 	mux.HandleFunc("GET /s/{h}/federation/{child}", h.withSwarm(h.federation))
-	mux.HandleFunc("GET /s/{h}/person", h.withSwarm(h.member(h.person)))
+	mux.HandleFunc("GET /s/{h}/person", h.withServed(h.member(h.person)))
 	mux.HandleFunc("GET /s/{h}/snapshot", h.withSwarm(h.member(h.snapshot)))
 	return mux
 }

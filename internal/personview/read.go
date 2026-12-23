@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gowebpki/jcs"
@@ -64,8 +65,176 @@ const maxRecord = 8 << 20
 const readTries = 12
 
 // Read asks the swarm's host at swarmURL (https://<host>/s/<handle>) for its person record and checks it from the
-// swarm id alone.
+// swarm id alone. A host committee's leader changes every epoch, and a host that handed the log on serves it frozen
+// (the genesis host for good), so Read also asks, all at once, each host the record's proved policy names as a
+// standby, at <standby>/s/<handle> (at most state.MaxStandbys), and keeps the newest record that checks, of the latest
+// tenure and then the largest size, as a child's bridge follows its parent's hosts. A host that answers 404 is passed
+// over: a member that doesn't lead serves no swarm there.
 func Read(ctx context.Context, c *http.Client, swarmURL, swarm string, q Query) (*View, error) {
+	swarmURL = strings.TrimSuffix(swarmURL, "/")
+	best := readAt(ctx, c, swarmURL, swarm, q)
+	if best.err != nil {
+		var a *answer
+		if errors.As(best.err, &a) {
+			return nil, a.explain(swarmURL, swarm)
+		}
+		return nil, best.err
+	}
+	hosts := standbyHosts(best.rec.Leaves, swarmURL)
+	reads := make([]record, len(hosts))
+	var wg sync.WaitGroup
+	for i, u := range hosts {
+		wg.Add(1)
+		go func() { defer wg.Done(); reads[i] = readAt(ctx, c, u, swarm, q) }()
+	}
+	wg.Wait()
+	var unread []string
+	for _, r := range reads {
+		var a *answer
+		switch {
+		case r.err == nil:
+			if r.after(best) {
+				best = r
+			}
+		case errors.As(r.err, &a) && a.code == http.StatusNotFound:
+		default:
+			why := r.err
+			var ue *url.Error
+			if errors.As(why, &ue) {
+				why = ue.Err // it names the address again
+			}
+			unread = append(unread, fmt.Sprintf("%s (%v)", r.url, why))
+		}
+	}
+	v, err := Check(*best.rec, swarm, q)
+	var none *noProposal
+	if errors.As(err, &none) {
+		return nil, none.explain(best.url, unread)
+	}
+	return v, err
+}
+
+// record is a host's person record as the device read it, the checkpoint its keys check, or why it has none.
+type record struct {
+	url string
+	rec *host.PersonRecord
+	got *fed.Checked
+	err error
+}
+
+// after says whether r is past o: a later tenure, or a larger size in the same one.
+func (r record) after(o record) bool {
+	return r.got.Keys.Tenure > o.got.Keys.Tenure ||
+		r.got.Keys.Tenure == o.got.Keys.Tenure && r.got.Checkpoint.Size > o.got.Checkpoint.Size
+}
+
+// readAt asks the host at swarmURL for its person record and checks its keys and checkpoint from the swarm id.
+func readAt(ctx context.Context, c *http.Client, swarmURL, swarm string, q Query) record {
+	r := record{url: swarmURL}
+	if r.rec, r.err = fetch(ctx, c, swarmURL, q); r.err == nil {
+		r.got, r.err = checkKeys(*r.rec, swarm)
+	}
+	return r
+}
+
+// standbyHosts are the swarm URLs, <standby>/s/<handle>, at which the standbys the record's policy leaf names would
+// serve the swarm swarmURL names, other than swarmURL, at most state.MaxStandbys. The leaf is the anchor leaf the
+// record's checkpoint proves (checkKeys).
+func standbyHosts(leaves []fed.Leaf, swarmURL string) []string {
+	i := strings.LastIndex(swarmURL, "/s/")
+	if i < 0 {
+		return nil
+	}
+	handle := swarmURL[i+len("/s/"):]
+	var p struct {
+		Standbys []struct {
+			URL string `json:"url"`
+		} `json:"standbys"`
+	}
+	for _, l := range leaves {
+		if l.Key == "policy" && l.Value != nil {
+			_ = json.Unmarshal(l.Value, &p)
+		}
+	}
+	var hosts []string
+	for _, sb := range p.Standbys[:min(len(p.Standbys), state.MaxStandbys)] {
+		u, err := url.Parse(sb.URL)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			continue
+		}
+		h := strings.TrimSuffix(sb.URL, "/") + "/s/" + handle
+		if h != swarmURL && !slices.Contains(hosts, h) {
+			hosts = append(hosts, h)
+		}
+	}
+	return hosts
+}
+
+// answer is a host's answer to the device that isn't a record: its status and its words.
+type answer struct {
+	status string
+	code   int
+	words  string
+}
+
+func (a *answer) Error() string {
+	return fmt.Sprintf("the host answered %s: %s", a.status, clip(a.words))
+}
+
+// explain is what the device says of an answer from the host its share link names.
+func (a *answer) explain(swarmURL, swarm string) error {
+	switch {
+	case a.code == http.StatusUnauthorized:
+		return fmt.Errorf("the host serves the swarm's state only to its members (%s: %s): this swarm takes a "+
+			"password, and a person's device can't read it yet, since it holds no member key; reading with the bound "+
+			"person key comes later, and until then the person of a swarm that takes a password votes through their "+
+			"agent", a.status, clip(a.words))
+	case a.code == http.StatusNotFound && a.words == "no such swarm":
+		return fmt.Errorf("the host at %s serves no swarm under that name (%s: %s): check the link; a host that "+
+			"handed swarm %s on to another member of its committee stops serving it, so sign with the share link oas "+
+			"share prints on your agent's machine now, which names the host that serves the swarm", swarmURL,
+			a.status, clip(a.words), swarm)
+	case a.code == http.StatusNotFound:
+		return fmt.Errorf("the host serves no record of the swarm a person's device can check (%s: %s): a person "+
+			"signs in a swarm on rules %d or later, whose checkpoints carry its state map's root, at the swarm's own "+
+			"URL, from a host that serves its person record", a.status, clip(a.words), host.PersonMinRules)
+	}
+	return a
+}
+
+// noProposal is a record whose state holds no proposal of the id asked for.
+type noProposal struct {
+	id    string
+	size  int64
+	round uint64
+}
+
+func (e *noProposal) Error() string {
+	return fmt.Sprintf("the swarm holds no proposal %s at the checkpoint its record proves (size %d, round %d)",
+		e.id, e.size, e.round)
+}
+
+// explain is what the device says of a proposal the newest record it read, at swarmURL, doesn't hold, the hosts that
+// gave it no record it could check named in unread. With every host read, the proposal may be newer than the
+// checkpoints they serve, or the swarm may be changing host, and a minute's wait shows it; else a host it couldn't read
+// may hold it, and waiting won't show it here.
+func (e *noProposal) explain(swarmURL string, unread []string) error {
+	if len(unread) == 0 {
+		return fmt.Errorf("the swarm holds no proposal %s at the newest checkpoint its hosts serve (%s, size %d, "+
+			"round %d): check the id; a proposal opened in the last minute, or while the swarm changes host, shows once "+
+			"a checkpoint covers it, so try again in a minute, and if it still doesn't show, sign with the share link "+
+			"oas share prints on your agent's machine now, which names the host that serves the swarm", e.id, swarmURL,
+			e.size, e.round)
+	}
+	return fmt.Errorf("the swarm holds no proposal %s at the newest checkpoint this device could read (%s, size %d, "+
+		"round %d), and %s gave it no record it could check: check the id; if it's right, the swarm may be at one of "+
+		"those hosts now, and waiting won't show it here, so sign with the share link oas share prints on your agent's "+
+		"machine now, which names the host that serves the swarm", e.id, swarmURL, e.size, e.round,
+		strings.Join(unread, ", "))
+}
+
+// fetch asks the host at swarmURL for its person record for q: an *answer when it answers anything but one.
+func fetch(ctx context.Context, c *http.Client, swarmURL string, q Query) (*host.PersonRecord, error) {
 	v := url.Values{"since": {"0.0"}}
 	if q.Proposal != "" {
 		v.Set("proposal", q.Proposal)
@@ -76,8 +245,7 @@ func Read(ctx context.Context, c *http.Client, swarmURL, swarm string, q Query) 
 	}
 	var resp *http.Response
 	for try := 1; ; try++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(swarmURL, "/")+"/person?"+
-			v.Encode(), nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, swarmURL+"/person?"+v.Encode(), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -98,25 +266,13 @@ func Read(ctx context.Context, c *http.Client, swarmURL, swarm string, q Query) 
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		if resp.StatusCode == http.StatusUnauthorized {
-			return nil, fmt.Errorf("the host serves the swarm's state only to its members (%s: %s): this swarm "+
-				"takes a password, and a person's device can't read it yet, since it holds no member key; reading "+
-				"with the bound person key comes later, and until then the person of a swarm that takes a password "+
-				"votes through their agent", resp.Status, clip(strings.TrimSpace(string(msg))))
-		}
-		if resp.StatusCode == http.StatusNotFound {
-			return nil, fmt.Errorf("the host serves no record of the swarm a person's device can check (%s: %s): "+
-				"a person signs in a swarm on rules %d or later, whose checkpoints carry its state map's root, at "+
-				"the swarm's own URL, from a host that serves its person record", resp.Status,
-				clip(strings.TrimSpace(string(msg))), host.PersonMinRules)
-		}
-		return nil, fmt.Errorf("the host answered %s: %s", resp.Status, clip(strings.TrimSpace(string(msg))))
+		return nil, &answer{status: resp.Status, code: resp.StatusCode, words: strings.TrimSpace(string(msg))}
 	}
 	var rec host.PersonRecord
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxRecord)).Decode(&rec); err != nil {
 		return nil, fmt.Errorf("the host's record: %w", err)
 	}
-	return Check(rec, swarm, q)
+	return &rec, nil
 }
 
 // Check checks a person record of swarm for q: the genesis is the swarm's, each handover checks under the keys before
@@ -124,32 +280,9 @@ func Read(ctx context.Context, c *http.Client, swarmURL, swarm string, q Query) 
 // host where it has none), every leaf against the checkpoint's state root, and a proposal's proposal.create is the
 // entry whose id is the proposal's thread, signed by its proposer, proposing its change.
 func Check(rec host.PersonRecord, swarm string, q Query) (*View, error) {
-	keys, err := host.GenesisKeys(rec.Genesis, swarm)
+	got, err := checkKeys(rec, swarm)
 	if err != nil {
 		return nil, err
-	}
-	tenure, size := 0, int64(0)
-	for _, h := range rec.Handovers {
-		g, err := fed.CheckOwn(swarm, keys, []byte(h.Checkpoint), h.Leaves)
-		if err != nil {
-			return nil, fmt.Errorf("the swarm's handover at entry %d: %w", h.Entry, err)
-		}
-		if g.Keys.Tenure < tenure || g.Keys.Tenure == tenure && g.Checkpoint.Size <= size {
-			return nil, fmt.Errorf("the swarm's handover at entry %d isn't past the one before it", h.Entry)
-		}
-		keys, tenure, size = g.Keys, g.Keys.Tenure, g.Checkpoint.Size
-	}
-	got, err := fed.CheckOwn(swarm, keys, []byte(rec.Checkpoint), rec.Leaves)
-	if errors.Is(err, fed.ErrAnotherHost) && len(rec.Handovers) == 0 {
-		return nil, fmt.Errorf("the swarm's checkpoint is signed by another host than its genesis names, and the host "+
-			"serves no handover to it: hosts log the handovers a device follows from rules 6, so a swarm that moved "+
-			"host before rules 6 can't be read here (%w)", err)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("the swarm's checkpoint: %w", err)
-	}
-	if got.Keys.Tenure < tenure || got.Keys.Tenure == tenure && got.Checkpoint.Size < size {
-		return nil, errors.New("the host's checkpoint is older than the swarm's last handover")
 	}
 	v := &View{Swarm: swarm, Checkpoint: got.Checkpoint, Keys: got.Keys, Leaves: map[string]json.RawMessage{}}
 	if vkeys, quorum := got.Keys.WitnessRule(); len(vkeys) > 0 {
@@ -198,8 +331,7 @@ func Check(rec host.PersonRecord, swarm string, q Query) (*View, error) {
 		}
 		var p state.Proposal
 		if !v.Leaf("proposals/"+q.Proposal, &p) {
-			return nil, fmt.Errorf("the swarm holds no proposal %s at its host's checkpoint (size %d, round %d): check "+
-				"the id, or try again in a minute once a checkpoint covers it", q.Proposal, got.Checkpoint.Size, v.Round)
+			return nil, &noProposal{id: q.Proposal, size: got.Checkpoint.Size, round: v.Round}
 		}
 		if p.ID != q.Proposal {
 			return nil, fmt.Errorf("the leaf of proposal %s holds proposal %q", q.Proposal, p.ID)
@@ -215,6 +347,39 @@ func Check(rec host.PersonRecord, swarm string, q Query) (*View, error) {
 		return nil, err
 	}
 	return v, nil
+}
+
+// checkKeys checks a person record's keys and checkpoint from the swarm id: the genesis is the swarm's, each handover
+// checks under the keys before it, and the checkpoint under the newest.
+func checkKeys(rec host.PersonRecord, swarm string) (*fed.Checked, error) {
+	keys, err := host.GenesisKeys(rec.Genesis, swarm)
+	if err != nil {
+		return nil, err
+	}
+	tenure, size := 0, int64(0)
+	for _, h := range rec.Handovers {
+		g, err := fed.CheckOwn(swarm, keys, []byte(h.Checkpoint), h.Leaves)
+		if err != nil {
+			return nil, fmt.Errorf("the swarm's handover at entry %d: %w", h.Entry, err)
+		}
+		if g.Keys.Tenure < tenure || g.Keys.Tenure == tenure && g.Checkpoint.Size <= size {
+			return nil, fmt.Errorf("the swarm's handover at entry %d isn't past the one before it", h.Entry)
+		}
+		keys, tenure, size = g.Keys, g.Keys.Tenure, g.Checkpoint.Size
+	}
+	got, err := fed.CheckOwn(swarm, keys, []byte(rec.Checkpoint), rec.Leaves)
+	if errors.Is(err, fed.ErrAnotherHost) && len(rec.Handovers) == 0 {
+		return nil, fmt.Errorf("the swarm's checkpoint is signed by another host than its genesis names, and the host "+
+			"serves no handover to it: hosts log the handovers a device follows from rules 6, so a swarm that moved "+
+			"host before rules 6 can't be read here (%w)", err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the swarm's checkpoint: %w", err)
+	}
+	if got.Keys.Tenure < tenure || got.Keys.Tenure == tenure && got.Checkpoint.Size < size {
+		return nil, errors.New("the host's checkpoint is older than the swarm's last handover")
+	}
+	return got, nil
 }
 
 // openedBy checks that e is the proposal.create that opened p: the entry at p's opened_entry whose canonical bytes'
