@@ -123,6 +123,15 @@ func newExitRig(t *testing.T) *exitRig {
 	}
 	x.handle, x.swarm = x.oldSwarm.Handle, x.oldSwarm.ID
 	x.url = oldSrv.URL + "/s/" + x.handle
+	// The host ticks a new swarm once, right after creating it, whatever DisableTicks says. Wait for that tick, so it
+	// lands before any test counts the entries after a point.
+	deadline := time.Now().Add(10 * time.Second)
+	for len(entriesOf(t, x.url, 0)) < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("the host never ticked the new swarm")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	oldKey, oldVKey := hostKeys(t, oldSrv.URL)
 	if err := WriteConfig(x.dir, Config{SwarmURL: x.url, SwarmID: x.swarm, Agent: "founder", HostKey: oldKey,
 		HostVKey: oldVKey, Harness: "none", Autonomy: "watch", Workspace: t.TempDir()}); err != nil {
@@ -161,6 +170,25 @@ func entriesOf(t *testing.T, swarmURL string, from int64) []host.Entry {
 		t.Fatal(err)
 	}
 	return page
+}
+
+// describe names a host's entries for a test's failure: each one's index, kind, author, chain place and id.
+func describe(es []host.Entry) string {
+	var out []string
+	for _, e := range es {
+		var m proto.Message
+		kind, author, n := "?", "?", uint64(0)
+		if json.Unmarshal(e.Message, &m) == nil {
+			if a, ok := m.Action(); ok {
+				kind = a.Kind
+			}
+			if meta, err := proto.Verify(m); err == nil {
+				author, n = meta.Author, meta.N
+			}
+		}
+		out = append(out, fmt.Sprintf("%d %s by %s n=%d %s", e.Index, kind, author, n, e.ID))
+	}
+	return "[" + strings.Join(out, "; ") + "]"
 }
 
 // exitAt has the standby take the swarm over from the old host's first base entries, whose root is root, with the
@@ -507,7 +535,8 @@ func TestFlushingDoesntWaitForTheHost(t *testing.T) {
 		}
 		x.oldBlind.Store(false)
 		if logged := entriesOf(t, x.url, before); len(logged) != 1 || logged[0].ID != id {
-			t.Fatalf("the host logged %d entries, not the task alone", len(logged))
+			t.Fatalf("the host logged %d entries, not the task alone: %s; the task is %s", len(logged),
+				describe(logged), id)
 		}
 		if err := flush(ctx, b); err != nil || b.pending != nil {
 			t.Fatalf("once the host shows the task, the bridge still holds it: %v", err)
@@ -632,7 +661,8 @@ func TestTheAgentIsToldOfEveryMessageADropTakes(t *testing.T) {
 				t.Fatalf("the bridge still holds %s", b.pending.id)
 			}
 			if logged := entriesOf(t, x.url, before); len(logged) != 0 {
-				t.Fatalf("the host logged %d messages signed after the refused claim", len(logged))
+				t.Fatalf("the host logged %d messages signed after the refused claim: %s", len(logged),
+					describe(logged))
 			}
 			alarms, _ := b.Status()["open_alarms"].([]string)
 			var dropped string
@@ -856,7 +886,8 @@ func TestAQueuedMessageTheRelayRefusesStaysQueued(t *testing.T) {
 		t.Fatalf("the queued task didn't go once the host answered: %v", err)
 	}
 	if logged := entriesOf(t, x.url, before); len(logged) != 1 || logged[0].ID != id {
-		t.Fatalf("the host logged %d entries, not the task alone", len(logged))
+		t.Fatalf("the host logged %d entries, not the task alone: %s; the task is %s", len(logged), describe(logged),
+			id)
 	}
 }
 
