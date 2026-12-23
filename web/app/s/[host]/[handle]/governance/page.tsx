@@ -15,6 +15,7 @@ import { DecidedBy, PeopleCard } from "@/components/governance/People";
 import { caseLine, Challenges } from "@/components/governance/Cases";
 import { Held } from "@/components/governance/Held";
 import { Bench } from "@/components/governance/Bench";
+import { Auditors } from "@/components/governance/Auditors";
 import { getGovernance } from "@/lib/api";
 import { auditorsLine, casesLine, holdLine, presetLine, protectedLine, refileLine, retractLine } from "@/lib/policy";
 import type { GovernancePolicy } from "@/lib/types";
@@ -54,6 +55,7 @@ export default async function GovernancePage({ params }: Props) {
         <JsonLd data={sectionCrumbs(d, "Decisions", "governance")} />
         <div className="col-main">
           <Bench d={d} />
+          <Auditors d={d} />
           <Held d={d} />
           <Challenges d={d} />
           <section>

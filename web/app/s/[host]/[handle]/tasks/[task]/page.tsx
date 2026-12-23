@@ -35,6 +35,7 @@ import type { Detail, Related, TaskDetail } from "@/lib/types";
 import { proposalHref } from "@/lib/logPaths";
 import { Replayed, Retracted, TaskChallenges } from "@/components/governance/Cases";
 import { WaitsNotice } from "@/components/governance/Held";
+import { TaskAudit } from "@/components/governance/Auditors";
 import attempts from "@/components/Attempts.module.css";
 
 export const revalidate = 30;
@@ -368,6 +369,7 @@ export default async function TaskPage({ params }: Props) {
             </p>
           </section>
 
+          <TaskAudit d={d} a={task.audit} />
           {(task.challenges?.length ?? 0) > 0 && <TaskChallenges d={d} items={task.challenges!} />}
           <Sources task={task} />
           {(task.related?.length ?? 0) > 0 && (

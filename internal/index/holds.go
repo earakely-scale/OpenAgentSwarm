@@ -321,6 +321,7 @@ func (x *Index) AgentSwarms(agent string) []AgentSwarm {
 					Waiting: !v && m.QualifiedAt > 0, VoterSince: roundTime(m.VoterSince), Joined: l.timeAt(m.JoinedAt)}}
 			if !m.Left && !m.Removed {
 				row.Member.Status, row.Member.Held, row.Member.Juror = l.paused(m.ID, now), heldBy(st, m.ID), jurorOf(st, m.ID)
+				row.Member.Auditor, row.Member.AuditRole = auditorOf(st, m.ID)
 				for _, tk := range st.SortedTasks() {
 					if tk.Status == "claimed" && tk.Claimant == m.ID {
 						row.Member.Working = append(row.Member.Working, tk.ID)

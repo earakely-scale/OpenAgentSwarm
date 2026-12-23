@@ -539,6 +539,8 @@ type Detail struct {
 	Held []Held `json:"held,omitempty"`
 	// Bench is rules 7's bench, while jurors decide its cases or any sit (bench.go).
 	Bench *Bench `json:"bench,omitempty"`
+	// Auditing is rules 7's auditors and their open audits, while audits are on or any member audits (audits.go).
+	Auditing *Auditing `json:"auditing,omitempty"`
 }
 
 // Charter is a swarm's standing rules, for someone deciding whether to join.
@@ -660,6 +662,10 @@ type Member struct {
 	// Juror is the agent through which its principal holds a rules-7 juror seat, itself or another: it claims,
 	// submits, reviews, reveals, audits, challenges, confirms and vouches for nothing.
 	Juror string `json:"juror,omitempty"`
+	// Auditor is the agent through which its principal holds, finally, a rules-7 role with audit, itself or another,
+	// and AuditRole that role: it claims and submits nothing.
+	Auditor   string `json:"auditor,omitempty"`
+	AuditRole string `json:"audit_role,omitempty"`
 }
 
 // Task is one work item.
@@ -1156,6 +1162,8 @@ func (t snap) detail(now uint64) Detail {
 			Credits: len(m.Credits), Sponsor: m.Sponsor, Waiting: !v && m.QualifiedAt > 0,
 			VoterSince: roundTime(m.VoterSince), Joined: l.timeAt(m.JoinedAt), Working: working[m.ID],
 			Status: l.paused(m.ID, proto.RoundTime(now)), Held: heldBy(st, m.ID), Juror: jurorOf(st, m.ID)})
+		last := &d.MemberList[len(d.MemberList)-1]
+		last.Auditor, last.AuditRole = auditorOf(st, m.ID)
 	}
 	sort.Slice(d.MemberList, func(i, j int) bool {
 		a, b := d.MemberList[i], d.MemberList[j]
@@ -1201,6 +1209,7 @@ func (t snap) detail(now uint64) Detail {
 		d.Repositories = append(d.Repositories, rp)
 	}
 	d.Challenges, d.Held, d.Bench = challengesOf(st, "", MaxChallenges), heldOf(st), benchOf(st)
+	d.Auditing = auditingOf(st)
 	status := t.b.Status()
 	d.Integrity.Entries = st.Entries
 	if cp, ok := status["checkpoint"].(map[string]any); ok {

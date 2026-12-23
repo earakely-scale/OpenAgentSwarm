@@ -950,6 +950,7 @@ export function build(now = new Date(), { scale = false } = {}) {
     cases7(s, { voters, quiet, persons, undoneTasks });
     holds7(s, { persons });
     bench7(s, { voters, persons });
+    audits7(s, { persons, quiet });
   }
 
   /**
@@ -983,6 +984,64 @@ export function build(now = new Date(), { scale = false } = {}) {
     }
     const sibling = d.member_list.find((m) => m.juror && m.juror !== m.id)?.id;
     s.bench = { jurors: jurors.map((j) => j.member), absent, sibling };
+  }
+
+  /**
+   * Big's auditors under rules 7, as a current index reads them (internal/index's audits.go): a quiet member through
+   * role auditor, whose failed audit opened cases7's lapsed challenge, the held member and a juror holding it too, each
+   * principal's agents naming the one it audits through, as the bench's sibling does its juror. Five accepted tasks of no other fixture carry an audit: one
+   * waiting for its draw, one open, one passed citing its auditor's bridge's re-run, and two lapsed, one counted against
+   * its principal and one, the held member's, excused. Their claims stay, as a held member's does.
+   */
+  function audits7(s, { persons, quiet }) {
+    const d = s.detail;
+    const indexOf = (t, kind) => s.events.find((e) => e.task === t.id && e.kind === kind)?.index;
+    const principal = (id) => persons.find((p) => p.agents.includes(id))?.principal ?? `anon:${h(`principal/${id}`, 16)}`;
+    const agentsOf = (id) => persons.find((p) => p.agents.includes(id))?.agents ?? [id];
+    const failed = d.challenges.find((c) => c.status === "lapsed");
+    const juror = s.bench.jurors.find((id) => id !== s.bench.absent && /^[a-z0-9-]+$/.test(id) && !d.member_list.find((m) => m.id === id)?.founder);
+    const [auditor, held] = [failed.by, s.held.member];
+    const record = new Map([[auditor, { answered: 3, missed: 1 }], [held, { answered: 1, missed: 0 }], [juror, { answered: 0, missed: 0 }]]);
+    d.auditing = {
+      auditors: [...record.keys()].sort().map((id) => ({
+        member: id, role: "auditor", principal: principal(id), ...record.get(id),
+        ...(id === held ? { unable: "held" } : id === juror ? { unable: "juror" } : {}),
+      })),
+    };
+    s.auditRecords = new Map();
+    for (const id of record.keys())
+      for (const a of agentsOf(id)) {
+        const m = d.member_list.find((x) => x.id === a);
+        if (m) Object.assign(m, { auditor: id, audit_role: "auditor" });
+        s.auditRecords.set(a, record.get(id));
+      }
+
+    const taken = new Set([...s.challenges.keys(), ...(s.retractions?.keys() ?? []), ...(s.replay?.keys() ?? []), s.held.waiting]);
+    const free = d.task_list
+      .filter((t) => t.status === "accepted" && t.worker && t.reviewer && !(t.send_backs > 0) && !s.undone.has(t.id) && t !== d.task_list[0] && t.id !== UNREAD.task && !s.rebased?.has(t.id) && !s.bridged?.has(t.id) && !taken.has(t.id) && !(t.refs?.length) && !d.task_list.some((u) => u.refs?.includes(t.id)) && ![t.worker, t.reviewer].includes(auditor) && indexOf(t, "task.review"))
+      .sort((x, y) => (x.accepted_at < y.accepted_at ? 1 : -1));
+    const [waitT, openT, passT, missedT, excusedT] = free;
+    // The log's entry at a time, as the answer's own and the audit.check it cites just before it.
+    const entryAt = (t) => (s.events.find((e) => e.time >= t) ?? s.events.at(-1)).index;
+    const due = iso(at(NOW, 30 * 60));
+    const failedT = d.task_list.find((t) => t.id === failed.task);
+    const passAt = iso(new Date(Math.min(Date.parse(passT.accepted_at) + 3 * 3600_000, NOW.getTime() - 600_000)));
+    s.audits = new Map([
+      [waitT.id, { accept: indexOf(waitT, "task.review"), status: "waiting", draw_at: iso(at(NOW, 20)) }],
+      [openT.id, { accept: indexOf(openT, "task.review"), status: "open", auditor, due }],
+      [passT.id, {
+        accept: indexOf(passT, "task.review"), status: "pass", auditor,
+        answer: { entry: entryAt(passAt) + 1, at: passAt, evidence: [entryAt(passAt), indexOf(passT, "task.submit")], check: { entry: entryAt(passAt), exit: 0 } },
+      }],
+      [failedT.id, {
+        accept: indexOf(failedT, "task.review"), status: "fail", auditor, challenge: failed.id,
+        answer: { entry: entryAt(failed.opened), at: failed.opened, evidence: failed.evidence },
+      }],
+      [missedT.id, { accept: indexOf(missedT, "task.review"), status: "lapsed", auditor, missed: true }],
+      [excusedT.id, { accept: indexOf(excusedT, "task.review"), status: "lapsed", auditor: held, missed: false }],
+    ]);
+    d.auditing.open = [{ task: openT.id, title: openT.title, auditor, due }];
+    s.audited = { auditor, held, juror, sibling: agentsOf(juror).find((a) => a !== juror), waiting: waitT.id, open: openT.id, pass: passT.id, fail: failedT.id, missed: missedT.id, excused: excusedT.id };
   }
 
   /**
@@ -1199,6 +1258,7 @@ export function build(now = new Date(), { scale = false } = {}) {
     if (s.retractions?.has(t.id)) d.retractions = s.retractions.get(t.id);
     if (s.challenges?.has(t.id)) d.challenges = s.challenges.get(t.id);
     if (s.replay?.has(t.id)) d.replay = s.replay.get(t.id);
+    if (s.audits?.has(t.id)) d.audit = s.audits.get(t.id);
     if (t.status === "submitted" && !t.waits)
       d.reviewers = (t.reviewers_total <= (t.waiting_for?.length ?? 0) ? t.waiting_for : s.detail.member_list.filter((m) => m.voter).slice(0, 5).map((m) => m.id)).map((id) => ({ id, credits: true }));
     return d;
@@ -1222,6 +1282,7 @@ export function build(now = new Date(), { scale = false } = {}) {
       created: tasks.filter((t) => t.creator === mid).map((t) => ref(t, "created")),
       sponsored: s.posts?.filter((p) => p.actor === mid).map((p) => p.member),
       activity: s.events.filter((e) => e.actor === mid).reverse().slice(0, 50),
+      ...(s.auditRecords?.has(mid) ? { audits: s.auditRecords.get(mid) } : {}),
     };
   }
 
@@ -1335,7 +1396,7 @@ export function build(now = new Date(), { scale = false } = {}) {
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
-const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay", "held", "aside", "waits", "held_at", "juror_yes", "bench", "juror"]);
+const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay", "held", "aside", "waits", "held_at", "juror_yes", "bench", "juror", "auditing", "auditor", "audit_role", "audit", "audits"]);
 export const older = (v) =>
   Array.isArray(v) ? v.map(older) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEWER.has(k)).map(([k, x]) => [k, older(x)])) : v;
 

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
@@ -66,6 +67,8 @@ type TaskDetail struct {
 	Retractions []Retraction `json:"retractions,omitempty"`
 	Challenges  []Challenge  `json:"challenges,omitempty"`
 	Replay      *Replay      `json:"replay,omitempty"`
+	// Audit is its accept's rules-7 audit (audits.go).
+	Audit *Audit `json:"audit,omitempty"`
 }
 
 // Undo is a voted reset that dropped a task's accepted change.
@@ -178,12 +181,13 @@ func (x *Index) Task(id, task string) (TaskDetail, bool) {
 	var view threadLog
 	var thread []Post
 	var dir string
+	var b *bridge.Bridge
 	st, ok := x.read(id, func(t *tracked, l *threadLog, st *state.State) bool {
 		if tk = st.Tasks[task]; tk == nil {
 			return false
 		}
 		view = l.slice(tk.Thread)
-		thread, dir = l.posts(st, tk.Thread), t.b.Dir
+		thread, dir, b = l.posts(st, tk.Thread), t.b.Dir, t.b
 		return true
 	})
 	if !ok {
@@ -203,6 +207,9 @@ func (x *Index) Task(id, task string) (TaskDetail, bool) {
 	d.Retractions, d.Challenges = retractionsOf(tk), challengesOf(st, tk.ID, MaxChallenges)
 	if r := tk.Replay; r != nil {
 		d.Replay = &Replay{Worker: r.Worker, Until: roundTime(r.UntilRound)}
+	}
+	if d.Audit = auditOf(tk, thread, b, &view); d.Audit != nil && d.Audit.Status == "lapsed" {
+		x.addLapse(id, auditKey(tk.ID, tk.Audit.Entry), d.Audit)
 	}
 	if r := st.Repos[tk.Repo]; r != nil {
 		for _, rs := range r.Resets {
@@ -343,6 +350,14 @@ type MemberDetail struct {
 	Created     []TaskRef `json:"created"`
 	// Activity is the member's recent events, newest first.
 	Activity []Event `json:"activity"`
+	// Audits is its principal's record of rules-7 audits, once it has one or audits.
+	Audits *AuditRecord `json:"audits,omitempty"`
+}
+
+// AuditRecord is a principal's rules-7 audits: answered, and lapsed while it could answer.
+type AuditRecord struct {
+	Answered uint64 `json:"answered"`
+	Missed   uint64 `json:"missed"`
 }
 
 // Credit is an accept that counts toward the member's vote, and the voter who gave it.
@@ -390,6 +405,12 @@ func (x *Index) Member(id, member string) (MemberDetail, bool) {
 		Claimed: []TaskRef{}, Submitted: []TaskRef{}, Done: []TaskRef{}, Reviewed: []TaskRef{}, Created: []TaskRef{}}
 	if !m.Left && !m.Removed {
 		d.Held, d.Juror = heldBy(st, m.ID), jurorOf(st, m.ID)
+		d.Auditor, d.AuditRole = auditorOf(st, m.ID)
+	}
+	if st.RulesIn() >= 7 {
+		if r := st.Record(m.Principal); d.Auditor != "" || r.Audits+r.AuditsMissed > 0 {
+			d.Audits = &AuditRecord{Answered: r.Audits, Missed: r.AuditsMissed}
+		}
 	}
 	ref := func(tk *state.Task, when int64) TaskRef {
 		return TaskRef{ID: tk.ID, Title: clip(tk.Title, 200), Status: tk.Status, Time: tm.at(when)}

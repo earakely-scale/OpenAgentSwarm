@@ -211,6 +211,7 @@ func (l *threadLog) add(st *state.State, index int64, id string, m *proto.Messag
 		Member    string           `json:"member"`
 		Rationale string           `json:"rationale"`
 		Name      string           `json:"name"`
+		Result    string           `json:"result"`
 	}
 	a.Decode(&f)
 	p := &Post{Index: index, Kind: a.Kind, Actor: meta.Author, To: meta.To, Thread: m.ContextID,
@@ -244,6 +245,8 @@ func (l *threadLog) add(st *state.State, index int64, id string, m *proto.Messag
 		if p.Text == "" {
 			p.Text = clip(strings.TrimSpace(f.Note), maxPostText)
 		}
+	case "task.audit": // rules 7: a drawn auditor's pass or fail of an accepted task
+		p.Task, p.Decision = f.Task, f.Result
 	case "vote.cast":
 		p.Proposal, p.Decision = f.Proposal, f.Choice
 	case "member.sponsor":
