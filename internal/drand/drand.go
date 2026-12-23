@@ -4,11 +4,14 @@ package drand
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/beacon"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
@@ -19,21 +22,38 @@ type Beacon struct {
 	Signature  string `json:"signature"`
 }
 
-// Client fetches beacons, caching for a second (a third of a round).
-type Client struct {
-	URL  string
-	HTTP *http.Client
-	mu   sync.Mutex
-	last Beacon
-	at   time.Time
+// Public is drand quicknet's public HTTP endpoints, the League of Entropy's three and Cloudflare's. A client of the
+// public beacon reads them in turn, so one that fails or hangs doesn't stop the swarm's clock: each serves the same
+// rounds, and the client takes a beacon only under quicknet's key.
+var Public = []string{
+	"https://api.drand.sh/" + proto.DrandChain,
+	"https://api2.drand.sh/" + proto.DrandChain,
+	"https://api3.drand.sh/" + proto.DrandChain,
+	"https://drand.cloudflare.com/" + proto.DrandChain,
 }
 
-// New returns a client for the quicknet chain at url ("" for the public API).
+// Client fetches beacons, caching for a second (a third of a round).
+type Client struct {
+	HTTP   *http.Client
+	urls   []string     // the endpoints it reads, in turn from the last that answered
+	public bool         // urls are Public: a beacon must verify under quicknet's key
+	from   atomic.Int32 // the index in urls of the last endpoint that answered
+	mu     sync.Mutex
+	last   Beacon
+	at     time.Time
+}
+
+// New returns a client for the quicknet chain at url: "" or Public's first, the URL memberships and hosts store for
+// the public beacon, for every public endpoint in turn; any other URL, a test's or a fast-clock beacon's, alone.
 func New(url string) *Client {
 	if url == "" {
 		url = proto.DrandURL
 	}
-	return &Client{URL: url, HTTP: &http.Client{Timeout: 10 * time.Second}}
+	c := &Client{urls: []string{url}, HTTP: &http.Client{Timeout: 10 * time.Second}}
+	if url == Public[0] {
+		c.urls, c.public, c.HTTP.Timeout = Public, true, 5*time.Second
+	}
+	return c
 }
 
 // Last is the newest round this client fetched and when, with no request; a zero Beacon before the first fetch.
@@ -71,8 +91,27 @@ func (c *Client) Round(ctx context.Context, n uint64) (Beacon, error) {
 	return b, nil
 }
 
+// get reads path from each endpoint in turn, from the last that answered, and keeps the one that answers now.
 func (c *Client) get(ctx context.Context, path string) (Beacon, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+path, nil)
+	from := int(c.from.Load())
+	var errs []error
+	for i := range c.urls {
+		at := (from + i) % len(c.urls)
+		b, err := c.getFrom(ctx, c.urls[at], path)
+		if err == nil {
+			c.from.Store(int32(at))
+			return b, nil
+		}
+		errs = append(errs, err)
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return Beacon{}, errors.Join(errs...)
+}
+
+func (c *Client) getFrom(ctx context.Context, url, path string) (Beacon, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+path, nil)
 	if err != nil {
 		return Beacon{}, err
 	}
@@ -90,6 +129,11 @@ func (c *Client) get(ctx context.Context, path string) (Beacon, error) {
 	}
 	if b.Round == 0 {
 		return Beacon{}, fmt.Errorf("drand: empty beacon")
+	}
+	if c.public {
+		if err := beacon.VerifyHex(beacon.QuicknetPublicKey, b.Round, b.Signature); err != nil {
+			return Beacon{}, fmt.Errorf("drand: %s served round %d: %w", url, b.Round, err)
+		}
 	}
 	return b, nil
 }
