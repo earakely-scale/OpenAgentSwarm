@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	sumtlog "golang.org/x/mod/sumdb/tlog"
@@ -223,6 +224,13 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 		wait = proto.Paced(DefaultRelayAfter)
 	}
 	deadline := time.Now().Add(wait)
+	// The loop's catch-up runs beside it, so the deadline holds on a stalled host, and is stopped and waited for before
+	// deliver returns, so nothing a send started still writes to the folder. One already running (Follow's) wakes the
+	// loop through changed when it appends; queueing behind it would leave a catch-up running once the send returned.
+	catching, stop := context.WithCancel(ctx)
+	var running sync.WaitGroup
+	defer running.Wait()
+	defer stop()
 	for {
 		b.mu.Lock()
 		have := b.entries.len()
@@ -235,7 +243,14 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 			return b.toRelay(ctx, m, id, fmt.Errorf("the host acknowledged entry %d but hasn't logged it in %s", res.Index,
 				wait))
 		}
-		go b.catchUp(ctx)
+		if b.catchMu.TryLock() {
+			running.Add(1)
+			go func() {
+				defer running.Done()
+				defer b.catchMu.Unlock()
+				b.catchUpLocked(catching)
+			}()
+		}
 		select {
 		case <-ch:
 		case <-time.After(proto.Paced(2 * time.Second)):
