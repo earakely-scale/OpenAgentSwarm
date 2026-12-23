@@ -1,7 +1,8 @@
 # The person key and constitutional voting, in TLA+
 
 `People.tla` models what [docs/governance/constitutional.md](../../docs/governance/constitutional.md) designs for rules
-7's people, none of which is built yet: binding a person key to a principal (the root, admissions, rotation with and
+7's people, built in main and unreleased ([docs/rules-7/](../../docs/rules-7/README.md)):
+binding a person key to a principal (the root, admissions, rotation with and
 without a recovery key, `strike`), `person.unbind`, statements and their `round`, and constitutional proposals decided
 by the people rule (seats fixed at opening, `min_round`, `max_round`, dormant seats, the late quorum, N = 0, a swarm of
 one, and what cases and agents can't change). It is the check the design's Implementation plan asks for under "TLA+",
