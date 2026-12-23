@@ -200,6 +200,10 @@ const STATES: State[] = [
         await name.hover();
         await expect(p.getByRole("tooltip")).toContainText("</textarea><img");
       } else {
+        // A tap scrolls its name into view only where it isn't wholly in it, and this one ends at the code's right
+        // edge: some runs scrolled the code across and the page down before the tap and some didn't, and the card
+        // fell above or below the name. In the middle of the view both ways, the tap moves nothing.
+        await name.evaluate((el) => el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
         await name.tap();
         await expect(p.getByRole("dialog", { name: /What sq_pos means/ }).getByRole("link", { name: "Go to definition" })).toBeVisible();
       }
