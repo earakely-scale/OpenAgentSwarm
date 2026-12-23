@@ -379,11 +379,15 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
   on a replica caught up with the host, and one an exit queued only once `resendGrace` has passed since it was queued,
   on the relay or not (what it names may be in a message another member's bridge has yet to send again). `Status()`
   shows the first one's relay entry as `relay.your_pending_entry`, -1 while it isn't on the relay.
-- A pending message the rules no longer take is dropped with every message chained after it (`dropRefused`): each
-  was signed at the place after the one before it, so none of them can be logged. Don't sign them again at the places
-  the drop frees: the relay keeps them as first signed, an exit can cut the log back to where those fit again, and the
-  log would then take a message twice. One `DROPPED` alarm names each message dropped (kind, id, relay entry, the start
-  of its text) and why the first was refused, so the agent sends again what it still means to.
+- A pending message the rules refuse is dropped with every message chained after it (`dropRefused`): the bridge stops
+  sending them, since each was signed at the place after the one before it. A drop doesn't mean they won't be logged:
+  the host holds a relayed message the rules refuse and tries it again before each tick, so those the relay holds from
+  the refused one on, with none missing between, are logged in order if the rules come to take the first before the
+  member's next logged message takes its place. Don't sign them again at the places the drop frees: the relay keeps
+  them as first signed, an exit can cut the log back to where those fit again, and the log would then take a message
+  twice. One `DROPPED` alarm names each message dropped (kind, id, relay entry, the start of its text) and why the
+  first was refused. It tells the agent to look in the log for those a host may still log before sending any again,
+  and says "won't be logged unless you send it again" only of the rest, which no host can log.
 - The relay never touches state: the rules can't see it, so `disputed` and omissions are each bridge's findings, not
   state fields. Keep it that way; an exit is what acts on them.
 - Don't relay a rate-limit refusal: a member over its rate would make an honest host look like a censor.

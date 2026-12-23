@@ -1068,10 +1068,12 @@ func (b *Bridge) popPending(id string, loggedAt int64) {
 	}
 }
 
-// dropRefused stops sending p, this member's first pending message, which the rules can no longer take (why), and
-// every message chained after it: each was signed at the place after the one before it, so with p gone the log can't
-// take any of them. The relay keeps those it holds as evidence. One alarm tells the agent which messages were dropped,
-// with the start of each one's text, so it can send again what it still means to.
+// dropRefused stops sending p, this member's first pending message, which the rules refuse now (why), and every
+// message chained after it: each was signed at the place after the one before it, so none can be logged before p.
+// Those the relay holds from p on, with none missing between, a host may still log from the relay, in order: an
+// honest host tries a relayed message the rules refuse again before each tick, until they take it or its author's
+// chain passes it. The rest can't be logged at all. One alarm names each message, with the start of its text, and
+// tells the agent which to look for in the log before sending any again, and which to send again if it still means to.
 func (b *Bridge) dropRefused(p *pendingMsg, why error) {
 	b.mu.Lock()
 	chain := b.pendingChainLocked()
@@ -1084,21 +1086,55 @@ func (b *Bridge) dropRefused(p *pendingMsg, why error) {
 		b.forgetUploads(q.m)
 	}
 	b.log.Printf("relay: dropping %s, which the rules can no longer take (%v); %s", p.id, why, relayKeeps(p))
-	text := fmt.Sprintf("DROPPED: your %s won't be logged: the rules no longer take it (%v); %s.", pendingLabel(p), why,
-		relayKeeps(p))
-	if rest := chain[1:]; len(rest) > 0 {
-		var gone []string
-		for _, q := range rest {
-			b.log.Printf("relay: dropping %s, signed after %s; %s", q.id, p.id, relayKeeps(q))
-			gone = append(gone, fmt.Sprintf("%s (%s)", pendingLabel(q), relayKeeps(q)))
+	for _, q := range chain[1:] {
+		b.log.Printf("relay: dropping %s, signed after %s; %s", q.id, p.id, relayKeeps(q))
+	}
+	relayed := 0 // how many from p on the relay holds, with none missing between: those a host may still log
+	for relayed < len(chain) && chain[relayed].relayIndex >= 0 {
+		relayed++
+	}
+	var text string
+	switch {
+	case relayed == 0:
+		text = fmt.Sprintf("DROPPED: your %s won't be logged unless you send it again: the rules refuse it (%v), and "+
+			"the relay never held it.", pendingLabel(p), why)
+	case relayed == 1:
+		text = fmt.Sprintf("DROPPED: your bridge has stopped sending your %s: the rules refuse it now (%v); %s. A host "+
+			"may still log it from the relay if the rules come to take it, until your next logged message takes its "+
+			"place: before you send it again, look for it in the log (oas messages, or the swarm_messages tool, lists "+
+			"its latest entries).", pendingLabel(p), why, relayKeeps(p))
+	default:
+		text = fmt.Sprintf("DROPPED: your bridge has stopped sending your %s: the rules refuse it now (%v); %s. It has "+
+			"stopped sending the %d message(s) you sent after it too, each signed after it: %s. A host may still log "+
+			"them from the relay, in order, if the rules come to take the first, until your next logged message takes "+
+			"their place: before you send any of them again, look for them in the log (oas messages, or the "+
+			"swarm_messages tool, lists its latest entries).", pendingLabel(p), why, relayKeeps(p), relayed-1,
+			dropLabels(chain[1:relayed]))
+	}
+	if rest := chain[max(relayed, 1):]; len(rest) > 0 {
+		after, reason := "it", "each was signed after it"
+		if relayed > 1 {
+			after = "them"
 		}
-		text += fmt.Sprintf(" The %d message(s) you sent after it are dropped too: each was signed after it, so the log "+
-			"can't take them either, and they won't be logged unless you send them again: %s.", len(rest),
-			strings.Join(gone, "; "))
+		if relayed > 0 {
+			reason = fmt.Sprintf("the relay never held %s, and each after it was signed after it", msgLabel(rest[0].m,
+				rest[0].id))
+		}
+		text += fmt.Sprintf(" The %d message(s) you sent after %s won't be logged unless you send them again (%s): %s.",
+			len(rest), after, reason, dropLabels(rest))
 	}
 	b.mu.Lock()
 	b.alarm(text)
 	b.mu.Unlock()
+}
+
+// dropLabels names dropped messages for the agent, each with where the relay keeps it.
+func dropLabels(ps []*pendingMsg) string {
+	var out []string
+	for _, q := range ps {
+		out = append(out, fmt.Sprintf("%s (%s)", pendingLabel(q), relayKeeps(q)))
+	}
+	return strings.Join(out, "; ")
 }
 
 // relayKeeps says where the relay keeps p, a pending message, if it does.

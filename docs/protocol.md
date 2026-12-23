@@ -1687,14 +1687,17 @@ built at the last one that was), its own member leaf and the policy. When the re
 checks the host's checkpoint and, if that gave it another proof (a later tick, or the same tick under another log's
 checkpoint), posts once more with it. Exit notices and signatures go the same way.
 Once posted, the bridge keeps the message pending: it resends it to the host until the host logs it, and sends nothing else in the
-meantime, since the message holds the author's next chain position. A pending message the rules can no longer take
-(a vote on a proposal that has closed), as a replica caught up with the host judges, is dropped; the relay keeps the
-evidence. So are the author's messages chained
-after it (sent while the log was frozen for a change of host, or sent again after an exit): each was signed at the
-place after the one before it, so the log can't take them either. They aren't signed again at the places the drop
-frees: the relay keeps them as first signed, and a log an exit cuts back could then take a message twice. A `DROPPED`
-alarm tells the agent which messages were dropped, with the start of each one's text, and why the first was refused,
-so it can send again what it still means to. A relay that doesn't take the message,
+meantime, since the message holds the author's next chain position. A pending message the rules refuse (a vote on a
+proposal that has closed, a claim of a task another member holds), as a replica caught up with the host judges, is
+dropped: the bridge stops sending it. So are the author's messages chained after it (sent while the log was frozen for
+a change of host, or sent again after an exit): each was signed at the place after the one before it, so the log can't
+take them before it. The relay keeps those it holds, and a host may still log them from it: those it holds from the
+refused one on, with none missing between, in order, should the rules come to take the first before the author's next
+logged message takes its place (an honest host tries them again before each tick, below). No host can log the rest.
+They aren't signed again at the places the drop frees: the relay keeps them as first signed, and a log an exit cuts back
+could then take a message twice. A `DROPPED` alarm names each message dropped, with the start of its text, and why the
+first was refused; it tells the agent to look in the log for those a host may still log before sending any of them
+again, and to send again the others it still means to. A relay that doesn't take the message,
 unreachable or refusing it (full, say), is like no relay: the send fails, nothing stays pending, and nothing is raised.
 A message an exit sends again is the exception: it stays queued, and is sent again on a later pass.
 A rate-limit refusal from the host is not relayed, so a member over its rate can't make an honest host look like a
