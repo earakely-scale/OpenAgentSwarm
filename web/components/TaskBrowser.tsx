@@ -381,6 +381,11 @@ export function TaskBrowser({
                       )}
                       {t.send_backs ? <span>sent back {t.send_backs}×</span> : null}
                       {t.retracted ? <span className="tag warn">retracted{t.retracted > 1 ? ` ${t.retracted}×` : ""}</span> : null}
+                      {t.waits && t.status === "submitted" ? (
+                        <span className="tag warn" title={`Its worker's principal is held by case ${t.waits}`}>
+                          waits on a hold
+                        </span>
+                      ) : null}
                       {t.repairs && <span>repairs {clip(t.repairs, 30)}</span>}
                       {t.messages ? <span>{t.messages} {t.messages === 1 ? "message" : "messages"}</span> : null}
                       {t.updated && <span suppressHydrationWarning>updated {ago(t.updated)}</span>}

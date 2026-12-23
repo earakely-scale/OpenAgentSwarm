@@ -168,6 +168,11 @@ func TestHeldPrincipals(t *testing.T) {
 	if c := caseOf(st, st.Proposals["p-remove2"], nil); c.Hold != 2 || c.HeldAt != "" || c.JurorYes != 1 {
 		t.Errorf("the case short of its hold, founder no juror: %+v", c)
 	}
+	st.Policy.MinOpen, st.Proposals["p-remove2"].OpenedAt = 100, st.Round-10
+	if c := caseOf(st, st.Proposals["p-remove2"], nil); c.Hold != 2 || c.JurorYes != 0 {
+		t.Errorf("a case whose tally is hidden hides its jurors' yes votes: %+v", c)
+	}
+	st.Policy.MinOpen = 0
 	yes, no, abst, out, aside := tallyOf(st, st.Proposals["p-goal"])
 	if yes != 0 || no != 1 || abst != 0 || out != 1 || !reflect.DeepEqual(aside, []string{"dave", "dave2"}) {
 		t.Errorf("the goal's tally %d-%d-%d, %d out, aside %v", yes, no, abst, out, aside)

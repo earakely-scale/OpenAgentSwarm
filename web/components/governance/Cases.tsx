@@ -142,17 +142,28 @@ export function seatedBy(c: Case): string {
   }
 }
 
+/** Where a removal's hold stands, in words, or nothing for a case without one: open says the case is, hidden that its
+ * tally, and so its jurors' yes votes, can't be shown yet. */
+function caseHold(c: Case, open?: boolean, hidden?: boolean): string {
+  if (!c.hold) return "";
+  if (c.held_at) return open ? "its jurors' yes votes hold its subject's principal until it closes" : "it held its subject's principal until it closed";
+  if (!open) return "";
+  return `its subject's principal is held once it has ${plural(c.hold, "yes vote")} from its jurors${hidden ? "" : `, ${c.juror_yes ?? 0} so far`}`;
+}
+
 /** A case's line in the list of proposals: who seats it, and what the tally alone doesn't say. */
-export function caseLine(c: Case): string {
+export function caseLine(c: Case, open?: boolean, hidden?: boolean): string {
   const parts = [`A case, seated by ${seatedBy(c)}`];
   if (c.short_bench) parts.push("on a short bench, deciding by two-thirds");
   if (c.unheard) parts.push("unheard: its seats didn't answer");
+  const hold = caseHold(c, open, hidden);
+  if (hold) parts.push(hold);
   return parts.join("; ") + ".";
 }
 
 /** What rules 7 adds to a proposal that is a case: who seats it, the task a retraction is of, its parties, what it
  * cites, and its panel's draw. */
-export function CaseCard({ d, c, task }: { d: Detail; c: Case; task?: string }) {
+export function CaseCard({ d, c, task, open, hidden }: { d: Detail; c: Case; task?: string; open?: boolean; hidden?: boolean }) {
   const drawn = c.panel?.drawn ?? [];
   const passed = c.panel?.passed ?? [];
   return (
@@ -190,6 +201,26 @@ export function CaseCard({ d, c, task }: { d: Detail; c: Case; task?: string }) 
             </dd>
           </>
         )}
+        {c.hold ? (
+          <>
+            <dt>Hold</dt>
+            <dd>
+              {c.held_at ? (
+                <>
+                  {open ? "Holds" : "Held"} its subject&apos;s principal, from <Ago iso={c.held_at} />
+                  {open ? ", until the case closes: the principal's agents claim, submit, review, file and vote no more, their submitted work waits, and their seats in other open proposals are set aside." : " until the case closed."}
+                </>
+              ) : open ? (
+                <>
+                  Holds its subject&apos;s principal once {plural(c.hold, "juror")} on it {c.hold === 1 ? "votes" : "vote"} yes
+                  {hidden ? <span className="faint">; their votes show when its tally does</span> : `: ${c.juror_yes ?? 0} so far`}.
+                </>
+              ) : (
+                <span className="faint">Its jurors&apos; yes votes never reached the {c.hold} that would have held its subject&apos;s principal.</span>
+              )}
+            </dd>
+          </>
+        ) : null}
         {(c.parties?.length ?? 0) > 0 && (
           <>
             <dt>Parties</dt>

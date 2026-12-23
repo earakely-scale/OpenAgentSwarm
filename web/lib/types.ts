@@ -53,6 +53,8 @@ export type Member = {
   working?: string[];
   /** Set while the member says it is paused: why, until when for a turn limit, and its own words. */
   status?: MemberStatus;
+  /** Under rules 7, set while a hold holds its principal: it claims, submits, reviews, files, vouches and votes no more. */
+  held?: HeldBy;
 };
 
 export type MemberStatus = { state: "paused"; reason?: string; until?: string; text?: string; since?: string };
@@ -87,6 +89,8 @@ export type Task = {
   /** Under rules 7: how many times a case retracted it, and for a repair task the task whose retraction it repairs. */
   retracted?: number;
   repairs?: string;
+  /** Under rules 7, the case whose hold on its worker's principal its submission waits for. */
+  waits?: string;
 };
 
 export type Proposal = {
@@ -110,6 +114,8 @@ export type Proposal = {
   people?: ProposalPeople;
   /** Under rules 7, for a removal, a retraction or a reset: who seats it and who it is about. */
   case?: Case;
+  /** Under rules 7, while it is open, the seats a hold sets aside: their votes stay, out of its tally. */
+  aside?: string[];
 };
 
 /** Rules 7's challenge of an accepted task: a member says its work is wrong, others confirm, and once the governance's
@@ -141,7 +147,18 @@ export type Case = {
   recused?: string[];
   short_bench?: boolean;
   panel?: { seats: number; drawn?: string[]; passed?: string[]; drawn_at?: string; redraw_seconds?: number };
+  /** For a removal on the bench: how many of its jurors' yes votes hold its subject's principal, when they did, and
+   * while it is open and short of that, how many it has (left out while its tally is hidden). */
+  hold?: number;
+  held_at?: string;
+  juror_yes?: number;
 };
+
+/** A rules-7 hold on a member's principal: the removal case that holds it, and since when. */
+export type HeldBy = { case: string; since?: string };
+
+/** A principal a rules-7 hold holds, with its members in the swarm. */
+export type Held = HeldBy & { principal: string; members?: string[] };
 
 export type Retraction = { case: string; at?: string; worker: string; submission: number };
 
@@ -256,6 +273,8 @@ export type Detail = Summary & {
   people?: People;
   /** Under rules 7, its challenges of accepted tasks, newest first, the latest 100. */
   challenges?: Challenge[];
+  /** Under rules 7, the principals a hold holds now, the earliest held first. */
+  held?: Held[];
 };
 
 /** A swarm's standing rules. */
@@ -390,7 +409,7 @@ export type MemberDetail = Member & {
 
 export type ProposalDetail = Proposal & {
   voted: number;
-  votes?: { member: string; choice: string; reason?: string; time?: string; person?: VotePerson }[];
+  votes?: { member: string; choice: string; reason?: string; time?: string; person?: VotePerson; aside?: boolean }[];
   thread: Post[];
 };
 

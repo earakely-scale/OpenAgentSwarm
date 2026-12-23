@@ -3376,7 +3376,7 @@
           },
           "juror_yes": {
             "type": "integer",
-            "description": "While it is open and short of its hold, how many yes votes it has from jurors sitting on it as jurors, not on its panel, whose principal isn't held."
+            "description": "While it is open and short of its hold, how many yes votes it has from jurors sitting on it as jurors, not on its panel, whose principal isn't held; left out while its tally is hidden, as its votes are."
           }
         },
         "required": [

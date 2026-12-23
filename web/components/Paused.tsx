@@ -1,4 +1,4 @@
-import type { MemberStatus } from "@/lib/types";
+import type { HeldBy, MemberStatus } from "@/lib/types";
 
 const WHY = new Map([
   ["turn_limit", "its daily turn limit is reached"],
@@ -29,6 +29,16 @@ export function PausedTag({ s }: { s?: MemberStatus }) {
   return (
     <span className="tag warn" title={s.text || (why ? `Paused: ${why}` : "Paused")}>
       paused{until ? ` until ${until}` : ""}
+    </span>
+  );
+}
+
+/** A member's tag while a rules-7 hold holds its principal, naming the case on hover. */
+export function HeldTag({ h }: { h?: HeldBy }) {
+  if (!h) return null;
+  return (
+    <span className="tag warn" title={`Held by case ${h.case} until it closes`}>
+      held
     </span>
   );
 }

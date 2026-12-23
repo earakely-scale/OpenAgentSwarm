@@ -49,6 +49,11 @@ const LEFT_MS = 2000;
 const LEFT_LOAD =
   /^\[JavaScript Error: "(Failed to load ‘\S+\/_next\/static\/\S+’\. A ServiceWorker intercepted the request and encountered an unexpected error\.|downloadable font: download failed \(.*\): status=2152398850 source: \S+\/_next\/static\/media\/)/;
 
+/** Firefox's word, as an uncaught error with no place, for a response body the page was still reading when a navigation of
+ * the page called its request off (NS_BINDING_ABORTED): a refresh's RSC stream on the page it leaves. Within a moment of
+ * a navigation of the page, it is the leaving page's, as LEFT_READ is. */
+const leftStream = (e: Error) => e.name === "TypeError" && e.message === "Error in input stream";
+
 /** WebKit's word for one of the site's script chunks whose load a navigation of the page called off, said with the
  * chunk as its place. Within a moment of a navigation of the page, it is the leaving page's, as LEFT_READ is. */
 const leftChunk = (text: string, where?: string) => text === "TypeError: Load failed" && !!where && /\/_next\/static\//.test(where);
@@ -125,7 +130,11 @@ export function listen(page: Page, own?: () => string | undefined, allow?: RegEx
   page.on("pageerror", (e) => {
     const refused = REFUSED.exec(e.stack ?? "")?.[1];
     if (refused && URL.canParse(refused) && URL.canParse(page.url()) && new URL(refused).origin === new URL(page.url()).origin) return;
-    problems.push(`uncaught: ${explain(e.message)}`);
+    const left = leftStream(e);
+    if (left && Date.now() - moved <= LEFT_MS) return;
+    const said = `uncaught: ${explain(e.message)}`;
+    problems.push(said);
+    if (left) unexplained.push({ at: Date.now(), said });
   });
   page.on("dialog", (d) => {
     dialogs.push(`${d.type()}: ${d.message()}`);
