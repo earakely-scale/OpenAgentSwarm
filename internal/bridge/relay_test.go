@@ -978,12 +978,24 @@ func TestASendEndsTheCatchUpsItStarts(t *testing.T) {
 				var page []host.Entry
 				err = json.NewDecoder(resp.Body).Decode(&page)
 				resp.Body.Close()
-				if err != nil || len(page) != 1 {
-					t.Fatalf("the host's page from %d: %d entries, %v", at, len(page), err)
-				}
-				if err := b.applyEntry(page[0], 0); err != nil {
+				if err != nil {
 					t.Fatal(err)
 				}
+				sent := -1
+				for i, e := range page {
+					if strings.Contains(string(e.Message), `"msg.post"`) {
+						sent = i
+					}
+				}
+				if sent < 0 {
+					t.Fatalf("the host's page from %d has no send: %d entries", at, len(page))
+				}
+				for _, e := range page[:sent+1] { // entries the replica hadn't caught up on come first
+					if err := b.applyEntry(e, 0); err != nil {
+						t.Fatal(err)
+					}
+				}
+				at = page[sent].Index
 			}
 			var got answer
 			select {
