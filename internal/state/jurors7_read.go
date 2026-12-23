@@ -48,7 +48,8 @@ func HeldKinds() []string {
 }
 
 // SendRefusal says why the state wouldn't apply an entry of kind from member now because member's principal holds a
-// juror seat or is held, in the rules' words, or nil. Like Apply, it checks the seat first.
+// juror seat, is held, or, for a claim or a submission, holds a role that audits, in the rules' words, or nil. Like
+// Apply, it checks the seat, then the hold, then the auditor's role.
 func (s *State) SendRefusal(member, kind string) error {
 	mem := s.Members[member]
 	if mem == nil || mem.Left || mem.Removed {
@@ -59,6 +60,11 @@ func (s *State) SendRefusal(member, kind string) error {
 	}
 	if h := s.Holds[mem.Principal]; h != nil && heldRefuses(kind) {
 		return heldError(mem, h, kind)
+	}
+	if kind == "task.claim" || kind == "task.submit" {
+		if role, agent := s.auditRole(mem.Principal); role != "" {
+			return auditorError(mem, role, agent, kind)
+		}
 	}
 	return nil
 }

@@ -566,6 +566,9 @@ type Bridge struct {
 	// panel seats this member holds on open cases, by case: both this bridge's own (jurors7.go).
 	offeredClosing map[string]bool
 	panelSeats     map[string]int
+	// myAudits are the open audits drawn to this member as the last entry left them, by task (auditors7.go): derived
+	// from the log, nil until a replay seeds them.
+	myAudits map[string]state.TaskAudit
 	// reversals are the rules-7 challenges the log holds, as this bridge reads them (reversals7.go), by id, and
 	// reversalOrder their ids in log order; openCases the task.retract cases they opened that haven't closed, with
 	// their tasks: all derived from the log. confirmAsked are the challenges this member asked to confirm before its
@@ -1023,6 +1026,10 @@ func (b *Bridge) applyEntry(e host.Entry, line int64) error {
 func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line int64, store bool) error {
 	tenure, goal, relayBefore, handoff := b.st.Tenure, b.st.GoalVersion, b.st.Policy.Relay, b.st.Handoff != nil
 	held := b.holdLocked()
+	if b.myAudits == nil && b.st.RulesIn() >= 7 {
+		b.seedAuditsLocked()
+	}
+	auditing, _ := b.auditRoleLocked()
 	if round, ok := tickRoundOf(m); ok && !b.secondhand && e.Index >= b.tenureBase {
 		b.omitAtTickLocked(e.Index, round)
 	}
@@ -1084,6 +1091,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 		b.noteChallengeLocked(e.Index, e.ID, m, eff)
 		b.noteReversalLocked(e.Index, e.ID, m, eff)
 		b.noteJurorsLocked(e.Index, eff, held)
+		b.noteAuditsLocked(e.Index, eff, auditing)
 		if len(b.alarmKeys) > 0 {
 			b.resolveRepairedLocked()
 		}
@@ -2353,6 +2361,8 @@ type Result struct {
 	Warning string `json:"warning,omitempty"`
 	// Challenge is the short name of a challenge this message filed.
 	Challenge string `json:"challenge,omitempty"`
+	// Audit says, for a task.audit, what it was, what it cited and what came of it.
+	Audit string `json:"audit,omitempty"`
 	// Carried says, for a review whose verdict carried from the submission its member fetched to an unchanged
 	// resubmission, which submission it is of (carryReview).
 	Carried string `json:"carried,omitempty"`
@@ -2630,6 +2640,9 @@ func (b *Bridge) Status() map[string]any {
 	}
 	if h := b.heldStatusLocked(); h != nil {
 		out["held"] = h
+	}
+	if a := b.auditorStatusLocked(); a != nil {
+		out["auditor"] = a
 	}
 	if claim != nil {
 		out["my_claim"] = map[string]any{"task": claim.ID, "title": claim.Title, "claim": claim.Claim,

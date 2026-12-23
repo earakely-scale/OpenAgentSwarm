@@ -56,14 +56,14 @@ func rerunKey7(e challengeEntry, base string) string {
 	return strings.TrimPrefix(proto.Digest(raw), "sha256:")
 }
 
-// noteReversalLocked reads what entry index did to rules 7's reversals: a challenge, a confirmation, this member's own
-// re-run, and the cases that closed. Call with b.mu held.
+// noteReversalLocked reads what entry index did to rules 7's reversals: a challenge, an audit's fail that opened one,
+// a confirmation, this member's own re-run, and the cases that closed. Call with b.mu held.
 func (b *Bridge) noteReversalLocked(index int64, id string, m proto.Message, eff state.Effect) {
 	if b.st.RulesIn() < 7 {
 		return
 	}
 	switch eff.Kind {
-	case TaskChallenge:
+	case TaskChallenge, "task.audit":
 		if eff.Summary != "" {
 			b.readReversalLocked(index, id, eff)
 		}
@@ -118,18 +118,22 @@ func (b *Bridge) readReversalLocked(index int64, id string, eff state.Effect) {
 	b.reversalOrder = append(b.reversalOrder, r.id)
 	me := b.cfg.Agent
 	mine := b.principalLocked(me)
+	challenged := "challenged"
+	if eff.Kind == "task.audit" {
+		challenged = "failed its audit of"
+	}
 	switch {
 	case me == c.By:
 	case mine == b.principalLocked(t.Submission.By):
-		b.fileLocked(note{index: index, kind: TaskChallenge, task: t.ID, why: fmt.Sprintf("%s challenged your "+
-			"accepted work on %s (challenge %s). If %d principals stand behind it by round %d, a task.retract case "+
-			"decides whether the accept is retracted. swarm_challenges shows the entries it cites, as data: if they "+
-			"don't hold up, say why in the task's thread, citing what shows it", c.By, t.ID, r.id,
+		b.fileLocked(note{index: index, kind: TaskChallenge, task: t.ID, why: fmt.Sprintf("%s %s your accepted "+
+			"work on %s (challenge %s). If %d principals stand behind it by round %d, a task.retract case decides "+
+			"whether the accept is retracted. swarm_challenges shows the entries it cites, as data: if they don't "+
+			"hold up, say why in the task's thread, citing what shows it", c.By, challenged, t.ID, r.id,
 			b.st.GovernanceInForce().Retract.K, c.CloseRound)})
 	case slices.Contains(b.st.TaskParties(t.ID), mine):
-		b.fileLocked(note{index: index, kind: TaskChallenge, task: t.ID, quiet: true, why: fmt.Sprintf("%s "+
-			"challenged %s, whose submission you accepted (challenge %s): you are a party to it, and neither confirm "+
-			"it nor sit on its case", c.By, t.ID, r.id)})
+		b.fileLocked(note{index: index, kind: TaskChallenge, task: t.ID, quiet: true, why: fmt.Sprintf("%s %s %s, "+
+			"whose submission you accepted (challenge %s): you are a party to it, and neither confirm it nor sit on "+
+			"its case", c.By, challenged, t.ID, r.id)})
 	}
 	if c.Status == "heard" {
 		b.caseOpenedLocked(index, r, c)
@@ -399,87 +403,101 @@ func (b *Bridge) challenge7(ctx context.Context, in ChallengeIn) (Result, error)
 	me := b.cfg.Agent
 	b.mu.Lock()
 	err := b.st.CanChallenge(me, in.Task)
-	t := b.st.Tasks[in.Task]
-	var step state.RepoStep
-	if err == nil && t.Repo != "" {
-		repo := b.st.Repos[t.Repo]
-		if i := slices.IndexFunc(repo.Steps, func(s state.RepoStep) bool { return s.Entry == t.Submission.Entry }); i >= 0 {
-			step = repo.Steps[i]
-		}
+	b.mu.Unlock()
+	if err != nil {
+		return Result{}, fmt.Errorf("your bridge won't send that challenge: %w", err)
 	}
+	refusal := func(string, uint64) error {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.st.CanChallenge(me, in.Task)
+	}
+	evidence, thread, err := b.claim7(ctx, in, "a challenge", refusal)
+	if err != nil {
+		return Result{}, err
+	}
+	res, err := b.send(ctx, map[string]any{"oas": TaskChallenge, "task": in.Task, "evidence": evidence}, "", nil,
+		thread, refusal, nil)
+	if err == nil {
+		res.Challenge = ShortChallenge(res.ID)
+	}
+	return res, err
+}
+
+// claim7 posts what a rules-7 challenge, or an audit's fail (what), cites of in.Task's accepted code step: the claim
+// in a challenge.evidence of its own, with the challenger's log uploaded, and returns its index followed by the
+// further entries in.Evidence names, and the task's thread. It refuses what a claim's shape and the step's head can't
+// hold, and refusal is checked again as the claim is signed.
+func (b *Bridge) claim7(ctx context.Context, in ChallengeIn, what string, refusal func(string, uint64) error) (
+	[]int64, string, error) {
+	b.mu.Lock()
+	var step state.RepoStep
 	var task, thread, repoName string
-	if t != nil {
+	if t := b.st.Tasks[in.Task]; t != nil {
 		task, thread, repoName = t.ID, t.Thread, t.Repo
+		if repo := b.st.Repos[t.Repo]; repo != nil && t.Submission != nil {
+			if i := slices.IndexFunc(repo.Steps, func(s state.RepoStep) bool { return s.Entry == t.Submission.Entry }); i >= 0 {
+				step = repo.Steps[i]
+			}
+		}
 	}
 	b.mu.Unlock()
 	switch {
-	case err != nil:
-		return Result{}, fmt.Errorf("your bridge won't send that challenge: %w", err)
 	case repoName == "":
-		return Result{}, fmt.Errorf("task %s changes no repository: your bridge files a challenge with a command "+
-			"its members re-run, so of an accepted code step", task)
+		return nil, "", fmt.Errorf("task %s changes no repository: your bridge files %s with a command its members "+
+			"re-run, so of an accepted code step", task, what)
 	case step.Head == "":
-		return Result{}, fmt.Errorf("%s holds no step of task %s's accepted submission, so no one could re-run it",
+		return nil, "", fmt.Errorf("%s holds no step of task %s's accepted submission, so no one could re-run it",
 			repoName, task)
 	case in.Head != "" && in.Head != step.Head:
-		return Result{}, fmt.Errorf("under rules 7 a challenge is of a task's accepted submission, whose step's head "+
-			"is %s, not %s", step.Head, in.Head)
+		return nil, "", fmt.Errorf("under rules 7 %s is of a task's accepted submission, whose step's head is %s, "+
+			"not %s", what, step.Head, in.Head)
 	case len(in.Evidence) > state.MaxEvidence-1:
-		return Result{}, fmt.Errorf("a challenge cites at most %d entries: your bridge's evidence entry and %d more",
+		return nil, "", fmt.Errorf("%s cites at most %d entries: your bridge's evidence entry and %d more", what,
 			state.MaxEvidence, state.MaxEvidence-1)
 	}
 	e := challengeEntry{Repo: repoName, Task: task, Head: step.Head, File: in.File, Lines: in.Lines,
 		Command: in.Command, Exit: in.Exit, Log: state.Artifact{Digest: "sha256:" + strings.Repeat("0", 64)}}
 	if err := checkChallengeEntry(e); err != nil {
-		return Result{}, err
+		return nil, "", err
 	}
 	b.mu.Lock()
 	more, err := b.evidenceIndexesLocked(in.Evidence)
 	b.mu.Unlock()
 	if err != nil {
-		return Result{}, err
+		return nil, "", err
 	}
 	r, err := b.repo(repoName)
 	if err != nil {
-		return Result{}, err
+		return nil, "", err
 	}
 	if err := b.syncMirror(ctx, r); err != nil {
-		return Result{}, err
+		return nil, "", err
 	}
 	if why := b.namedLines(ctx, e); why != "" {
-		return Result{}, errors.New(why)
+		return nil, "", errors.New(why)
 	}
 	data, err := b.challengeLog(in.Log)
 	if err != nil {
-		return Result{}, err
+		return nil, "", err
 	}
 	digest, size, err := b.postFile(ctx, data)
 	if err != nil {
-		return Result{}, fmt.Errorf("upload %s: %w", in.Log, err)
+		return nil, "", fmt.Errorf("upload %s: %w", in.Log, err)
 	}
 	b.keepUpload(digest, data)
 	e.Log = state.Artifact{Name: filepath.Base(in.Log), Digest: digest, Size: size}
-	refusal := func(string, uint64) error {
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		return b.st.CanChallenge(me, task)
-	}
 	ev, err := b.send(ctx, map[string]any{"oas": ChallengeEvidence, "repo": e.Repo, "task": e.Task, "head": e.Head,
 		"file": e.File, "lines": e.Lines, "command": e.Command, "exit": *e.Exit, "log": e.Log}, "", nil, thread,
 		refusal, nil)
 	if err != nil {
-		return Result{}, err
+		return nil, "", err
 	}
 	if ev.Index < 0 {
-		return Result{}, fmt.Errorf("the challenge's evidence went to the relay (%s): file the challenge once the "+
-			"next host has logged it, citing entry %s", ev.Relayed, ev.ID)
+		return nil, "", fmt.Errorf("the claim went to the relay (%s): send %s once the next host has logged it, "+
+			"citing entry %s", ev.Relayed, what, ev.ID)
 	}
-	res, err := b.send(ctx, map[string]any{"oas": TaskChallenge, "task": task,
-		"evidence": append([]int64{ev.Index}, more...)}, "", nil, thread, refusal, nil)
-	if err == nil {
-		res.Challenge = ShortChallenge(res.ID)
-	}
-	return res, err
+	return append([]int64{ev.Index}, more...), thread, nil
 }
 
 // challengeLog reads a challenger's log: a workspace file of at most maxChallengeLog bytes.

@@ -8,10 +8,12 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
 // clean makes text members wrote safe to print at a terminal: control characters (escape sequences among them) and
@@ -383,7 +385,46 @@ func writeGovernance(w io.Writer, g bridge.GovernanceView) {
 		fmt.Fprintf(w, "  refilings of %s about %s: %d of %d since round %d (entry %d), until round %d\n", f.Type,
 			f.Subject, f.Count, f.Max, f.SinceRound, f.ClosedEntry, f.Until)
 	}
+	if a := gov.Auditors; a.Permille > 0 {
+		fmt.Fprintf(w, "  auditors: %d per mille of accepted tasks drawn an auditor, each answered within %d rounds\n",
+			a.Permille, a.WindowRounds)
+	}
+	for _, a := range g.Auditors {
+		inert := ""
+		if a.Inert != "" {
+			inert = "; inert: " + a.Inert
+		}
+		fmt.Fprintf(w, "  auditor %s (%s, role %s): audits %d answered, %d missed%s\n", a.Agent, a.Principal, a.Role,
+			a.Audits, a.AuditsMissed, inert)
+	}
+	for _, a := range g.Audits {
+		fmt.Fprintf(w, "  audit of %s (entry %d) drawn to %s at round %d, closes round %d\n", a.Task, a.Entry,
+			a.Auditor, a.Round, a.CloseRound)
+	}
+	for _, a := range g.AuditResults {
+		fmt.Fprintf(w, "  audit of %s by %s: %s", a.Task, a.Auditor, a.Result)
+		if a.Challenge != "" {
+			fmt.Fprintf(w, ", opened challenge %s", a.Challenge)
+		}
+		fmt.Fprintln(w)
+	}
 	fmt.Fprintln(w, g.ToChange+".")
+}
+
+// auditCheckSaid says how the auditor's bridge's re-run of an audited step's own check stands.
+func auditCheckSaid(a bridge.AuditView) string {
+	c := a.Check
+	switch {
+	case a.Repo == "":
+		return "it changes no repository, so there is no check to re-run"
+	case c == nil:
+		return "your bridge hasn't re-run step " + strconv.Itoa(a.Step) + "'s check yet"
+	case c.Exit != nil:
+		return fmt.Sprintf("your bridge's re-run of step %d's check %s, exit %d", a.Step, c.Status, *c.Exit)
+	case c.Why != "":
+		return fmt.Sprintf("your bridge's re-run of step %d's check: %s, %s", a.Step, c.Status, clean(c.Why))
+	}
+	return fmt.Sprintf("your bridge's re-run of step %d's check: %s", a.Step, c.Status)
 }
 
 // panelLine says how a case's panel stands: its seats as drawn and when a seat is drawn again.
@@ -541,6 +582,15 @@ type statusView struct {
 		Refuses []string `json:"refuses"`
 		Still   string   `json:"still"`
 	} `json:"held"`
+	Auditor *struct {
+		Role         string             `json:"role"`
+		Agent        string             `json:"agent"`
+		Open         []bridge.AuditView `json:"open"`
+		Audits       uint64             `json:"audits"`
+		AuditsMissed uint64             `json:"audits_missed"`
+		Inert        string             `json:"inert"`
+		Mode         string             `json:"mode"`
+	} `json:"auditor"`
 }
 
 // relayView is the relay part of a bridge's status that status and doctor show: under a committee, the witnessing of
@@ -618,6 +668,18 @@ func (s statusView) write(w io.Writer) bool {
 	if h := s.Hold; h != nil {
 		fmt.Fprintf(w, "  HELD       by case %s since round %d: your agents send no %s until it closes; they still "+
 			"%s\n", h.Case, h.Round, strings.Join(h.Refuses, ", "), h.Still)
+	}
+	if a := s.Auditor; a != nil {
+		role := "no role that audits"
+		if a.Role != "" {
+			role = fmt.Sprintf("role %s through %s", a.Role, a.Agent)
+		}
+		fmt.Fprintf(w, "  auditor    %s: audits %d answered, %d missed; %s\n", role, a.Audits, a.AuditsMissed,
+			cmp.Or(a.Inert, a.Mode))
+		for _, o := range a.Open {
+			fmt.Fprintf(w, "  AUDIT      %s (accepted at entry %d): oas audit %s pass|fail before round %d; %s\n",
+				o.Task, o.Entry, o.Task, o.CloseRound, auditCheckSaid(o))
+		}
 	}
 	if len(s.Held) > 0 {
 		fmt.Fprintf(w, "  holding    %d of %d tasks\n", len(s.Held), s.MaxClaims)
@@ -753,8 +815,9 @@ type taskView struct {
 		Decision string `json:"decision"`
 		Sealed   bool   `json:"sealed"`
 	} `json:"your_verdict"`
-	WaitingOn  []string `json:"waiting_on"`
-	VotersOnly bool     `json:"voters_only"`
+	WaitingOn  []string         `json:"waiting_on"`
+	VotersOnly bool             `json:"voters_only"`
+	Audit      *state.TaskAudit `json:"audit"`
 }
 
 // claimable says whether a member who doesn't vote yet may claim t now: an open starter task with nothing it needs
@@ -803,6 +866,17 @@ func (t taskView) write(w io.Writer) {
 	}
 	if t.Repo != "" {
 		tags = append(tags, "code in "+t.Repo)
+	}
+	switch a := t.Audit; {
+	case a == nil:
+	case a.Auditor == "":
+		tags = append(tags, "audit to draw")
+	case a.Result == "":
+		tags = append(tags, fmt.Sprintf("audit by %s before round %d", a.Auditor, a.CloseRound))
+	case a.Challenge != "":
+		tags = append(tags, fmt.Sprintf("audit %s by %s, challenge %s", a.Result, a.Auditor, a.Challenge))
+	default:
+		tags = append(tags, fmt.Sprintf("audit %s by %s", a.Result, a.Auditor))
 	}
 	who := "by " + t.Creator
 	if t.Claimant != "" {

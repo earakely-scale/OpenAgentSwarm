@@ -15,7 +15,7 @@ import (
 // whether a governance.set chose it or it is the base, the audit policy, the open cases with their seats and windows,
 // the challenges still deciding, the retractions, the repairs each repository owes, the governance.set proposals open,
 // the bench with each juror's answer record and why it needs its people (JURORS), the holds, the refilings the cap
-// counts, and how people change it.
+// counts, the auditors with their records and the audits drawn and answered, and how people change it.
 type GovernanceView struct {
 	Rules       int                 `json:"rules"`
 	Chosen      bool                `json:"chosen"`
@@ -31,7 +31,12 @@ type GovernanceView struct {
 	JurorsShort string              `json:"jurors_short,omitempty"`
 	Holds       []HoldView          `json:"holds,omitempty"`
 	Filings     []FilingView        `json:"filings,omitempty"`
-	ToChange    string              `json:"to_change"`
+	// Auditors are rules 7's auditors, Audits the audits drawn and unanswered, soonest due first, and AuditResults
+	// the newest audits answered or lapsed, as the tasks keep them (auditors7.go).
+	Auditors     []AuditorView `json:"auditors,omitempty"`
+	Audits       []AuditView   `json:"audits,omitempty"`
+	AuditResults []AuditView   `json:"audit_results,omitempty"`
+	ToChange     string        `json:"to_change"`
 }
 
 // JurorView is a seated juror: its agent and principal, the round and juror.seat that seated it, the cases it voted on
@@ -169,6 +174,7 @@ func (b *Bridge) Governance() GovernanceView {
 		}
 	}
 	b.benchViewLocked(&v)
+	b.auditorsViewLocked(&v)
 	return v
 }
 
