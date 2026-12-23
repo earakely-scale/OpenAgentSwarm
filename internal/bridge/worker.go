@@ -629,7 +629,7 @@ func (b *Bridge) actionable() (ok bool, why string, offer string) {
 		return true, why, offer
 	}
 	for _, p := range b.st.Proposals {
-		if !p.TakesVotes() || b.cfg.VoteMode(p.Type) != "auto" {
+		if !p.TakesVotes() || b.cfg.VoteMode(p.Type) != "auto" || p.Rule == "people" {
 			continue // a vote its person decides or one the agent sits out; a lazy proposal is checked below instead
 		}
 		if _, voted := p.Votes[me]; voted {

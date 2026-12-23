@@ -243,7 +243,7 @@ type policyChange5 struct {
 // swarm's whole ({} goes back to its defaults, open question 21); its windows may also name rules 6's change types.
 type policyChange6 struct {
 	policyChange5
-	Federation *Federation `json:"federation,omitempty"`
+	Federation *federation6 `json:"federation,omitempty"`
 }
 
 // parsePolicy reads a rules-4 or later policy.set value, with rules 5's committee and audit policy from rules 5 on, and
@@ -256,7 +256,7 @@ func (s *State) parsePolicy(v string) (policyChange6, error) {
 	var c policyChange6
 	var err error
 	if s.RulesIn() >= 6 {
-		if err := checkReservedFederation([]byte(v)); err != nil {
+		if err := checkReservedFederation([]byte(v), s.RulesIn()); err != nil {
 			return c, err
 		}
 		err = readValue(v, &c)
@@ -307,7 +307,7 @@ func (s *State) parsePolicy(v string) (policyChange6, error) {
 		c.Windows[k] = fw[k]
 	}
 	if c.Federation != nil {
-		return c, checkFederation(Policy{Federation: c.Federation})
+		return c, checkFederation(Policy{Federation: c.Federation.full()})
 	}
 	return c, nil
 }

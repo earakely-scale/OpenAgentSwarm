@@ -326,6 +326,7 @@ func writeReversal(w io.Writer, c bridge.ReversalView) {
 func writeGovernance(w io.Writer, g bridge.GovernanceView) {
 	if g.Rules < 7 {
 		fmt.Fprintln(w, g.ToChange)
+		writeFederation(w, g.Federation)
 		return
 	}
 	gov := g.Governance
@@ -421,7 +422,57 @@ func writeGovernance(w io.Writer, g bridge.GovernanceView) {
 	for _, p := range g.Permitting {
 		fmt.Fprintf(w, "  checker.permit %s open: %s\n", p.Proposal, permitSaid(p))
 	}
+	writeFederation(w, g.Federation)
 	fmt.Fprintln(w, g.ToChange+".")
+}
+
+// writeFederation writes rules 7's federation floor: this swarm's, the children it holds below it, and the parent's
+// as its record of this swarm showed it. What a child's anchored policy or the parent's floor names is another
+// swarm's, made safe for the terminal.
+func writeFederation(w io.Writer, f *bridge.FederationView) {
+	if f == nil {
+		return
+	}
+	if f.Floor != nil {
+		fmt.Fprintf(w, "  federation floor: %s\n", fedFloorSaid(f.Floor))
+	}
+	for _, h := range f.Held {
+		at := "never anchored"
+		if h.Anchored > 0 {
+			at = fmt.Sprintf("anchored at size %d", h.Anchored)
+		}
+		fmt.Fprintf(w, "  held below it: child %s (%s, %s, %s): %s\n", h.Child, clean(h.Name), h.Status, at,
+			oneLine(h.Lacks))
+	}
+	if p := f.Parent; p != nil {
+		fmt.Fprintf(w, "  the parent %s's federation floor, as its record of this swarm at its size %d shows: %s\n",
+			clean(p.Parent), p.Size, fedFloorSaid(p.Floor))
+		if p.Held {
+			fmt.Fprintf(w, "    it holds this swarm below it, citing none of its work: %s\n", oneLine(p.Lacks))
+		} else {
+			fmt.Fprintln(w, "    this swarm's policy, as the parent's newest anchor of it read it, is at the floor")
+		}
+	}
+}
+
+// fedFloorSaid says what a federation floor asks of a child, its repository names and paths quoted.
+func fedFloorSaid(f *state.FedFloor) string {
+	parts := []string{fmt.Sprintf("a juror adjudicator (jurors or panel+jurors) of at least %d jurors", f.Jurors)}
+	if f.AuditRate > 0 {
+		parts = append(parts, fmt.Sprintf("an audit rate of at least %d per mille", f.AuditRate))
+	}
+	if f.Auditors > 0 {
+		parts = append(parts, fmt.Sprintf("auditors for at least %d per mille of accepted tasks", f.Auditors))
+	}
+	for _, repo := range slices.Sorted(maps.Keys(f.Protected)) {
+		q := make([]string, len(f.Protected[repo]))
+		for i, p := range f.Protected[repo] {
+			q[i] = strconv.Quote(clean(p))
+		}
+		parts = append(parts, fmt.Sprintf("the protected paths %s of its repository %s", strings.Join(q, ", "),
+			strconv.Quote(clean(repo))))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // permitSaid says what a checker.permit would let change: its task, and the floor paths its submission changes where

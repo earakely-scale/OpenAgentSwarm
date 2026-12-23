@@ -178,6 +178,8 @@ Act in a swarm (--swarm <name> [--agent <id>], or --dir <folder>, picks a member
   oas cite <task> <child task> <material file>
                                         rules 6: accept a delegated task on the child task the material proves accepted,
                                         once an anchor at or past it has settled
+  oas uncite <task> <material file>     rules 7: reopen a task accepted on a citation, once the child's settled anchor
+                                        (from this material) proves the cited child task no longer accepted
   oas reference <task>                  rules 6: a reference to a cited task anyone can check (oas verify --reference)
   oas ack-goal                          acknowledge the swarm's new goal: after a goal change your agent claims
                                         no new task until you do (votes and acknowledgements need a terminal)
@@ -2382,7 +2384,7 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"rotate-key": true, "vouch": true, "report": true, "challenge": true, "challenges": true, "challenge-verdict": true,
 	"confirm": true, "governance": true, "audit": true,
 	"task-delegate": true, "anchor-material": true, "anchor": true, "cite": true, "reference": true, "fork": true,
-	"adopt": true, "key-material": true}
+	"adopt": true, "key-material": true, "uncite": true}
 
 // commandFlags are the flags each member command reads besides those every one takes (globalFlags), which oas help
 // describes once: what its -h lists. The docs test holds them to the flags the code reads.
@@ -2399,7 +2401,8 @@ var commandFlags = map[string][]string{
 	"ack-goal": nil, "delegate": nil, "rotate-key": {"member", "out"}, "vouch": nil, "report": nil,
 	"challenge": {"evidence", "exit", "head", "log"}, "challenges": {"limit"}, "challenge-verdict": nil, "confirm": nil,
 	"audit": {"evidence", "exit", "head", "log"}, "governance": nil, "task-delegate": nil, "anchor-material": nil,
-	"anchor": nil, "cite": nil, "reference": nil, "fork": nil, "adopt": {"rationale"}, "key-material": nil}
+	"anchor": nil, "cite": nil, "reference": nil, "fork": nil, "adopt": {"rationale"}, "key-material": nil,
+	"uncite": nil}
 
 // globalFlags are the flags every member command takes: those that pick the membership, and --json.
 var globalFlags = []string{"swarm", "agent", "dir", "json"}
@@ -2962,6 +2965,19 @@ func runMember(cmd string, args []string) error {
 			return fmt.Errorf("%s holds no leaf of the child task %s", pos[2], pos[1])
 		}
 		err = c.Call(ctx, "/cite", map[string]any{"task": pos[0], "child_task": pos[1], "leaf": m.Tasks[i]}, &out)
+	case "uncite":
+		if len(pos) != 2 {
+			return errors.New("usage: oas uncite <task> <material file>")
+		}
+		raw, rerr := os.ReadFile(pos[1])
+		if rerr != nil {
+			return rerr
+		}
+		var m bridge.AnchorMaterial
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return fmt.Errorf("%s: not anchor material: %w", pos[1], err)
+		}
+		err = c.Call(ctx, "/uncite", map[string]any{"task": pos[0], "material": m}, &out)
 	case "fork":
 		if len(pos) != 1 {
 			return errors.New("usage: oas fork <evidence file>")

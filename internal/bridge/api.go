@@ -709,7 +709,8 @@ func (b *Bridge) api() http.Handler {
 				continue
 			}
 			thread = p.Thread
-			if TypeLevels[p.Type] == Constitutional && !in.Person {
+			// The people decide a constitutional change, and under rules 7 a parent.set too (Rule people).
+			if (TypeLevels[p.Type] == Constitutional || p.Rule == "people") && !in.Person {
 				fail(w, fmt.Errorf("%s is a constitutional change (%s), whose votes are always the person's: the "+
 					"bridge sends no agent's vote on it; they vote with oas vote in a terminal", p.ID, p.Type))
 				return
@@ -998,6 +999,23 @@ func (b *Bridge) api() http.Handler {
 		}
 		send(w, r, map[string]any{"oas": "task.cite", "task": in.Task, "child_task": in.ChildTask, "leaf": in.Leaf},
 			"", nil, t.Thread)
+	})
+	mux.HandleFunc("POST /uncite", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Task     string          `json:"task"`
+			Material *AnchorMaterial `json:"material"`
+			File     string          `json:"file"`
+		}
+		if err := decode(r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		action, thread, err := b.UnciteAction(in.Task, in.Material, in.File)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, r, action, "", nil, thread)
 	})
 	mux.HandleFunc("GET /reference", func(w http.ResponseWriter, r *http.Request) {
 		ref, err := b.Reference(r.URL.Query().Get("task"))

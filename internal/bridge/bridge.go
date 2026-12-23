@@ -301,11 +301,12 @@ type Bridge struct {
 	resolved          map[int]time.Time // alarms whose condition ended, by index into alarms
 	cp                *tlog.Checkpoint
 	cpRaw             string
-	parentAnchor      *ParentAnchor // rules 6: the newest anchor of this swarm seen in its parent (fed.go)
-	parentBehind      parentLag     // rules 6: since when the parent's record trails its witnesses (fed.go)
-	parentUnread      time.Time     // rules 6: since when no host of the parent served its record (fed.go)
-	relayProof        *relay.Proof  // the membership proof last built for the relay (relayProofLocked)
-	relayProofBefore  *relay.Proof  // the last one under the log before, for a relay that hasn't followed this one yet
+	parentAnchor      *ParentAnchor    // rules 6: the newest anchor of this swarm seen in its parent (fed.go)
+	parentBehind      parentLag        // rules 6: since when the parent's record trails its witnesses (fed.go)
+	parentUnread      time.Time        // rules 6: since when no host of the parent served its record (fed.go)
+	parentFloor       *ParentFloorView // rules 7: the parent's federation floor as its record last showed it (fedfloor7.go)
+	relayProof        *relay.Proof     // the membership proof last built for the relay (relayProofLocked)
+	relayProofBefore  *relay.Proof     // the last one under the log before, for a relay that hasn't followed this one yet
 	unwitSince        time.Time
 	unwitWarned       bool
 	cpSeen            []cpSeen                 // when each final checkpoint size was first seen, while a standby trails it

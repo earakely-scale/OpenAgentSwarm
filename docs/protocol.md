@@ -1070,7 +1070,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `members` | By id: `id`, `key`, `principal`, `harness`, `profile`, `roles`, `joined_at`, `accepted`, `voter_accepted` (omitted when 0), `sent_back`, `reviews`, `left` and `removed` (omitted when false), `n`, `last`, `last_active_round`; under rules 3 also `credits`, `sponsor`, `voter`, `voter_since_round`, `qualified_at`, `sponsored` and `last_sponsored_round`, and under rules 4 `custodial`, `joined_round`, `rules_support` and `peer_description`, and under rules 5's vouching `vouched`, `vouched_round`, `vouchers`, `vouches_given` and `vouch_forfeit`, each omitted when empty |
 | `keys` | `did:key` → agent id |
 | `tasks` | By id: `id`, `title`, `creator`, `status`, `send_backs`, `created_at`, `thread`, and, when set, `body`, `criteria`, `starter`, `needs`, `claimant`, `claim`, `lease_until`, `submission`, `reviewer`, `repo`, `rebase`, under rules 4 `draw` (`candidates`, `seen_round` and `made` omitted when empty, `rounds`, `drawn` omitted when empty, `open_round`; under rules 5 also `weights`, `stage`, `verdicts` (each `{"by", "commitment", "decision", "seen_round", "late",
-"disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed), and under rules 6 `origin` (`swarm`, `task`), `delegation` (`child`, `entry`, `round`) and `citation` (`child`, `task`, `size`, `state`, `entry`), and under rules 7 `retractions` (each `{"case", "round", "worker", "submission"}`), `repairs` and `replay` (`{"worker", "until_round"}`, [Fair resets (rules 7)](#fair-resets-rules-7)) and `audit` (`{"entry", "round", "auditor", "close_round", "result", "challenge"}`, [Auditors (rules 7)](#auditors-rules-7)), each omitted when empty |
+"disclosed"}`, each but `by` omitted when empty), `audit_rate` and `withheld`, each omitted when empty), and under rules 5 `window` (`bids`, each `{"member", "entry"}`, and `close_round` and `draw_round`, omitted until fixed), and under rules 6 `origin` (`swarm`, `task`), `delegation` (`child`, `entry`, `round`) and `citation` (`child`, `task`, `size`, `state`, `entry`), and under rules 7 `retractions` (each `{"case", "round", "worker", "submission"}`), `repairs` and `replay` (`{"worker", "until_round"}`, [Fair resets (rules 7)](#fair-resets-rules-7)), `audit` (`{"entry", "round", "auditor", "close_round", "result", "challenge"}`, [Auditors (rules 7)](#auditors-rules-7)) and `uncites` (each `{"child", "task", "cited", "size", "entry", "round"}`, [The federation floor (rules 7)](#the-federation-floor-rules-7)), each omitted when empty |
 | `proposals` | By id: `id`, `type`, `value`, `rationale` (omitted when empty), `proposer`, `opened_round`, `electorate`, `votes`, `status`, `precondition`, `thread`, `result` (omitted when empty), `decided_at` (while `passed`, and after); under rules 4 also `rule`, `opened_entry`, `min_round`, `max_round`, `quorum_round`, `dormant`, `objections`, `preconditions`, `reconfirms`, `reconfirmed_by`, `revoked` (what an applied `role.revoke` took: `holder` and the role's `role_proposal`) and `conflicted_round`, under rules 5's vouching `third`, and under rules 7 `person_seats`, `signed` and `proposer_signed` ([People (rules 7, unreleased)](#people-rules-7-unreleased)) and a case's `adjudicator`, `parties`, `evidence` and `unheard` ([Challenges and `task.retract` (rules 7)](#challenges-and-taskretract-rules-7)), each omitted when empty |
 | `round` | The latest tick's round |
 | `entries` | One more than the index of the last entry the replica processed, refused ones included; an entry refused because the swarm runs newer rules (below) doesn't move it |
@@ -1080,7 +1080,7 @@ and every bridge compares it with its own, so the state's JSON shape is part of 
 | `rules` | The genesis's rules version; omitted when the genesis named none |
 | `roles`, `delegates`, `goal_changed_round`, `upgrade` | Rules 4: the roles by name (`name`, `description`, `permissions`, `holders` with `member`, `since_round` and the granting `proposal`, and the `proposal` that created or last updated the role), each principal's chosen voting agent, the round the goal last changed, and the rules version scheduled to activate (`version`, `round`, `proposal`, `lapse_round`); each omitted when empty |
 | `records` | Rules 5: by principal, `score`, `upheld`, `overturned`, `withheld` and `work`, and under rules 7 `audits` and `audits_missed` ([Auditors (rules 7)](#auditors-rules-7)), each omitted when 0; omitted while empty |
-| `parent`, `children` | Rules 6: the swarm a child's genesis names as its parent, and a parent's children by id ([Federation (rules 6)](#federation-rules-6)); each omitted when empty |
+| `parent`, `children` | Rules 6: the swarm a child's genesis names as its parent, and a parent's children by id ([Federation (rules 6)](#federation-rules-6)), under rules 7 each with `governance`, what the federation floor read of its policy at its newest anchor ([The federation floor (rules 7)](#the-federation-floor-rules-7)); each omitted when empty |
 | `people`, `person_keys` | Rules 7: each principal's person key binding, and every key the swarm has bound, by fingerprint ([People (rules 7, unreleased)](#people-rules-7-unreleased)); each omitted when empty |
 | `challenges` | Rules 7: by id, each challenge of an accepted task ([Challenges and `task.retract` (rules 7)](#challenges-and-taskretract-rules-7)); omitted when empty |
 | `tenure`, `moving` | Which host's term this is (omitted for the first), and the standby (`name`, `url`, `key`, `vkey`) a passed `host.move`, or under rules 5 an `epoch.end`, names until its `host.exit` |
@@ -2409,7 +2409,8 @@ floor, and a later rules version may use them:
 - `task.uncite` and `child.hold` are unknown kinds to rules 6, kept and not read, and a proposal of either type is
   refused as a type the rules don't support.
 
-No rules-6 action changes a child's policy or its parent: only the child's own log does.
+No rules-6 action changes a child's policy or its parent: only the child's own log does. Rules 7 uses what rules 6
+reserved ([The federation floor (rules 7)](#the-federation-floor-rules-7)).
 
 Under rules 5 and earlier, `child.anchor`, `child.fork`, `task.delegate` and `task.cite` are unknown kinds, a
 genesis's `parent` and `federation` and a `task.create`'s `origin` aren't read, a `policy.set` naming `federation` or a
@@ -2540,8 +2541,8 @@ principals to the state, and has them decide constitutional proposals with their
 ([governance/rules7.md](governance/rules7.md#the-policy-object), "The policy object"). `conformance/state7/people/`,
 `conformance/state7/constitutional/`, `conformance/state7/governance/`, `conformance/state7/retract/`,
 `conformance/state7/reset/`, `conformance/state7/jurors/`, `conformance/state7/panels/`,
-`conformance/state7/refile/`, `conformance/state7/hold/`, `conformance/state7/audit/` and `conformance/state7/floor/`
-pin what follows.
+`conformance/state7/refile/`, `conformance/state7/hold/`, `conformance/state7/audit/`, `conformance/state7/floor/`
+and `conformance/state7/fedfloor/` pin what follows.
 
 **State.** `people/<principal>` = `{"key", "recovery", "round", "admitted_by"}`: the binding's keys as texts, each
 omitted when empty, the round it last changed, and the principal that admitted its first key (omitted for the root).
@@ -2623,7 +2624,7 @@ on a type custodial principals don't vote on, takes the seat out too, as rules 4
 the principal, not an act of its agent.
 
 **`governance.set`** (a change type) sets the swarm's governance, a constitutional change opened, signed and decided as
-`person.unbind` is; its precondition leaves are `policy/audit` and `policy/governance`. Its `value` is
+`person.unbind` is; its precondition leaves are `policy/audit`, `policy/federation/floor` and `policy/governance`. Its `value` is
 `{"preset", "set"}`, read by exact names. `preset` is `small-trusted`, `open-public`, `research` or `base`, whose knobs
 are rules 7's table's ([the policy object](governance/rules7.md#the-policy-object)): `base` takes the swarm's
 `member.remove` window and its `policy.audit` as they stand, and the others set `policy.audit` to rules 5's defaults.
@@ -2634,15 +2635,18 @@ are rules 7's table's ([the policy object](governance/rules7.md#the-policy-objec
 rounds), `refile` (`{"max", "rounds"}`: max 0 to 3 within 28,800 to 2,016,000 rounds, `{}` for none), `audit` (rules
 5's audit policy and its ranges, `{}` for its defaults), `auditors` (`{"permille", "window_rounds"}`: 0 and 0 for off,
 else 1 to 1000 within 1,200 to 201,600 rounds) and `protected` (a repository's name, which needn't exist yet, → 1 to
-64 path patterns of at most 200 bytes, as `.oas/check.toml` takes them). What `set` leaves out is the preset's, never
-the governance in force, so each `governance.set` states all of it, its protected paths included. The result must meet
+64 path patterns of at most 200 bytes, as `.oas/check.toml` takes them), and `floor`, the federation floor
+([The federation floor (rules 7)](#the-federation-floor-rules-7)). What `set` leaves out is the preset's, never
+the governance in force, so each `governance.set` states all of it, its protected paths and its floor included. The result must meet
 rules 7's combinations: `hold` is 0 unless jurors sit (`jurors` or `panel+jurors`), which need `jurors` of at least 3
 while the others need 0; `panel` and `panel+jurors` need `panel` of at least 5 while the others need 0; and `panel`
 alone needs a `refile` with `max` at most 1. Applied, it sets `policy.audit`, absent for rules 5's defaults, and
 `policy.governance` = `{"preset", "overrides", "adjudicator", "jurors", "panel", "rule", "window", "hold", "recusal",
-"retract", "refile", "auditors", "protected"}`: `overrides` the knobs whose value differs from the preset's, in that
+"retract", "refile", "auditors", "protected", "since"}`: `overrides` the knobs whose value differs from the preset's, in that
 order with `audit` after `refile` and compared with rules 5's defaults filled in, omitted when none; `refile` omitted
-for none and `protected` when empty. On the base with no knob set otherwise and no path protected
+for none and `protected` when empty; `since` the entry from which the knobs a parent's federation floor reads have
+stood ([The federation floor (rules 7)](#the-federation-floor-rules-7)), omitted while 0. It sets
+`policy.federation.floor` to `set.floor`, and removes it when `set` names none. On the base with no knob set otherwise and no path protected
 `policy.governance` is absent, as in a swarm that never voted one. Challenges read `retract`, and their cases
 `window`, `adjudicator`, `jurors`, `panel`, `rule`, `recusal` and `refile` (below), and so do reset and removal cases;
 removal cases read `hold` too, the auditors `auditors` ([Auditors](#auditors-rules-7)), and bridges `protected`, the
@@ -3025,6 +3029,78 @@ less than its repository's `floor_at` was submitted, and may have been accepted 
 under another floor: bridges judge it against its declaration alone (`state.StepFloor`), a step submitted before the
 change and accepted after it included.
 
+### The federation floor (rules 7)
+
+A parent's federation floor is the least governance a child keeps for the parent to cite its work or delegate to it: a
+juror adjudicator, audits at least as dense as the floor asks, and the protected paths it names
+([governance/rules7.md](governance/rules7.md#the-federation-floor), "The federation floor"). The parent's rules read
+the child's governance from the proved `policy` leaf every anchor already carries ([Federation (rules
+6)](#federation-rules-6)), so nothing in the child's log changes for it, and a rules-6 parent, which sets no floor,
+anchors a rules-7 child as before.
+
+**`policy.federation.floor`** = `{"jurors", "audit_rate_permille", "auditors_permille", "protected"}`, read by exact
+names: `jurors` 3 to 15, the least bench of a juror adjudicator; `audit_rate_permille` and `auditors_permille` 0 to
+1000, omitted for 0; and `protected`, a repository's name → path patterns, each checked as `set.protected`'s are.
+Only a `governance.set` sets it, as `set.floor`: a passed one writes it when `set` names `floor` and removes it when
+not, so the people restate it with every change of governance, as they do the protected paths. A floor out of range
+refuses the `governance.set` (`floor: jurors is 3 to 15, ...`, `floor: audit_rate_permille and auditors_permille are
+at most 1000`, `floor: <the protected paths' refusal>`). A genesis or `policy.set` whose `federation` names `floor`,
+in any case, is refused under rules 7 too (`federation: "floor" is set only by a governance.set, a constitutional
+change`), and a `policy.set` of `federation` keeps the floor as it is.
+
+**What the floor reads of a child.** Each `child.anchor`, `child.rebind` and `child.adopt` applied under rules 7
+records on the child `governance` = `{"adjudicator", "jurors", "audit_rate_permille", "auditors_permille", "protected",
+"since"}`, read from the checkpoint's proved `policy` leaf by exact names: `governance.adjudicator`,
+`governance.jurors`, `governance.auditors.permille`, `governance.protected`, `governance.since` and
+`audit.rate_permille`, the last 200 (rules 5's default) when absent or 0. An absent or null field reads as its zero; a
+policy with no `governance`, as a child on rules 6 has, reads with its audit rate alone; a field of another type, or a
+count outside 0 to 2^53, empties the whole reading. Each field is omitted when empty.
+
+**The hold.** While the parent has a floor, a child is **held** when its `governance` falls short of the floor in any
+part: its adjudicator isn't `jurors` or `panel+jurors`, or has fewer jurors than the floor's; its audit rate or its
+auditors' rate is below the floor's; or, for a repository the floor names, its own `protected` for a repository of
+that name lacks one of the floor's patterns, compared as exact strings. Repositories are matched by name: a child's
+repositories aren't in its policy leaf, its protected paths are, so the floor names the child's repositories it asks
+paths of. A child no anchor under rules 7 has read is held. The hold is no field and no entry: it is the child's record
+read against the floor, so an anchor at the floor lifts it, an anchor below it holds the child again, and a
+`governance.set` that raises the floor holds every child below it at once. `child.hold` stays an unknown kind, kept and
+not read, and a proposal of that type is refused as a type the rules don't support.
+
+**What a hold refuses.** A `task.delegate` to a held child is refused after its other checks, and a `task.cite` after
+the task is found delegated to an active child and before its settled anchor is read: `<child> is held below this
+swarm's federation floor (policy.federation.floor): <what it lacks>; it is cited and delegated to again once an anchor
+shows its policy at the floor`. What it lacks is said in the floor's order, jurors, audit rate, auditors, protected
+paths, with what the child names quoted. A task delegated before the hold stays delegated and waits; `task.reopen`
+takes it back as before.
+
+**`since`, and work accepted under another governance.** Under rules 7 `policy.governance.since` is the entry from
+which the knobs a floor reads (the adjudicator, the jurors, the auditors' rate, the protected paths and
+`policy.audit`'s rate) have stood as they are: a passed `governance.set` that changes any of them, or sets a
+governance where there was none, records the index of the entry it applied at, as `floor_at` does, and one that keeps
+them all keeps the earlier `since`. A citation, past its leaf's checks (status and origin), is refused when the cited child task's leaf shows its
+`submission.entry` and `citation.entry`, the later of those it has, at or before the child's `since`, or neither,
+naming the entries: the child may have accepted that work under a governance the floor never saw, lowered and restored
+between two anchors, which only its people can do. The child does such work anew to be cited.
+
+**`parent.set`** is constitutional under rules 7: opened with its proposer's `person_sig` and decided by the people
+rule, as `governance.set` is, so no agents' vote moves a child out from under its parent's floor. One opened before
+rules 7 keeps the rule it opened under. Nothing else moves a child's parent or the governance its parent reads: a
+`policy.set` refuses `audit` and `federation.floor`, and `governance` is no field of it.
+
+**`task.uncite`** = `{"task", "leaf"}`, from any member, under rules 7: `task` is `accepted` on a citation (`task <id>
+isn't accepted on a citation`) whose child has a settled anchor (`<child> has no settled anchor`); `leaf` = `{"key",
+"value", "proof"}` is the leaf `tasks/<child task>` of the cited child task (`an uncite proves the cited child task's
+leaf, tasks/<child task>`) and verifies against that settled anchor's state root, the citation's proof read again; and
+its value, when the leaf has one, has a status other than `accepted` (`the child task is accepted in the state of
+<child>'s settled anchor (size <n>)`), read by exact names as a citation's is. A leaf with no value proves the child task
+absent. The child may be forked or retired: its settled anchor still proves. Effects: the task's `citation` goes, and
+`uncites` gains `{"child", "task", "cited", "size", "entry", "round"}` (the citation's child, child task and entry, the
+settled anchor's size, and this entry and round; replaced, never changed in place); the task is `delegated` again when
+its child is active and it was delegated to it, else `open` without `delegation`; and the tasks that need it are held
+as after a retraction. Nothing else moves, since a citation moved no credit, record or repository. A task accepted on a
+citation still can't be challenged (`... a retraction of it is the child's, and a task.uncite reopens it here once the
+child's settled anchor shows it no longer accepted`). Under rules 6 and earlier `task.uncite` is an unknown kind.
+
 ### What bridges do with rules 7's reversals
 
 `internal/bridge/reversals7.go` and `governanceview.go` hold the client side; `internal/e2e/reversal7_test.go` drives
@@ -3274,6 +3350,39 @@ task's status, and the floor paths the task's submission changes once this bridg
 `checker.permit` with the repository's floor, the task and its submission (`internal/personview`). A swarm's floor is
 set by `governance.set`'s `protected`; for erdos, [governance/rules7.md](governance/rules7.md#the-checker-floor)
 proposes one.
+
+### What bridges do with the federation floor
+
+`internal/bridge/fedfloor7.go` holds the client side, reading the rules through `state.FederationFloor`, `ChildHeld`,
+`HoldWords`, `CanCite`, `CanUncite` and `CheckUncite`; `internal/e2e/fedfloor7_test.go` drives a floor, a hold and its
+lift, a citation and an uncite through a parent's host and a child's.
+
+**A parent's bridge** refuses, before sending, a `task.cite` or `task.delegate` of a held child and a `task.uncite` the
+rules would refuse, in the rules' words (`your bridge won't send that: ...`). `oas governance` and `swarm_governance`
+show `federation`: the `floor`, and under `held` each child it holds that isn't retired, with its newest anchor's size
+(`anchored_size`), what that anchor read of its policy (`anchored_policy`) and what the floor asks that it lacks
+(`lacks`). What the child's policy names is its words, as data.
+
+**Filing `task.uncite`.** In the child, `oas anchor-material <child task>` writes anchor material holding the
+child task's leaf; a parent member anchors it (`oas anchor`), and once it settles files `oas uncite <task> <material
+file>`, or `swarm_uncite` with the material in a workspace file (`POST /uncite`, `{"task", "material"}` or `{"task",
+"file"}`). The bridge takes the leaf of the cited child task from the material and refuses material of another child,
+material without that leaf (naming the command that makes it), and a leaf the rules would refuse. Nothing wakes a
+member to file it: whoever sees a cited task retracted or reset in the child does.
+
+**A child's bridge** reads its parent's floor from the parent's `policy` leaf in the parent's record of it, and what the
+parent's newest anchor read of its own policy from `children/<this swarm>`'s `governance`, both proved by the record's
+checkpoint, and raises `FLOOR` (a warning) while the parent holds it: `FLOOR: the parent <id> holds this swarm below
+its federation floor (policy.federation.floor), as its record of this swarm at its checkpoint of size <n> shows: <what
+it lacks>. ...`, saying that its people meet the floor with a `governance.set`, that the parent's next anchor after it
+lifts the hold, and that only work submitted after that `governance.set` is cited. It resolves once a record shows the
+swarm at the floor or no floor, and when the swarm leaves its parent. `oas governance` and `swarm_governance` show the
+parent's floor under `federation.parent_floor` (`parent`, `size`, `floor`, `anchored_policy`, `held`, `lacks`), on
+rules 6 as on 7, the parent's words as data.
+
+**`parent.set` under rules 7** is the people's: a bridge sends no agent's vote on it, the worker wakes no agent to vote
+on it, and `oas propose parent.set` and `swarm_propose` hand it to the person's device (`oas person propose`), as a
+constitutional change.
 
 ## What a bridge checks
 

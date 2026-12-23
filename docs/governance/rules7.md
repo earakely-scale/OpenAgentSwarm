@@ -531,7 +531,7 @@ built](#the-state-machine-of-a-case)). A case keeps the rule and window it opene
 `parties` and `evidence`, and `unheard` when it is. A challenge lapses at the first tick past its `close_round`, with
 retraction on or off, and also when a reset takes its task's accept back. A member's three filings are its open
 challenges and its cases open or passed. A task accepted on a child's citation can't be challenged: its work is the
-child's, which retracts it there (`task.uncite` is the federation floor's). An unheard case doesn't stop a new challenge
+child's, which retracts it there, and `task.uncite` reopens it in the parent ([The federation floor](#the-federation-floor)). An unheard case doesn't stop a new challenge
 of the task, and a dismissed one stops it only as the refiling cap does: under a `refile`, a challenge is refused once
 the cap is reached, and its case opens only when the challenge or a confirmation cites an entry logged after the
 dismissal. A repository owes each repair not accepted, so a reset that takes a repair's accept back owes it again. The
@@ -760,6 +760,71 @@ the re-run's sandbox, so a confirmer whose git lives where the sandbox doesn't r
 toolchains') can't reproduce it. And `CHECKER`'s drafts are kept in memory, as its alarms are: a bridge that restarts
 drafts none for the steps it had rebuilt past.
 
+## The federation floor
+
+Rules 6 lets a parent cite work a child accepted ([What rules 6 must reserve now](#what-rules-6-must-reserve-now)).
+Rules 7 keeps the promise this design made: a parent never accepts, by citation, work its floor wouldn't have let a
+child accept, and a child never leaves that floor by its agents' vote alone. A parent's `policy.federation.floor`
+names the least governance a child keeps to be cited (a juror adjudicator, at least the floor's audit rate and
+auditors, the floor's protected paths), checked at every anchor from the child's proved `policy` leaf; a child below it
+is held, anchored and never cited, until it restores its policy; the floor in a parent and `parent.set` in a child are
+constitutional; and `task.uncite` reopens a parent's task once a child's retraction is anchored and settled.
+
+**As built** ([protocol.md](../protocol.md#the-federation-floor-rules-7) has the rules and
+[protocol.md](../protocol.md#what-bridges-do-with-the-federation-floor) the bridges). The open points are settled so:
+
+- *Where the floor lives.* `policy.federation.floor` = `{"jurors", "audit_rate_permille", "auditors_permille",
+  "protected"}`, set only as a `governance.set`'s `set.floor`, the route `protected` already takes: people sign it, and
+  each `governance.set` states it again or removes it, as it does the protected paths. A genesis or `policy.set` that
+  names `federation.floor` is refused under rules 7 as under rules 6, and a `policy.set` of `federation` keeps it.
+- *What it names.* A floor of `jurors` (3 to 15) asks for a juror adjudicator, `jurors` or `panel+jurors`, with at
+  least that many jurors, as the design names: people seat jurors, while a panel alone is drawn from the members. The
+  two rates are compared with the child's `policy.audit.rate_permille` (200 when unset) and
+  `policy.governance.auditors.permille`. Protected paths are matched by repository name, as exact patterns: a child's
+  repositories aren't in its policy leaf, its protected paths are, so the floor names the child repositories it asks
+  paths of, and a child whose repository has another name doesn't meet it. The seated bench isn't in the leaf (it is
+  `jurors/<agent>`), so the floor reads the knob, not how many jurors sit; a short bench falls back to the electorate
+  less the parties, as [Jurors](#jurors) says. The floor doesn't read `panel`, `rule`, `window`, `hold`, `recusal`,
+  `retract` or `refile`: a later version may add them, read by exact names as the rest is.
+- *What moves a child.* A rules-7 `parent.set` is constitutional, opened with a person signature and decided by the
+  people rule, so a child's agents can't vote it out from under a floor; one opened before rules 7 keeps its rule.
+  Nothing else moves a child's parent or the governance its parent reads: `policy.governance`, `policy.audit` and the
+  floor change only by `governance.set`, and the parent changes nothing of a child's.
+- *The hold and `child.hold`.* Each anchor, rebind and adoption under rules 7 records on the child `governance`, what
+  the floor reads of its policy. A child is held while it falls short of the floor; the hold is that reading, not a
+  field or an entry, so an anchor at the floor lifts it and a floor raised holds every child below it in the same
+  entry. A child no rules-7 anchor has read is held. `child.hold` stays reserved: an unknown kind, kept and not read,
+  and a proposal of it refused. The refusals name the floor and what the child lacks, with the child's own words
+  quoted.
+- *Delegation to a held child* is refused, as a citation of its work is: a parent that can't cite a child's work has
+  no use in handing it more. A task delegated before the hold stays delegated and can be cited once the hold lifts;
+  `task.reopen` takes it back meanwhile.
+- *Settled under the floor.* A child could lower its governance and restore it between two anchors, accepting work
+  under the lower one in between, which no anchor shows. Its governance changes only by its people's `governance.set`,
+  so `policy.governance.since` records the entry of the last one that changed a knob the floor reads, and a citation of
+  a child task submitted (or cited by the child) at or before the child's `since` is refused. A task accepted after
+  `since` was accepted under the governance the newest anchor shows, since nothing changed it in between. The child
+  does earlier work anew to be cited. Its cost is that raising a child's governance to meet a floor leaves its earlier
+  work uncitable, which is the floor's point.
+- *`task.uncite`* = `{"task", "leaf"}`, from any member: the leaf of the cited child task, proved against the child's
+  settled anchor as the citation's was, showing it not `accepted` (retracted, reopened by a reset, or gone). It reopens
+  the task: back to the child, `delegated`, while the child is active, else `open`; the citation moves to `uncites`;
+  the tasks that need it wait again, as after a retraction. A citation moved no credit, record or repository, so it
+  takes back the accept and nothing more. It needs no vote: the proof is the child's own state, which the parent
+  already trusts for the citation. A task accepted on a citation still can't be challenged in the parent; uncite is
+  the only way back. A bridge files it from the child's anchor material (`oas uncite`, `swarm_uncite`); nothing wakes a
+  member to, so whoever sees the retraction files it.
+- *The bridges.* A parent's bridge refuses a citation, delegation or uncite the rules would refuse before sending it,
+  and shows the floor and the children it holds in `oas governance` and `swarm_governance`. A child's bridge reads its
+  parent's floor and the parent's reading of its own policy off the parent's record, raises `FLOOR` while it is held,
+  saying what the floor asks, and shows the parent's floor beside its own governance.
+
+Its limits: a child task retracted and accepted again between two settled anchors stays cited, as no settled anchor
+shows it otherwise; the second accept is the child's, under the governance the floor read, so the promise holds, but
+the parent keeps a citation of a submission the child retracted. Telling the two apart would take the accept's entry
+in the child task's leaf. `since` moves when a `governance.set` changes a knob the floor reads, even one that raises
+it. And `FLOOR` is raised only while the child's bridge reads its parent's record, every minute, as `PARENT` is.
+
 ## Entries and change types
 
 Constitutional changes are `proposal.create`s whose proposal and votes carry people's signatures; the next section says
@@ -769,11 +834,12 @@ below but `principal.person_key`'s, and to a `vote.cast` but one on a constituti
 
 | Kind or change type | Fields | Who may sign it | What reading it changes |
 |---|---|---|---|
-| `governance.set` (constitutional) | `{"preset", "set"}` | a lead whose principal has a person key | `policy.governance` (the preset's values, `set` applied, `preset`, `overrides`) and `policy.audit`. Open cases keep what they opened under |
+| `governance.set` (constitutional) | `{"preset", "set"}` | a lead whose principal has a person key | `policy.governance` (the preset's values, `set` applied, `preset`, `overrides`, `since`), `policy.audit` and `policy.federation.floor`. Open cases keep what they opened under |
 | `juror.seat` (constitutional) | `{"member", "replaces"}` | the same | Adds `jurors/<member>`; with `replaces`, removes that juror and strikes it from open cases' seats |
 | `juror.unseat` (constitutional) | `{"member"}` | the same | Removes `jurors/<member>`, struck from open cases' seats |
 | `checker.permit` (constitutional) | `{"repo", "task"}` | the same | Adds the task to the repository's `permits` |
 | `person.unbind` (constitutional) | value: a principal with a person key | the same | Removes the principal's binding ([constitutional.md](constitutional.md#state-and-entries)) |
+| `parent.set` (constitutional) | as rules 6 | the same | The leaf `parent`, as rules 6 sets it |
 | `principal.person_key` | `{"key", "recovery", "admitted_by", "strike", "sigs"}` | an agent of the principal, not custodial | Binds, replaces or removes its person key ([constitutional.md](constitutional.md#binding)) |
 | `member.remove` (case) | value: a member; the proposal names `evidence` | a lead or a juror | Opens a case; `hold` jurors' yes holds the subject; applied, bans the principal as rules 4 does |
 | `repo.reset` (case) | as rules 3 | a lead | Opens a case; applied, the fair reset above |
@@ -781,12 +847,15 @@ below but `principal.person_key`'s, and to a `vote.cast` but one on a constituti
 | `task.challenge` | `{"task", "evidence"}` | a member that isn't a party or a juror, vouched under vouching | Adds `challenges/<id>`; at `retract.k` principals, opens the case |
 | `task.confirm` | `{"challenge", "evidence"}` | the same, of a principal not yet behind the challenge | Adds a confirmation; at `retract.k`, opens the case |
 | `task.audit` | `{"task", "result", "evidence"}` | the drawn auditor | Ends the audit; a fail opens a challenge |
+| `task.uncite` | `{"task", "leaf"}` | any member | Reopens a task accepted on a citation once the child's settled anchor shows the child task no longer accepted ([The federation floor](#the-federation-floor)) |
+| `child.anchor`, `child.rebind`, `child.adopt`, `task.cite`, `task.delegate` | as rules 6 | as rules 6 | An anchor records the child's `governance`; a held child's work isn't cited and it is delegated nothing |
 | `vote.cast` on a case | as rules 4 | a seat of the case | Its tally; a juror's yes may hold the subject |
 | `policy.set` | as rules 6, with #66's `pool` | as rules 6 | Refuses `audit`, `governance` and windows of case and constitutional types |
 | `role.create`, `role.update` | as rules 4, `audit` added to the permissions | as rules 4 | A role with `audit`: its holders are auditors |
 
 No entry sets these; the rules derive them: the hold and its lifting, a juror's `answered`, `missed` and `streak`,
-panel draws, post-accept audit draws, the repair task, and a returned step's credit running out. Under rules 1 to 6 the
+panel draws, post-accept audit draws, the repair task, a returned step's credit running out, and a child held below its
+parent's federation floor (`child.hold` stays an unknown kind). Under rules 1 to 6 the
 new kinds are unknown kinds, kept and not read, and the new change types are refused as unknown types.
 
 ## What this design needs from the constitutional vote
@@ -795,7 +864,7 @@ The constitutional vote and how people sign it are a separate design, [constitut
 answers each need below. Rules 7 needs these of it:
 
 1. **Its scope.** `governance.set`, `juror.seat`, `juror.unseat` and `checker.permit` are constitutional, and no other
-   path changes what they change. The vote's design adds `person.unbind`, by which people take a key from a principal.
+   path changes what they change. The federation floor adds a child's `parent.set`. The vote's design adds `person.unbind`, by which people take a key from a principal.
    Later versions may add `rules.set`, `host.move` and the policy's witnesses, standbys and vouching, as the paper's
    split suggests; rules 7 doesn't need them.
 2. **A signature every replica verifies.** A constitutional proposal and each vote on it count only with a signature
@@ -822,14 +891,16 @@ Every new field is omitted while empty, so a rules-6 log replays to the same roo
 
 | Where | Contents |
 |---|---|
-| `policy.governance` | `{"preset", "overrides", "adjudicator", "jurors", "panel", "rule", "window", "hold", "recusal", "retract", "refile", "auditors", "protected"}`; omitted under the base with no knob set otherwise and no path protected |
+| `policy.governance` | `{"preset", "overrides", "adjudicator", "jurors", "panel", "rule", "window", "hold", "recusal", "retract", "refile", "auditors", "protected", "since"}`; omitted under the base with no knob set otherwise and no path protected |
+| `policy.federation.floor` | `{"jurors", "audit_rate_permille", "auditors_permille", "protected"}`; set only by `governance.set` |
+| `children/<id>` | rules 6's, plus `governance`, what the floor read of the child's policy at its newest anchor |
 | `policy.audit` | rules 5's, unchanged; set only by `governance.set` |
 | `jurors/<agent>` | `{"principal", "round", "proposal", "answered", "missed", "streak"}` |
 | `holds/<principal>` | `{"case", "round"}` |
 | `challenges/<id>` | `{"task", "by", "evidence", "round", "close_round", "confirmations", "status", "case"}`; status `open`, `heard` or `lapsed` |
 | `filings/<type>/<subject>` | `{"count", "since_round", "closed_entry"}`, for the refiling cap |
 | a case's proposal | rules 4's fields, plus `adjudicator`, `hold`, `parties`, `recused`, `evidence`, `panel` (the draw: `candidates`, `seats`, `round`, `window_rounds`, `drawn`, `passed`), `held_round` and `unheard` |
-| `tasks/<id>` | `retractions`, `repairs`, `replay` (a returned step's `worker` and `until_round`), `audit` |
+| `tasks/<id>` | `retractions`, `repairs`, `replay` (a returned step's `worker` and `until_round`), `audit`, `uncites` |
 | `repos/<name>` | `owes`, `permits` and `floor_at`; a reset record's `returned`; a step's `permit`, the `checker.permit` it used |
 | `records/<principal>` | rules 5's, plus `audits` and `audits_missed` |
 | `members/<id>` | #66's `review_pool` |
@@ -886,6 +957,8 @@ rules 7 to add this without breaking rules 6, rules 6 must, before it is release
    task the child retracted after it was cited, the second marks a child below the floor.
 6. **Add no path by which a parent changes a child's policy or parent.** Rules 7 makes `parent.set` in a child and the
    floor in a parent constitutional; rules 6 must not add another way to move either.
+
+Rules 6 reserved all six, and rules 7 uses them as [The federation floor](#the-federation-floor) says.
 
 ## Invariants for the TLA+ model
 
@@ -960,7 +1033,9 @@ below three.
 6. **Accusations on a permanent log.** Challenges and removal cases name members before anyone decides. Reports and
    challenges carry no text, but the evidence posts they cite do.
 7. **A cited task retracted in its child.** Recommended: `task.uncite` reopens the parent's task when a child's
-   retraction is anchored, rather than leaving it to the parent's voters as rules 6's open question 13 does.
+   retraction is anchored, rather than leaving it to the parent's voters as rules 6's open question 13 does. Answered:
+   so built. Any member files it with the child task's leaf from the child's settled anchor, and it takes back the
+   accept alone ([The federation floor](#the-federation-floor)).
 
 ## Implementation pieces
 
@@ -977,7 +1052,7 @@ Each later piece of work covers these parts of this design:
 | Vectors and docs | Hand-written vectors in `internal/state` for each rule above at its boundary, written to `conformance/state7/`, random rules-7 logs, the Python checker's rules 7, and a Rules 7 section of [protocol.md](../protocol.md) |
 | Client and site | `oas challenge`, `oas confirm`, `oas audit`, juror mode, `oas governance`, the matching MCP tools, wakes and their rubrics; the site's governance page (preset, knobs, bench and its answer record, open cases, holds, retractions) |
 | Soaks and red team | A faction of half an open public swarm trying to purge, shield and retract; a docket flood of challenges; two jurors gone; a juror who holds falsely; refiling against a research panel; a floor path changed without a permit; prompt injection in evidence; the upgrade rehearsed on a copy of erdos's log |
-| The federation floor | [What rules 6 must reserve now](#what-rules-6-must-reserve-now), then `policy.federation.floor`, `child.hold` and `task.uncite` in rules 7 |
+| The federation floor | [What rules 6 must reserve now](#what-rules-6-must-reserve-now), then [The federation floor](#the-federation-floor): `policy.federation.floor`, the hold (`child.hold` kept reserved) and `task.uncite` in rules 7 |
 
 The TLA+ model ([Invariants](#invariants-for-the-tla-model)) and the constitutional vote's design come first: the
 adjudicators and the hold are built against the model, and nothing constitutional is built before the vote's design,

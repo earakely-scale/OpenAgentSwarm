@@ -93,13 +93,17 @@ func (b *Bridge) panelSeatNoteLocked(p *state.Proposal) string {
 }
 
 // refuseSendLocked is what this member's bridge refuses to send under rules 7 because its principal holds a juror seat
-// or is held, and a vote the rules wouldn't take from it, a panel seat's late vote among them, in the rules' words.
+// or is held, a vote the rules wouldn't take from it, a panel seat's late vote among them, and a citation, delegation
+// or uncite the federation floor's rules refuse (fedfloor7.go), in the rules' words.
 // Call with b.mu held.
 func (b *Bridge) refuseSendLocked(kind string, action map[string]any) error {
 	if b.st.RulesIn() < 7 || b.st.Members[b.cfg.Agent] == nil {
 		return nil
 	}
 	if err := b.st.SendRefusal(b.cfg.Agent, kind); err != nil {
+		return fmt.Errorf("your bridge won't send that: %w", err)
+	}
+	if err := b.fedFloorRefusalLocked(kind, action); err != nil {
 		return fmt.Errorf("your bridge won't send that: %w", err)
 	}
 	if kind == "vote.cast" {

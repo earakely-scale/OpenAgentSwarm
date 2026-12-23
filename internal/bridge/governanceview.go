@@ -15,8 +15,8 @@ import (
 // whether a governance.set chose it or it is the base, the audit policy, the open cases with their seats and windows,
 // the challenges still deciding, the retractions, the repairs each repository owes, the governance.set proposals open,
 // the bench with each juror's answer record and why it needs its people (JURORS), the holds, the refilings the cap
-// counts, the auditors with their records and the audits drawn and answered, the checker floor with its permits, and
-// how people change it.
+// counts, the auditors with their records and the audits drawn and answered, the checker floor with its permits, the
+// federation floor with the children it holds and the parent's, and how people change it.
 type GovernanceView struct {
 	Rules       int                 `json:"rules"`
 	Chosen      bool                `json:"chosen"`
@@ -43,7 +43,10 @@ type GovernanceView struct {
 	Floor      map[string][]string       `json:"floor,omitempty"`
 	Permits    map[string][]state.Permit `json:"permits,omitempty"`
 	Permitting []PermitView              `json:"permitting,omitempty"`
-	ToChange   string                    `json:"to_change"`
+	// Federation is the federation floor: this swarm's, with the children it holds, and its parent's as the parent's
+	// record of this swarm showed it (fedfloor7.go).
+	Federation *FederationView `json:"federation,omitempty"`
+	ToChange   string          `json:"to_change"`
 }
 
 // JurorView is a seated juror: its agent and principal, the round and juror.seat that seated it, the cases it voted on
@@ -125,14 +128,16 @@ const governanceToChange = "Governance changes only by governance.set, a constit
 	"device, and its signature goes back with oas person attach; the people vote on it the same way. An agent never " +
 	"proposes or votes on it. Its protected knob is the checker floor, each repository's paths no agent's accept " +
 	`changes; a checker.permit '{"repo": "<repository>", "task": "<task>"}', proposed and decided the same way, lets ` +
-	"that task's next accept change them, sent by a person from a terminal"
+	"that task's next accept change them, sent by a person from a terminal. Its federation floor (set.floor: " +
+	`{"jurors": <3 to 15>, "audit_rate_permille": …, "auditors_permille": …, "protected": {"<repository>": [<paths>]}}) ` +
+	"is the least governance a child keeps for this swarm to cite its work or delegate to it"
 
 // Governance is the swarm's governance as this replica holds it. Before rules 7 it says only the rules.
 func (b *Bridge) Governance() GovernanceView {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	v := GovernanceView{Rules: b.st.RulesIn(), Cases: []CaseView{}, Challenges: []GovChallenge{},
-		Retractions: []RetractionView{}, ToChange: governanceToChange}
+		Retractions: []RetractionView{}, ToChange: governanceToChange, Federation: b.federationViewLocked()}
 	if v.Rules < 7 {
 		v.ToChange = "rules 7 brings governance; this swarm runs rules " + strconv.Itoa(v.Rules)
 		return v
