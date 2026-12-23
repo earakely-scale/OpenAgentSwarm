@@ -1468,9 +1468,9 @@ export const RESULTS_LEAN = {
 export const UNREAD = { swarm: "big", member: "co-agent-41", task: "t-2c9cddf82a", decl: "ErdosSwarm.Unread.answer" };
 
 /** What an index too loaded to answer every read leaves out under /partial: the site's counts and events, and each
- * swarm's activity, talk, timeline, governance health and people, search, members, proposals, pending changes and
- * repository maps and histories. */
-export const PARTIAL = /^\/v1\/(stats|events|hosts|swarms\/[^/]+\/(activity|stream|discussion|timeline|governance|people|search|symbols|definition|references|members\/.+|proposals\/.+|tasks\/[^/]+\/diff|repos\/[^/]+\/(map|paths|log|blame|owners)))$/;
+ * swarm's activity, talk, timeline, governance health and people, search, members, proposals, pending changes,
+ * repository maps and histories, and single commits. */
+export const PARTIAL = /^\/v1\/(stats|events|hosts|swarms\/[^/]+\/(activity|stream|discussion|timeline|governance|people|search|symbols|definition|references|members\/.+|proposals\/.+|tasks\/[^/]+\/diff|repos\/[^/]+\/(map|paths|log|blame|owners|commits\/[^/]+)))$/;
 
 /** What an index answers 503 to while it loads the swarms it follows after it starts (internal/index: gatedPath): the
  * directory, the counts and feeds across swarms, an agent's swarms, and every read of a swarm. */

@@ -8,9 +8,11 @@ import { clip, swarmPath } from "@/lib/format";
 import { commitBody, commitNode, JsonLd, swarmCrumbs } from "@/lib/jsonld";
 import { prepareChange } from "@/lib/review";
 import { unloaded } from "@/lib/missing";
+import { IndexDown } from "@/lib/states";
 import { segment, spelled } from "@/lib/segment";
 import { hasWork, pageMeta, pageTitle, snippet, swarmCard, swarmName, twin } from "@/lib/seo";
 import { codePath, commitPath, loadSwarm, taskPath, type SwarmParams } from "@/lib/swarm";
+import type { CommitView, Read } from "@/lib/types";
 import { commitNamed, readNamed } from "@/lib/unnamed";
 
 export const revalidate = 3600;
@@ -30,15 +32,20 @@ async function load(params: Props["params"]) {
   const repo = r.data.repositories.find((x) => x.name === repoName);
   if (!repo) return { r };
   const named = await commitNamed(r.data, repo, sha);
-  return { r, repo, c: await readNamed(`commit ${r.data.id} ${repo.name} ${sha}`, named, () => getCommit(r.data.id, repo.name, sha)) };
+  return { r, repo, sha, c: await readNamed(`commit ${r.data.id} ${repo.name} ${sha}`, named, () => getCommit(r.data.id, repo.name, sha)) };
 }
+
+/** Whether the index said it has no such commit, a 404, rather than not answering: a page whose read didn't answer
+ * throws, so Next keeps its last good render (a commit never changes) and its error boundary says why. */
+const absent = (c: Read<CommitView>) => !c.ok && (c.error === "not found" || c.error === "bad request");
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = spelled(props.params);
-  const { r, repo, c } = await load(params);
+  const { r, repo, sha, c } = await load(params);
   if (!r.ok) return unloaded(r, "Commit");
   // A commit the repository doesn't have; a swarm the index doesn't follow has no repository.
-  if (!repo || !c?.ok) notFound();
+  if (!repo || !c || absent(c)) notFound();
+  if (!c.ok) return { title: pageTitle(`Commit ${sha.slice(0, 10)}`, swarmName(r.data)) };
   const d = r.data;
   const credit = repo.commits.find((x) => x.sha === c.data.sha);
   const short = c.data.sha.slice(0, 10);
@@ -62,7 +69,8 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 export default async function CommitPage({ params }: Props) {
   const { r, repo, c } = await load(params);
   if (!r.ok) return null;
-  if (!repo || !c || !c.ok) notFound();
+  if (!repo || !c || absent(c)) notFound();
+  if (!c.ok) throw new IndexDown(c.error);
   const d = r.data;
   const v = c.data;
   const credit = repo.commits.find((x) => x.sha === v.sha);
