@@ -143,7 +143,8 @@ func GenesisKeys(g proto.Message, swarm string) (fed.Keys, error) {
 
 // person serves PersonRecord for the proposal the query names, or for a change it names by type and value, which
 // oas person propose shows before the proposal exists. It has the host sign a checkpoint first, as GET checkpoint
-// does, so a proposal opened a moment ago is in the map it proves against.
+// does, so a proposal opened a moment ago is in the map it proves against; a swarm the host handed on (Retire) is
+// served as it stood.
 func (h *Host) person(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	q := r.URL.Query()
 	id, typ, value := q.Get("proposal"), q.Get("type"), q.Get("value")

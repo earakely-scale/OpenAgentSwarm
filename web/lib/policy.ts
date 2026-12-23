@@ -8,15 +8,16 @@ function and(items: string[]): string {
   return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
-/** Who decides a swarm's cases, as a sentence's subject, and whether its verb takes the plural. */
+/** Who decides a swarm's cases, as a sentence's subject, and whether its verb takes the plural. A case seats every
+ * juror seated, however many: `jurors` is the bench the people mean to keep, not a case's size. */
 export function deciders(g: GovernancePolicy): { who: string; many: boolean } {
   switch (g.adjudicator) {
     case "jurors":
-      return { who: plural(g.jurors, "juror"), many: g.jurors !== 1 };
+      return { who: "every seated juror", many: false };
     case "panel":
       return { who: `a panel of ${g.panel} drawn for each case`, many: false };
     case "panel+jurors":
-      return { who: `a panel of ${g.panel} drawn for each case and ${plural(g.jurors, "juror")}`, many: true };
+      return { who: `a panel of ${g.panel} drawn for each case and every seated juror`, many: true };
     default:
       return { who: "the voters", many: true };
   }
@@ -33,7 +34,7 @@ function knob(g: GovernancePolicy, k: string): string {
     case "adjudicator":
       return `${deciders(g).who} deciding`;
     case "jurors":
-      return plural(g.jurors, "juror");
+      return `a bench of ${plural(g.jurors, "juror")}`;
     case "panel":
       return `a panel of ${g.panel}`;
     case "rule":
@@ -57,7 +58,7 @@ function knob(g: GovernancePolicy, k: string): string {
   }
 }
 
-/** The preset a swarm's vote picked and what it set otherwise, as "Open public, with 7 jurors". */
+/** The preset a swarm's vote picked and what it set otherwise, as "Open public, with a bench of 7 jurors". */
 export function presetLine(g: GovernancePolicy): string {
   const name = PRESETS[g.preset] ?? g.preset;
   const set = (g.overrides ?? []).map((k) => knob(g, k));

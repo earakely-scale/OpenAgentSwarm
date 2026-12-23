@@ -3641,8 +3641,8 @@ export const PAGES: Row[] = [
     landmark: tab("Decisions"),
     says: new RegExp(
       [
-        "Governance\\s*Open public, with 7 jurors",
-        "Cases\\s*7 jurors decide removals, retractions and resets, by majority; members tied to its subject by a vouch sit a case out",
+        "Governance\\s*Open public, with a bench of 7 jurors",
+        "Cases\\s*Every seated juror decides removals, retractions and resets, by majority; members tied to its subject by a vouch sit a case out",
         "Case window\\s*open at least 60 min, decided within 2 days",
         "Hold\\s*2 jurors' yes votes on a removal stop the accused working, proposing and voting until it is decided",
         "Retraction\\s*a challenge to accepted work becomes a case once 2 principals stand behind it, within 2 days",

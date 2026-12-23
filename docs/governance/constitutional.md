@@ -333,7 +333,10 @@ same signatures ([Bootstrapping](#bootstrapping-and-erdoss-upgrade)).
    starts as `oas person propose` on the person's device, from text an agent may have drafted.
 2. **Show.** On the person's device, `oas person sign` reads the proposal from the host, not from the agent: the
    proposal's leaf with its proof against a signed checkpoint, cosigned where the swarm has witnesses, as a bridge reads
-   one, and the `proposal.create` entry, whose bytes must hash to the proposal's `thread`. It renders the change from
+   one, and the `proposal.create` entry, whose bytes must hash to the proposal's `thread`. It reads the share link's
+   host and each standby the swarm's proved policy names, and keeps the newest record that checks, so a link to a
+   committee member that has handed the log on still leads to the member that leads now
+   ([protocol.md](../protocol.md#person-keys)). It renders the change from
    those bytes in plain words, as below, with what it changes from the current state. It shows the statement on
    `--statement`.
 3. **Sign.** The person types the choice to confirm, and the tool signs the statement with `ssh-keygen -Y sign -n
