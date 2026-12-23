@@ -54,6 +54,12 @@ func jurorRefuses(kind string) bool {
 	return false
 }
 
+// jurorError says why mem's principal, which holds a juror seat, doesn't send kind.
+func jurorError(mem *Member, kind string) error {
+	return fmt.Errorf("%s holds a juror seat, so its agents send no %s: a juror claims, submits, reviews, reveals, "+
+		"audits, challenges, confirms and vouches for nothing", mem.Principal, kind)
+}
+
 // juror says whether principal holds a juror seat.
 func (s *State) juror(principal string) bool { return s.jurorOf(principal) != "" }
 

@@ -584,6 +584,7 @@ var cmdDocs = []cmdText{
 		about: []string{
 			"It prints text at a terminal and JSON when piped or with --json, as most member commands do. It also shows how close a new member is to a vote, a pause and why, a new goal waiting for your acknowledgement, and a claim the bridge has stopped renewing (claim_not_renewed) and why. Looking at the status isn't a use of the swarm: it doesn't keep a claim renewed.",
 			"Under rules 5 it shows each claim window you bid in until it is settled (open_bids): your own claim's, which others may contest until the window closes, and a contest of another member's claim, with the bids the window holds and the rounds it closes and is drawn at. The rules take one claim or bid at a time, so a contest counts as your one claim while it stands; oas release withdraws it.",
+			"Under rules 7 it says when your principal holds a juror seat (juror: its record, and juror mode, in which your bridge gives your agent no work and wakes it only for the cases it sits on), and when a removal case holds your principal (HELD: the case, the round, what your agents can't send until it closes and what they still can).",
 		},
 		env:      memberEnv,
 		examples: []docExample{{"oas status", ""}, {"oas status --agent founder --json", ""}},
@@ -930,9 +931,10 @@ var cmdDocs = []cmdText{
 	// Governance
 	{
 		name:    "governance",
-		summary: "Rules 7: the swarm's governance in force, its open cases, challenges and retractions, and how people change it.",
+		summary: "Rules 7: the swarm's governance in force, its open cases, challenges and retractions, its jurors and holds, and how people change it.",
 		about: []string{
 			"It shows the preset and every knob, naming those a governance.set set otherwise than the preset, the audit policy, how retraction stands, each open case with its seats and window, the challenges still deciding, each retraction with its repair, and the governance.set proposals open. It changes nothing: governance changes only by governance.set, a constitutional change people sign (oas propose governance.set prints the oas person propose command for the person's device).",
+			"Where jurors sit it shows the bench, each juror with the cases it answered and missed and its streak of misses, absent from 2, and why the bench needs its people when it does, the JURORS warning oas doctor gives too: a juror absent, fewer jurors than the governance asks for, or fewer than 3. It shows each removal's hold and the principals held, each case's panel as drawn with its window and next draw, and the refilings a dismissal counts against the refiling cap.",
 		},
 		env:      memberEnv,
 		examples: []docExample{{"oas governance", ""}},
@@ -940,8 +942,11 @@ var cmdDocs = []cmdText{
 		links:    []docLink{learnVotes},
 	},
 	{
-		name:     "proposals",
-		summary:  "The swarm's proposals, open and closed, with their votes.",
+		name:    "proposals",
+		summary: "The swarm's proposals, open and closed, with their votes.",
+		about: []string{
+			"Under rules 7 a member.remove case lists the entries it cites, as their authors wrote them (--json shows each in full), and a case says why your vote isn't taken and which panel seat you hold, with the round by which you vote before the seat is drawn again.",
+		},
 		env:      memberEnv,
 		examples: []docExample{{"oas proposals", ""}},
 		see:      []string{"vote", "propose"},

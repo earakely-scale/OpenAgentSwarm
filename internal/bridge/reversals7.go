@@ -321,15 +321,15 @@ func (b *Bridge) voteWakeLocked(p *state.Proposal) string {
 	if p.Adjudicator == "" {
 		return "vote on " + p.ID
 	}
-	switch p.Type {
-	case "task.retract":
-		return fmt.Sprintf("vote on %s, the task.retract case on %s, which you sit on: read it with swarm_proposal. %s",
-			p.ID, p.Value, retractRubric)
-	case "repo.reset":
-		return fmt.Sprintf("vote on %s, the repo.reset case on %s, which you sit on: read it with swarm_proposal. %s",
-			p.ID, p.Value, resetRubric)
+	why := fmt.Sprintf("vote on %s, the %s case on %s, which you sit on: read it with swarm_proposal.", p.ID, p.Type,
+		p.Value)
+	if seat := b.panelSeatNoteLocked(p); seat != "" {
+		why += " " + seat
 	}
-	return "vote on " + p.ID
+	if r := caseRubric(p.Type); r != "" {
+		why += " " + r
+	}
+	return why
 }
 
 // resetRubric is how a seat decides a rules-7 repo.reset case.
@@ -617,7 +617,9 @@ type EvidenceView struct {
 	Kind   string `json:"kind,omitempty"`
 	Author string `json:"author,omitempty"`
 	Text   string `json:"text,omitempty"`
-	Claim  bool   `json:"claim,omitempty"`
+	// Action is what the entry's action holds, its author's words too, for an entry that carries one.
+	Action json.RawMessage `json:"action,omitempty"`
+	Claim  bool            `json:"claim,omitempty"`
 }
 
 // CaseView is a rules-7 case: its type and value, its filer, status, rule and window, its seats (the electorate less
@@ -641,6 +643,11 @@ type CaseView struct {
 	YouVoted    bool     `json:"you_voted,omitempty"`
 	Retracted   bool     `json:"retracted,omitempty"`
 	Repair      string   `json:"repair,omitempty"`
+	// Under rules 7: a removal's hold (the jurors' yes votes that hold its subject) and the round they did, and the
+	// case's panel.
+	Hold      int        `json:"hold,omitempty"`
+	HeldRound uint64     `json:"held_round,omitempty"`
+	Panel     *PanelView `json:"panel,omitempty"`
 }
 
 // caseViewLocked is p as a CaseView. Call with b.mu held.
@@ -650,7 +657,7 @@ func (b *Bridge) caseViewLocked(p *state.Proposal) *CaseView {
 	v := &CaseView{ID: p.ID, Type: p.Type, Value: p.Value, Filer: p.Proposer, Status: p.Status, Rule: p.Rule,
 		MinRound: p.MinRound, MaxRound: p.MaxRound, Seats: p.Electorate, PersonSeats: p.PersonSeats,
 		Parties: p.Parties, Evidence: p.Evidence, Voted: len(p.Votes), YourSeat: slices.Contains(p.Electorate, me),
-		YouVoted: voted}
+		YouVoted: voted, Hold: p.Hold, HeldRound: p.HeldRound, Panel: b.panelViewLocked(p)}
 	if t := b.st.Tasks[p.Value]; p.Type == "task.retract" && t != nil &&
 		slices.ContainsFunc(t.Retractions, func(r state.Retraction) bool { return r.Case == p.ID }) {
 		v.Retracted = true
@@ -672,6 +679,11 @@ func (b *Bridge) evidenceLocked(rd *entryReader, indexes []int64, claim int64) [
 			}
 			if m, err := rd.shown(i); err == nil {
 				v.Kind, v.Author, v.Text = m.Kind, m.Author, m.Text
+			}
+			if m, err := rd.decoded(i); err == nil {
+				if a, ok := m.Action(); ok {
+					v.Action = slices.Clone(a.Raw)
+				}
 			}
 		}
 		out = append(out, v)

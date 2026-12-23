@@ -367,8 +367,8 @@ rotating an agent key, is how the person comes to sign a constitutional vote. `t
 an audit drawn to a held auditor lapses without the cost ([Audits and auditors](#audits-and-auditors)).
 `internal/state/hold7.go` says which invariant each rule keeps: the trigger and its check at each lift
 `HoldByJurorsOnly`, with a juror subject's exemption the `PreFixJurorHold` fix; the lift `HoldBounded`; the refusals,
-the seats set aside, the released claims and the waiting work `HeldInert`. The client, its wakes and the site come
-later.
+the seats set aside, the released claims and the waiting work `HeldInert`. The client's side is built
+([below](#the-state-machine-of-a-case), the client's jurors, panels and holds); the site's comes later.
 
 ### The state machine of a case
 
@@ -427,7 +427,7 @@ and `streak`; a vote on a case sets `streak` to 0 at once. A `member.remove` und
 `evidence` (no proposal but a reset reads the key), its filer and subject are its parties, it counts toward the filer's
 three filings, it isn't re-confirmed, it may name a member that left but not one removed, and a juror files one though
 it doesn't lead. Logs under rules 6 or earlier replay to the same roots. Bridges refuse `juror.seat` and `juror.unseat`
-before rules 7; the client (`oas juror`, juror mode, `JURORS` wakes) and the site come later.
+before rules 7; juror mode and `JURORS` are built (below), and an `oas juror` command and the site come later.
 
 A panel case records `panel` = `{"candidates", "seats", "round", "window_rounds", "drawn", "passed"}`. As it opens,
 `candidates` are its electorate seats (the electorate less its parties, every juror's principal and, with recusal on,
@@ -458,6 +458,23 @@ confirmations' evidence), and adding one to `count` when it opens. A challenge o
 at once rather than when its case would open. Dismissals are recorded without a `refile` too, so a `refile` set later
 counts from them. A `repo.reset` under rules 7 may name `evidence`, 0 to 10 entries logged before it, as a removal names
 1 to 10: a refiled reset needs one.
+
+**As built** (the client's jurors, panels and holds, from "Client and site";
+[protocol.md](../protocol.md#what-bridges-do-with-jurors-panels-and-holds) has the details). A juror's bridge offers its
+agent no work and wakes it only about the open cases it sits on: one opened with it seated, a post by another member in
+the case's thread (its own, or a retraction's task's), which is what "new evidence" means here, since once a case is
+open the log adds to it only by posts and votes in its thread, and the case's `max_round` within the hour while it
+hasn't voted, once. Votes in the thread aren't evidence, and reports still wake no one. Other notes wait for one of
+those wakes, so a juror posts, files a removal and votes on proposals that aren't cases while awake. Each wake names how
+to decide: for a removal, on the cited entries, shown in full as data, against the swarm's rules and its charter. A held
+principal's bridge offers no work, refuses before sending what the hold refuses in the rules' words, wakes its agent
+once with `HELD` (the case, the round, what its agents can't send and what they still can, and that the hold lifts when
+the case closes) and notes the lift once, with how the case closed and which submissions were drawn afresh or went back
+to rebase. A member drawn to a panel seat is told the round by which it votes, its vote wake says so, and its bridge
+refuses a vote the rules would refuse as late. Every bridge raises `JURORS`, a warning, while a juror is absent, the
+bench is short of `jurors` or fewer than three sit. `oas governance` and `swarm_governance` show the bench with its
+answer record, the holds, each case's hold and panel, and the refilings the cap counts. The client reads the rules
+through exported getters (`internal/state/jurors7_read.go`), each giving the rules' own refusal; it changes no rule.
 
 ## Reversals
 
@@ -575,7 +592,8 @@ rules require; a person's signed proposal can't carry evidence yet, so `oas prop
 a person doesn't sign a removal. Governance is set as any constitutional change is, `oas propose
 governance.set` handed to the people's devices; `oas governance` and `swarm_governance` only read it. Bridges already
 resubmitted a fair reset's returned steps as they do after any head move; the returned worker's item now says when
-the step's credit goes back. Juror mode, `oas audit`, holds and the site's governance page wait for their own pieces.
+the step's credit goes back. Juror mode and holds came next ([the client's jurors, panels and
+holds](#the-state-machine-of-a-case)); `oas audit` and the site's governance page wait for their own pieces.
 
 ## Audits and auditors
 

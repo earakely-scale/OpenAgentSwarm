@@ -64,7 +64,7 @@ func joinedWith(t *testing.T, ctx context.Context, url, id, agent, hostURL strin
 	hk, vk := hostVKey(t, hostURL)
 	if err := bridge.WriteConfig(dir, bridge.Config{SwarmURL: url, SwarmID: id, Agent: agent, HostKey: hk,
 		HostVKey: vk, Harness: "none", Autonomy: cfg.Autonomy, Workspace: cfg.Workspace,
-		AutoResubmit: cfg.AutoResubmit}); err != nil {
+		AutoResubmit: cfg.AutoResubmit, InboxDebounce: cfg.InboxDebounce}); err != nil {
 		t.Fatal(err)
 	}
 	writeKey(t, dir, key)
