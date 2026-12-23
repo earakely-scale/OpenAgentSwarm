@@ -373,12 +373,13 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
   `ReadRelay` settles entries as logged, superseded or omitted.
 - A member's pending messages are one chain (`b.pending`, `b.later`, `pending.json`), held in chain order and sent in
   that order: each was signed at the position after the one before it, so a message behind one the host hasn't logged
-  waits for it rather than being sent on its own. `flushPending` sends one the relay doesn't hold yet once
-  (`sendQueued`) and keeps it until a catch-up finds it logged, posting it to the relay when `deliver` would (no answer,
-  a refusal the replica doesn't share, not shown within `RelayAfter`); it never waits for the host. It drops one only
-  on a replica caught up with the host, and one an exit queued only once `resendGrace` has passed since it was queued,
-  on the relay or not (what it names may be in a message another member's bridge has yet to send again). `Status()`
-  shows the first one's relay entry as `relay.your_pending_entry`, -1 while it isn't on the relay.
+  waits for it rather than being sent on its own. `flushPending` sends one the relay doesn't hold yet each pass until
+  the host acknowledges it (`sendQueued`), then keeps it until a catch-up finds it logged, posting it to the relay when
+  `deliver` would (no answer, a refusal the replica doesn't share, another entry where the host acknowledged it, not
+  shown within `RelayAfter`); it never waits for the host. It drops one only on a replica caught up with the host, and
+  one an exit queued only once `resendGrace` has passed since it was queued, on the relay or not (what it names may be
+  in a message another member's bridge has yet to send again). `Status()` shows the first one's relay entry as
+  `relay.your_pending_entry`, -1 while it isn't on the relay.
 - A pending message the rules refuse is dropped with every message chained after it (`dropRefused`): the bridge stops
   sending them, since each was signed at the place after the one before it. A drop doesn't mean they won't be logged:
   the host holds a relayed message the rules refuse and tries it again before each tick, so those the relay holds from

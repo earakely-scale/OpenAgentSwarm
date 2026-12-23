@@ -344,8 +344,9 @@ func (b *Bridge) holdsOtherLocked(i int64, m proto.Message) bool {
 }
 
 // toRelay posts m to the policy's relay and keeps it pending, or returns cause when there is no relay. While the log
-// is frozen for a change of host (rules 5), that is how a message is sent: it is chained after this member's messages
-// the relay already holds, and the answer says the relay took it, not that sending failed.
+// is frozen for a change of host (rules 5), that is how a message is sent, and the answer says the relay took it, not
+// that sending failed. It is chained after this member's earlier pending messages, which an exit's queue may still hold
+// off the relay: the next host logs it once it has logged those, from the relay or as the bridge sends it again.
 func (b *Bridge) toRelay(ctx context.Context, m proto.Message, id string, cause error) (Result, error) {
 	b.mu.Lock()
 	rp := b.orderingRelayLocked()
@@ -388,9 +389,8 @@ func (b *Bridge) toRelay(ctx context.Context, m proto.Message, id string, cause 
 	if handing {
 		entry := e.Index
 		return Result{ID: id, Index: -1, RelayEntry: &entry, Relayed: fmt.Sprintf("sent to the relay as entry %d: the log "+
-			"is frozen while %s takes the swarm over, so the host logs nothing now; the next host logs the relay's "+
-			"messages, this one among them, before anything of its own, and your bridge checks that it does", e.Index,
-			moving)}, nil
+			"is frozen while %s takes the swarm over, so the host logs nothing now; the next host logs it after your "+
+			"messages signed before it, and your bridge checks that it does", e.Index, moving)}, nil
 	}
 	return Result{ID: id, Index: -1}, fmt.Errorf("the host didn't log this message (%v). It is on the relay as entry "+
 		"%d, where every member sees it, and your bridge keeps resending it to the host; nothing else can be sent "+
@@ -922,10 +922,10 @@ func (b *Bridge) loadPending() {
 
 // flushPending sends this member's pending messages to the host, in chain order, without waiting for the host to log
 // any: it runs in the follow and relay loops, between their other work. One the relay holds is sent again; one off the
-// relay is sent once, and kept until a catch-up finds it logged or it goes to the relay (sendQueued). It drops one,
-// with those chained after it, once the rules can no longer take it (dropRefused): judged only on a replica caught up
-// with the host, and for one an exit queued only once resendGrace has passed. It returns nil once nothing is pending,
-// and an error while a message still waits.
+// relay is sent each pass until the host acknowledges it, then kept until a catch-up finds it logged or it goes to the
+// relay (sendQueued). It stops sending one, with those chained after it, once the rules refuse it (dropRefused): judged
+// only on a replica caught up with the host, and for one an exit queued only once resendGrace has passed. It returns
+// nil once nothing is pending, and an error while a message still waits.
 func (b *Bridge) flushPending(ctx context.Context) error {
 	for {
 		b.mu.Lock()
@@ -978,9 +978,11 @@ func (b *Bridge) flushPending(ctx context.Context) error {
 }
 
 // sendQueued sends p, the first pending message, which the relay doesn't hold (one an exit queued, say), to the host
-// once, and returns nil once a catch-up finds it logged: flushPending doesn't wait for the host. It posts p to the
-// relay, where it stays pending, as deliver would: when the host doesn't answer, refuses it while this replica's rules
-// take it, puts another entry where it acknowledged p, or doesn't show p logged within RelayAfter of acknowledging it.
+// until the host acknowledges it, and returns nil once a catch-up finds it logged: flushPending doesn't wait for the
+// host. A refusal this replica shares, which flushPending doesn't drop p on yet, or a rate limit leaves p to be sent
+// again on the next pass. It posts p to the relay, where it stays pending, as deliver would: when the host doesn't
+// answer, refuses it while this replica's rules take it, puts another entry where it acknowledged p, or doesn't show p
+// logged within RelayAfter of acknowledging it.
 func (b *Bridge) sendQueued(ctx context.Context, p *pendingMsg) error {
 	b.mu.Lock()
 	if p.ackGen != b.cutGen {
