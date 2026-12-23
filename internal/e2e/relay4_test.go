@@ -173,6 +173,11 @@ func TestRelayTakesOnlyMembersOfARules4Swarm(t *testing.T) {
 		t.Fatalf("the removal never applied: %+v", fb.State().Proposals[out.Proposal])
 	}
 	removedAt := fb.State().Entries - 1 // the entry that applied it: a tick after it shows alice removed
+	// A host ticks only after new entries or for a deadline, and the removal leaves neither: the founder's post makes
+	// the next interval tick.
+	if err := client.Call(ctx, "/post", map[string]any{"body": "alice is out"}, nil); err != nil {
+		t.Fatal(err)
+	}
 	fp := proven(fb, removedAt)
 	if code, why := post("founder", founder, fp); code != http.StatusOK {
 		t.Fatalf("the founder's proof after the removal: %d %s", code, why)
@@ -205,11 +210,12 @@ func TestRelayTakesOnlyMembersOfARules4Swarm(t *testing.T) {
 	}
 	cut.Store(false)
 
-	// With the host gone, bob, whose key the relay never saw, gets in on the proof from his own replica.
+	// With the host gone, bob, whose key the relay never saw, gets in on the proof his own replica built before it went.
+	bp := proven(bob, removedAt)
 	r.lazy.set(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "down", http.StatusServiceUnavailable)
 	}))
-	if code, why := post("bob", keyOf(bob), proven(bob, removedAt)); code != http.StatusOK {
+	if code, why := post("bob", keyOf(bob), bp); code != http.StatusOK {
 		t.Fatalf("a member's proof while the host serves nothing: %d %s", code, why)
 	}
 }
