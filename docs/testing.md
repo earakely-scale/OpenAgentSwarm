@@ -145,6 +145,30 @@ starts a replica from a snapshot at each tick, so `permits`, `floor_at` and a st
 leaves; `TestFloor7ReadsSayWhatTheRulesRefuse` checks `CanPermit` against what `State.Apply` itself refuses. CI's
 property step runs them, and the race job the hand-written vectors under the default profile.
 
+**The federation floor** (rules 7; `internal/state/fedfloor7_vectors_test.go`, the `state7/fedfloor/` vectors, which
+the Python checker replays): a `governance.set` sets `policy.federation.floor` with its preconditions, each range
+refused at its boundary, a key named only up to case or naming no field refused, and a genesis or `policy.set` naming
+it refused while a `policy.set` of `federation` keeps it and a `governance.set` naming none removes it; a child no
+rules-7 anchor read is held, an anchor below the floor holds it part by part (no juror adjudicator, a panel or the
+electorate, one juror short, the auditors' or audit rate one short, a protected path missing or under another
+repository's name, and a policy leaf with a field of another type), and an anchor exactly at it lifts the hold; a floor
+raised holds a child at once, refusing its citation and a delegation in the floor's words, and one lowered or removed
+lifts it; a task delegated before a hold waits for its lift to be cited; a citation of work the child submitted, or
+cited from its own child, at or before its `since` refused, as is one whose leaf shows neither entry, and one after it
+taken; `since` moving only when a knob the floor reads changes; `task.uncite` reopening a cited task to the child,
+holding the tasks that need it and letting the task be cited again, with each refusal (no task, not cited, still
+accepted in the settled anchor, another task's leaf, a bad proof, a task challenged instead), and taking a proof of the
+child task's absence, needing no floor and reopening a retired child's task as `open`; a rules-7 `parent.set` opened and
+voted only with person signatures; and `child.hold` kept and not read, its proposal refused. Rules 6's vectors don't
+change. The random logs of `state7/people/` set floors, hold a child and lift the hold, refuse delegations and
+citations, retract cited child tasks and uncite them, and open `parent.set` by a person: `vectorSeeds7`, chosen again,
+reaches every situation the first 400 seeds reach, seed 400 never among them. `TestFedFloor7InPlaceMatchesCopies`
+replays every vector in place and on copies, and `TestFedFloor7Snapshots` starts a replica from a snapshot at each tick,
+so a child's `governance`, the floor and a task's `uncites` come back from their leaves;
+`TestFedFloor7ReadsSayWhatTheRulesRefuse` checks `CanCite`, `CanUncite`, `CheckUncite` and `ChildHeld` against what
+`State.Apply` itself refuses, through a hold, its lift, a citation, the child's retraction and an uncite. CI's property
+step runs them, and the race job the hand-written vectors under the default profile.
+
 A ring of three colluding members among nine who all vote, reviewing only each other's work and at once whenever the
 rules let them, while the founder creates the tasks and the honest members review whatever they may:
 
@@ -355,6 +379,25 @@ before `floor_at` raises no floor `CHECKER` and gets no draft, one that changed 
 and one submitted after is judged against the floor; the MCP test, a `checker.permit` from a person's session handed to
 the person's device with nothing sent; the CLI test, the floor, its permits and an open `checker.permit` in the
 governance and the proposals, a worker's file name quoted and cleaned.
+
+**Rules 7's federation floor through bridges** (`TestFederationFloorThroughTheHost` in `internal/e2e/fedfloor7_test.go`;
+`TestAParentsBridgeRefusesWhatTheFloorHolds`, `TestUnciteTakesTheCitedChildTasksLeaf` and
+`TestAChildsBridgeSaysWhatItsParentsFloorAsks` in `internal/bridge/fedfloor7_test.go`; `TestSwarmUncite` in
+`internal/mcpserver`; `TestFederationFloorText` in `cmd/oas`): a parent and a child, both on rules 7, on one host and a
+clock that jumps, in about 11 seconds without `-race`, skipped under it and run by CI's federation step. The parent's
+people set a floor of three jurors by a signed `governance.set`; the child's first anchor shows the base, so the
+parent's governance view holds it, a delegation to it is refused before it is sent, and the child's bridge raises
+`FLOOR`. The child's people choose `small-trusted`, a child task is drawn a reviewer and accepted, and its citation is
+refused while the child is held; the next anchor lifts the hold and resolves `FLOOR`, and once it settles the citation
+passes. An uncite with that material is refused, the child task being accepted there; the child's challenge retracts
+it, an uncite from material anchored after it is refused until that anchor settles, and then reopens the parent's
+task, delegated to the child again, naming the child task in `uncites`. The bridge tests cover the parent's refusals
+in the rules' words and the held child in the governance view, an uncite's material (another child's, without the
+leaf, a leaf the rules refuse) and the action it sends, and a child's `FLOOR` raised once, lifted at the floor, raised
+again for a child no rules-7 anchor read, and cleared with no floor or out of the federation; the MCP test,
+`swarm_uncite`'s request and the child's and parent's words in `swarm_governance` as peer text, this swarm's own floor
+not; the CLI test, the floor, a held child and a rules-6 child's parent floor in `oas governance`, a child's words
+cleaned.
 
 **Consent** (`TestConsentListsWhatJoinMakes`, `cmd/oas/join_test.go`): `oas join --yes --no-start` against a host in
 the test's process, in work autonomy with Claude Code, then the bridge runs until it has the log. Every path the join

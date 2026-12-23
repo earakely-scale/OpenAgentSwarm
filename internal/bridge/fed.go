@@ -502,6 +502,10 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 	b.mu.Lock()
 	parent, rules := b.st.Parent, b.st.RulesIn()
 	b.floorPastMoveLocked(parent)
+	if b.parentFloor != nil && b.parentFloor.Parent != parent {
+		b.parentFloor = nil // the swarm voted to leave the parent whose federation floor it showed
+		b.resolve(floorAlarm)
+	}
 	var held, floor *ParentAnchor
 	if b.parentAnchor != nil {
 		p := *b.parentAnchor
@@ -624,6 +628,7 @@ func (b *Bridge) ReadParent(ctx context.Context) error {
 		WriteConfig(b.Dir, b.cfg)
 	}
 	b.checkParentFreshLocked(got.Checkpoint.Size, witnessed, time.Now())
+	b.parentFloorLocked(parent, fl.Leaves[2].Value, &c, got.Checkpoint.Size)
 	if a := c.Anchor; a != nil && a.Size > next.Size {
 		if a.Size <= b.tree.Size() {
 			if root, err := b.tree.Root(a.Size); err == nil && base64.StdEncoding.EncodeToString(root[:]) != a.Root {

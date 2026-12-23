@@ -94,7 +94,7 @@ func newGen4(seed uint64, rules int) *gen {
 }
 
 func (g *gen) randomStep4(a *gActor) {
-	if g.cfg.rules >= 7 && (g.randomReset7(a) || g.randomJurors7(a) || g.randomPermit7(a)) {
+	if g.cfg.rules >= 7 && (g.randomReset7(a) || g.randomJurors7(a) || g.randomPermit7(a) || g.randomFloor7(a)) {
 		return
 	}
 	if g.st.retractOn() != nil && g.chance(0.12) { // only once retraction is on, so the logs before it are as they were

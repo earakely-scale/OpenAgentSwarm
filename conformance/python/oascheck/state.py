@@ -140,9 +140,12 @@ POLICY6 = extend(POLICY5, federation=ptr(FEDERATION))
 RETRACT = struct(k=INT, confirm_rounds=UINT)
 REFILE = struct(max=INT, rounds=UINT)
 AUDITORS = struct(permille=UINT, window_rounds=UINT)
+# Rules 7's federation floor (rules7.md, "The federation floor"): the least governance a parent cites a child under,
+# which only a governance.set sets.
+FED_FLOOR = struct(jurors=INT, audit_rate_permille=UINT, auditors_permille=UINT, protected=mapof(listof(STR)))
 GOV_KNOBS = struct(adjudicator=ptr(STR), jurors=ptr(INT), panel=ptr(INT), rule=ptr(STR), window=ptr(WINDOW),
                    hold=ptr(INT), recusal=ptr(BOOL), retract=ptr(RETRACT), refile=ptr(REFILE), audit=ptr(AUDIT),
-                   auditors=ptr(AUDITORS), protected=mapof(listof(STR)))
+                   auditors=ptr(AUDITORS), protected=mapof(listof(STR)), floor=ptr(FED_FLOOR))
 GOV_SET = struct(preset=STR, set=ptr(GOV_KNOBS))
 ADJUDICATORS = ("electorate", "panel", "jurors", "panel+jurors")
 # The knobs in the table's order, which policy.governance's overrides keep.
@@ -216,7 +219,8 @@ REBIND = struct(child=STR, checkpoint=STR, consistency=listof(STR), leaves=listo
 ACTIONS7 = {"proposal.create": dict(person_sig=ANY), "vote.cast": dict(person_sig=ANY),
             "task.challenge": dict(task=STR, evidence=listof(INT)),
             "task.confirm": dict(challenge=STR, evidence=listof(INT)),
-            "task.audit": dict(task=STR, result=STR, evidence=listof(INT))}
+            "task.audit": dict(task=STR, result=STR, evidence=listof(INT)),
+            "task.uncite": dict(task=STR, leaf=LEAF)}
 # Rules 7's challenges: the entries one cites at most, and the challenges and cases a member has open at most; and how
 # long a step a fair reset returned keeps its worker's credit, replay_rounds.
 MAX_EVIDENCE, MAX_FILINGS, REPLAY_ROUNDS = 10, 3, DAY
@@ -921,8 +925,8 @@ def decode_genesis(raw, act, msg):
     return g
 
 
-# Names rules 6 keeps out of policy.federation for a later rules version (floor, the least governance a parent will ask
-# of a child it cites): a rules-6 genesis or policy.set that names one, in any case, is refused.
+# Names a genesis or policy.set never sets in policy.federation, in any case: floor, the least governance a parent asks
+# of a child it cites, reserved by rules 6 and set under rules 7 only by a governance.set.
 RESERVED_FEDERATION = ("floor",)
 
 
@@ -957,6 +961,125 @@ def check_federation(p):
         raise rule("federation: pending_anchors is 1 to 64")
     if not 0 <= f["max_children"] <= MAX_MAX_CHILDREN:
         raise rule("federation: max_children is at most %d" % MAX_MAX_CHILDREN)
+
+
+def check_fed_floor(f):
+    """A federation floor's ranges, as governance.set's knobs are checked."""
+    if not MIN_BENCH <= f["jurors"] <= 15:
+        raise rule("floor: jurors is %d to 15" % MIN_BENCH)
+    if f["audit_rate_permille"] > 1000 or f["auditors_permille"] > 1000:
+        raise rule("floor: audit_rate_permille and auditors_permille are at most 1000")
+    for repo in sorted(f["protected"] or {}):
+        check_protected(repo, f["protected"][repo] or [])
+
+
+def floor_json(f):
+    """A floor as policy.federation.floor keeps it, its strings as Go reads them."""
+    if f is None:
+        return None
+    out = {"jurors": f["jurors"]}
+    out.update(omit_empty({"audit_rate_permille": f["audit_rate_permille"], "auditors_permille": f["auditors_permille"],
+                           "protected": {person.text(r): [person.text(x) for x in ps or []]
+                                         for r, ps in (f["protected"] or {}).items()}}))
+    return out
+
+
+def _leaf_object(v):
+    """An object field of a child's leaf: None for absent or null."""
+    if v is not None and not isinstance(v, dict):
+        raise ValueError("not an object")
+    return v
+
+
+def _leaf_paths(v):
+    """A protected field of a child's leaf: an object of lists of strings, None for absent, null or empty."""
+    m = _leaf_object(v)
+    if not m:
+        return None
+    out = {}
+    for repo, lst in m.items():
+        if not isinstance(lst, list) or not all(isinstance(x, str) for x in lst):
+            raise ValueError("not a list of strings")
+        if lst:
+            out[person.text(repo)] = [person.text(x) for x in lst]
+    return out
+
+
+def read_child_governance(pol):
+    """What a parent's floor reads of a child's proved policy leaf (Go's ChildGovernance): fields by exact names, absent
+    or null as zero, counts 0 to 2^53, the audit rate rules 5's default when unset; a field of the wrong type reads as
+    nothing at all."""
+    if not isinstance(pol, dict):
+        return {}
+    try:
+        audit = _leaf_object(pol.get("audit"))
+        g = {"audit_rate_permille": fed._count((audit or {}).get("rate_permille")) or AUDIT_DEFAULTS["rate_permille"]}
+        gov = _leaf_object(pol.get("governance"))
+        if gov is None:
+            return g
+        auditors = _leaf_object(gov.get("auditors"))
+        g.update(auditors_permille=fed._count((auditors or {}).get("permille")), jurors=fed._count(gov.get("jurors")),
+                 since=fed._count(gov.get("since")), adjudicator=person.text(fed._string(gov.get("adjudicator"))),
+                 protected=_leaf_paths(gov.get("protected")))
+        return g
+    except ValueError:
+        return {}
+
+
+def floor_lacks(f, g):
+    """The parts of floor f a child's anchored governance g (None before a rules-7 anchor) falls short of."""
+    g = g or {}
+    out = []
+    if g.get("adjudicator") not in ("jurors", "panel+jurors") or (g.get("jurors") or 0) < f["jurors"]:
+        out.append("jurors")
+    if (g.get("audit_rate_permille") or 0) < f.get("audit_rate_permille", 0):
+        out.append("audit_rate_permille")
+    if (g.get("auditors_permille") or 0) < f.get("auditors_permille", 0):
+        out.append("auditors_permille")
+    have = g.get("protected") or {}
+    if any(x not in (have.get(r) or []) for r, ps in (f.get("protected") or {}).items() for x in ps):
+        out.append("protected")
+    return out
+
+
+def child_task(v):
+    """A cited child task's leaf read by exact names, as Go's childTask: its status ("" when absent or null) and origin
+    (None when absent or null), or Refused when it isn't a task."""
+    bad = rule("the child task's leaf isn't a task: an object whose status is a string and origin an object of strings")
+    if not isinstance(v, dict):
+        raise bad
+    status = v.get("status")
+    if status is not None and not isinstance(status, str):
+        raise bad
+    o = v.get("origin")
+    if o is not None and (not isinstance(o, dict) or
+                          any(o.get(k) is not None and not isinstance(o.get(k), str) for k in ("swarm", "task"))):
+        raise bad
+    return status or "", o
+
+
+def child_accepted_at(v):
+    """The child's entry a cited child task's accept came at or after: its submission's entry, or its own citation's,
+    whichever is later; -1 when the leaf shows neither or can't be read so."""
+    if not isinstance(v, dict):
+        return -1
+    at = -1
+    try:
+        for k in ("submission", "citation"):
+            o = _leaf_object(v.get(k))
+            if o is not None:
+                at = max(at, fed._count(o.get("entry")))
+    except ValueError:
+        return -1
+    return at
+
+
+def same_floor_knobs(a, a_audit, b, b_audit):
+    """Whether two governances agree on every knob a parent's federation floor reads."""
+    return a["adjudicator"] == b["adjudicator"] and a["jurors"] == b["jurors"] and \
+        a["auditors"]["permille"] == b["auditors"]["permille"] and \
+        audit_values(a_audit)["rate_permille"] == audit_values(b_audit)["rate_permille"] and \
+        (a.get("protected") or {}) == (b.get("protected") or {})
 
 
 def as_written(v):
@@ -1157,7 +1280,7 @@ class State:
         out = {k: t[k] for k in ("id", "title", "creator", "status", "send_backs", "created_at", "thread")}
         out.update(omit_empty({k: t[k] for k in ("body", "criteria", "starter", "needs", "claimant", "claim",
                                                  "lease_until", "reviewer", "repo", "rebase")}))
-        out.update(omit_empty({k: t.get(k) for k in ("retractions", "repairs", "replay")}))
+        out.update(omit_empty({k: t.get(k) for k in ("retractions", "repairs", "replay", "uncites")}))
         s = t["submission"]
         if s is not None:
             out["submission"] = dict(omit_empty(s), by=s["by"], entry=s["entry"], summary=s["summary"])
@@ -1221,8 +1344,17 @@ class State:
         log that replays)."""
         return sat(a, b) if self.rules_in() >= 4 else a + b
 
+    def constitutional_type(self, typ):
+        """Whether a change of typ opened now is constitutional: a parent.set is from rules 7 (the federation floor)."""
+        return typ in CONSTITUTIONAL or (typ == "parent.set" and self.rules_in() >= 7)
+
+    @staticmethod
+    def constitutional_proposal(p):
+        """Whether p is constitutional: a parent.set is when it opened under rules 7, with the people rule."""
+        return p["type"] in CONSTITUTIONAL or (p["type"] == "parent.set" and p["rule"] == PEOPLE)
+
     def window(self, key):
-        if key in CONSTITUTIONAL:
+        if self.constitutional_type(key):
             return DAY, WEEK
         w = (self.policy["windows"] or {}).get(key)
         if w is not None:
@@ -1519,6 +1651,8 @@ class State:
             self.bind(m)
         elif kind in ("task.challenge", "task.confirm", "task.audit") and self.rules_in() >= 7:
             getattr(self, kind.replace(".", "_"))(index, eid, m, self.read(act, kind))
+        elif kind == "task.uncite" and self.rules_in() >= 7:
+            self.task_uncite(index, m, self.read(act, kind))
         elif r4 and kind in ("proposal.contest", "principal.delegate", "member.key_rotate", "rules.support",
                              "beacon.switch") or (kind == "member.vouch" and self.rules_in() >= 5):
             getattr(self, kind.replace(".", "_"))(m, self.read(act, kind), n)
@@ -3252,7 +3386,7 @@ class State:
         if typ == "person.unbind":
             return ["person/" + value]
         if typ == "governance.set":
-            return ["policy/audit", "policy/governance"]
+            return ["policy/audit", "policy/federation/floor", "policy/governance"]
         if typ == "task.retract":
             return ["task/" + value]
         if typ == "juror.unseat":
@@ -3290,6 +3424,8 @@ class State:
                 return m["removed"]
             return None
         if kind == "policy":
+            if rest == "federation/floor":
+                return self.federation().get("floor")
             if rest.startswith("windows/"):
                 mn, mx = self.window(rest[len("windows/"):])
                 return {"min": mn, "max": mx}
@@ -3336,7 +3472,7 @@ class State:
         case7 = typ in ("repo.reset", "member.remove") and self.rules_in() >= 7
         if case7:
             self.case_filing(m, typ, reconfirms, ev or [], index)
-        if typ in CONSTITUTIONAL:
+        if self.constitutional_type(typ):
             self.can_open7(m, reconfirms)
         proposer_signed = self.open_ok7(m, typ, value, rationale, ps)
         self.no_identical(typ, value)
@@ -3360,7 +3496,7 @@ class State:
         else:
             mn, mx = self.window(window)
             p["min_round"], p["max_round"] = sat(self.round, mn), sat(self.round, mx)
-            if typ in CONSTITUTIONAL:
+            if self.constitutional_type(typ):
                 p["electorate"], p["dormant"], p["third"] = self.seats7(typ, subject)
             else:
                 p["electorate"], p["dormant"], p["third"] = self.electorate4(VOTER_SEATS if r == VOTER_GRANT else typ,
@@ -3655,8 +3791,9 @@ class State:
                     self.policy[k] = c[k] if any(c[k].values()) else None
             f = c.get("federation")
             if f is not None:
+                f = dict(f, floor=self.federation().get("floor"))
                 empty = not (f["settle_rounds"] or f["pending_anchors"] or f["max_children"]) and \
-                    f["anchor_standbys"] is None
+                    f["anchor_standbys"] is None and f["floor"] is None
                 self.policy["federation"] = None if empty else f
             # A committee that starts hosting, or whose epochs or members change while it hosts, starts the host's
             # term at the clock: under the new schedule the old term's epoch may lie epochs behind it.
@@ -3707,8 +3844,16 @@ class State:
             self.unbind(value)
         elif typ == "governance.set":
             was = self.governance().get("protected") or {}
-            self.policy["governance"], self.policy["audit"] = self.resolve_governance(value)
+            old, old_audit = self.policy.get("governance"), self.policy.get("audit")
+            g, audit = self.resolve_governance(value)
+            if g is not None:
+                keep = old is not None and same_floor_knobs(old, old_audit, g, audit)
+                g["since"] = old.get("since", 0) if keep else self.entries
+                if not g["since"]:
+                    del g["since"]
+            self.policy["governance"], self.policy["audit"] = g, audit
             self.floor_changed(was, self.governance().get("protected") or {})
+            self.set_floor(floor_json((read_value(value, GOV_SET)["set"] or {}).get("floor")))
         elif typ == "task.retract":
             conflict = self.retract(p)
         elif typ == "juror.seat":
@@ -4006,10 +4151,35 @@ class State:
             out["pending"] = [self._anchor_json(a) for a in c["pending"]]
         if c["fork"] is not None:
             out["fork"] = c["fork"]
+        if c.get("governance") is not None:
+            out["governance"] = omit_empty(c["governance"])
         return out
 
     def federation(self):
         return self.policy.get("federation") or {}
+
+    def fed_floor(self):
+        """The federation floor in force: none before rules 7."""
+        return self.federation().get("floor") if self.rules_in() >= 7 else None
+
+    def set_floor(self, f):
+        """Writes policy.federation.floor, leaving the rest of the federation policy as it is."""
+        fp = dict(self.policy.get("federation") or {"settle_rounds": 0, "anchor_standbys": None, "pending_anchors": 0,
+                                                    "max_children": 0}, floor=f)
+        empty = not (fp["settle_rounds"] or fp["pending_anchors"] or fp["max_children"]) and \
+            fp["anchor_standbys"] is None and f is None
+        self.policy["federation"] = None if empty else fp
+
+    def child_held(self, c):
+        """Refuses a child held below the federation floor: no rules-7 anchor read its policy, or one below the floor."""
+        f = self.fed_floor()
+        if f is not None and floor_lacks(f, c.get("governance")):
+            raise rule("%s is held below this swarm's federation floor" % c["id"])
+
+    def record_governance(self, c, leaves):
+        """Records what the floor reads of a child's proved policy leaf, under rules 7."""
+        if self.rules_in() >= 7:
+            c["governance"] = read_child_governance(fed_leaf(leaves[2]).get("value"))
 
     def settle_rounds(self):
         return self.federation().get("settle_rounds") or SETTLE_ROUNDS
@@ -4093,6 +4263,8 @@ class State:
             self.child_adopt(value, 0)
         elif typ == "parent.set":
             self.parent_set(value)
+            if self.rules_in() >= 7:
+                return PEOPLE, typ, ""
             return TWO_THIRDS, "policy.set", ""
         else:
             self.child_rebind(value, 0)
@@ -4156,6 +4328,7 @@ class State:
         c = {"id": v["child"], "name": v["name"], "status": "active", "proposal": "", "created_round": 0,
              "anchor": an, "pending": [dict(an)], "settled": None, "fork": None}
         c.update(got)
+        self.record_governance(c, v["leaves"] or [])
         return c
 
     def anchored(self, cid, keys, signed, leaves):
@@ -4186,7 +4359,9 @@ class State:
                 raise rule("a rebind keeps the settled anchor")
         an = {"size": size, "root": r64, "state": st, "tenure": got["tenure"], "entry": entry, "round": self.round,
               "settles": self.round}
-        return dict(old, status="active", fork=None, pending=None, anchor=an, settled=dict(an), **got)
+        c = dict(old, status="active", fork=None, pending=None, anchor=an, settled=dict(an), **got)
+        self.record_governance(c, v["leaves"] or [])
+        return c
 
     @staticmethod
     def extends(a, size, root, consistency):
@@ -4255,7 +4430,9 @@ class State:
         an = {"size": size, "root": base64.b64encode(root).decode(), "state": st, "tenure": got["tenure"],
               "entry": index, "round": self.round, "settles": sat(self.round, self.settle_rounds())}
         pending = [an] if overtakes else list(old["pending"] or []) + [an]
-        self.children[old["id"]] = dict(old, anchor=an, pending=pending, **got)
+        c = dict(old, anchor=an, pending=pending, **got)
+        self.record_governance(c, a["leaves"] or [])
+        self.children[old["id"]] = c
 
     def extends_anchor(self, c, got, size, root, proof):
         """Whether an anchor overtakes the child's unsettled ones: a checkpoint of a later tenure than the last anchor's
@@ -4320,6 +4497,7 @@ class State:
         c = self.child_named(d["child"])
         if c["status"] != "active":
             raise rule("%s is %s" % (c["id"], c["status"]))
+        self.child_held(c)
         t["status"], t["delegation"] = "delegated", {"child": c["id"], "entry": index, "round": self.round}
 
     def task_cite(self, index, m, ct):
@@ -4329,6 +4507,7 @@ class State:
         c = self.children.get(t["delegation"]["child"])
         if c is None or c["status"] != "active":
             raise rule("the child %s isn't active" % t["delegation"]["child"])
+        self.child_held(c)
         if c["settled"] is None:
             raise rule("%s has no settled anchor yet" % c["id"])
         leaf = ct["leaf"]
@@ -4350,11 +4529,45 @@ class State:
         o = v.get("origin")
         if o is None or o.get("swarm") != self.swarm or o.get("task") != t["id"]:
             raise rule("the child task wasn't done for this task")
+        if self.fed_floor() is not None:
+            at = child_accepted_at(as_written(v))
+            if at < 0 or at <= c["governance"].get("since", 0):
+                raise rule("the federation floor cites only work the child accepted under the governance it saw")
         if self.unmet(t):
             raise rule("task %s needs tasks not yet accepted" % t["id"])
         t["status"] = "accepted"
         t["citation"] = {"child": c["id"], "task": ct["child_task"], "size": c["settled"]["size"],
                          "state": c["settled"]["state"], "entry": index}
+
+    def task_uncite(self, index, m, u):
+        """Rules 7's task.uncite: a task accepted on a citation reopens once the child's settled anchor proves the cited
+        child task no longer accepted, or absent; delegated again while the child is active, else open."""
+        t = self.task_of(u["task"])
+        if t["status"] != "accepted" or t.get("citation") is None:
+            raise rule("task %s isn't accepted on a citation" % t["id"])
+        cit = t["citation"]
+        c = self.children.get(cit["child"])
+        if c is None or c["settled"] is None:
+            raise rule("%s has no settled anchor" % cit["child"])
+        leaf = u["leaf"]
+        if leaf["key"] != "tasks/" + cit["task"]:
+            raise rule("an uncite proves the cited child task's leaf, tasks/%s" % cit["task"])
+        st = c["settled"]["state"]
+        try:
+            ok = fed._leaf_ok(bytes.fromhex(st[len(smt.PREFIX):]), fed_leaf(leaf))
+        except (ValueError, KeyError, TypeError) as e:
+            raise rule("leaf %s: %s" % (leaf["key"], e))
+        if not ok:
+            raise rule("leaf %s doesn't verify" % leaf["key"])
+        if leaf["value"] is not ABSENT and child_task(leaf["value"])[0] == "accepted":
+            raise rule("the child task is accepted in the state of %s's settled anchor" % c["id"])
+        t["uncites"] = (t.get("uncites") or []) + [{"child": cit["child"], "task": cit["task"], "cited": cit["entry"],
+                                                    "size": c["settled"]["size"], "entry": index, "round": self.round}]
+        t["citation"], t["status"] = None, "delegated"
+        d = t.get("delegation")
+        if c["status"] != "active" or d is None or d["child"] != c["id"]:
+            t["status"], t["delegation"] = "open", None
+        self.hold_dependents({t["id"]})
 
     # Rules 7's people (docs/governance/constitutional.md, "The person key"), named as formal/people/People.tla names
     # them: bind is Bind (bind_ok's checks, then bind_do), new_keys New, first First, seatable Seatable, strike_signed
@@ -4563,6 +4776,8 @@ class State:
             audit = k["audit"] if any(k["audit"].values()) else None
         protected = {person.text(r): [person.text(x) for x in ps or []] for r, ps in (k.get("protected") or {}).items()}
         check_governance(g, protected)
+        if k.get("floor") is not None:
+            check_fed_floor(k["floor"])
         overrides = [o for o in KNOBS if (audit_values(audit) != audit_values(pre_audit) if o == "audit"
                                           else g[o] != pre[o])]
         if name == "base" and not overrides and not protected:
@@ -4598,7 +4813,7 @@ class State:
         self.end_binding(q)
         self.strike_signed(q, key)
         self.strike(sorted(mid for mid, o in self.members.items() if o["principal"] == q),
-                    lambda p: p["type"] in CONSTITUTIONAL)
+                    self.constitutional_proposal)
 
     # Rules 7's constitutional voting (docs/governance/constitutional.md, "Voting"), named as People.tla names it:
     # open_ok7 and vote_ok7 are OpenOK's and VoteOK's checks of signatures, decide7 is Decide, quorum7 Quorum, and
@@ -4740,7 +4955,7 @@ class State:
         if self.rules_in() < 7:
             return False
         if ps is None:
-            if typ in CONSTITUTIONAL:
+            if self.constitutional_type(typ):
                 raise rule("a constitutional proposal opens only with its proposer's person signature (person_sig)")
             return False
         self.person_signed(m, self.proposal_statement(m["principal"], typ, value, rationale, ps["round"]), ps)
@@ -4755,7 +4970,7 @@ class State:
             fp = self.person_signed(m, self.vote_statement(m["principal"], p, choice, ps["round"]), ps)
             sv = {"round": ps["round"], "key": fp}
         old = p["signed"].get(m["id"])
-        if sv is None and p["type"] in CONSTITUTIONAL:
+        if sv is None and self.constitutional_proposal(p):
             raise rule("a vote on a constitutional proposal counts only with its person's signature (person_sig)")
         if sv is None and old is not None:
             raise rule("%s's counted vote on %s is its person's, signed at round %d: only a later signature of the "

@@ -865,7 +865,9 @@ the prototype use, each with its reasoning.
     task per child for competing attempts.
 13. **What if a child reopens a cited task?** *Recommended: nothing automatic.* The citation records the accept at a
     settled anchor; the parent's voters reopen the parent task if it matters. An automatic `task.uncite` with a proof
-    that the task is no longer accepted is possible later.
+    that the task is no longer accepted is possible later. Rules 7 builds it: any member files `task.uncite` with the
+    child task's leaf from the child's settled anchor, and the parent task reopens
+    ([rules7.md](../governance/rules7.md#the-federation-floor), "The federation floor").
 14. **Should child creation be one step?** *Recommended: two (genesis, then vote).* The child must consent to its parent
     in its own genesis (or later by `parent.set`), and the parent must vote; neither can stand in for the other.
 15. **How does a child's bridge read its parent's anchor?** A host serves its state map's leaves to members only, and

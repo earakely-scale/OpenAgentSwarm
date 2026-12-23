@@ -1100,8 +1100,8 @@ func TestOlderRulesReadNoFederationKeys(t *testing.T) {
 }
 
 // TestRules6SetsNoFloor: rules 6 keeps policy.federation.floor out of the state, however a policy.set would set it,
-// and its federation policy has no field of that name, so a later rules version that reads a floor finds none a
-// rules-6 swarm set.
+// and the federation policy a genesis and a policy.set read (federation6) has no field of that name, so rules 7, which
+// reads a floor only a governance.set sets, finds none a rules-6 swarm set.
 func TestRules6SetsNoFloor(t *testing.T) {
 	s := &State{Rules: 6}
 	for _, value := range []string{`{"federation":{"floor":{}}}`, `{"federation":{"fLoOr":1,"max_children":3}}`,
@@ -1113,7 +1113,7 @@ func TestRules6SetsNoFloor(t *testing.T) {
 	if _, err := s.parsePolicy(`{"federation":{"max_children":3}}`); err != nil {
 		t.Fatal(err)
 	}
-	for name := range jsonFields(reflect.TypeFor[Federation]()) {
+	for name := range jsonFields(reflect.TypeFor[federation6]()) {
 		if slices.ContainsFunc(reservedFederation, func(r string) bool { return strings.EqualFold(name, r) }) {
 			t.Errorf("the federation policy has a field %q, which rules 6 reserves", name)
 		}

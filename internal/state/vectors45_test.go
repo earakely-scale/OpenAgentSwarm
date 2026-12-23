@@ -44,15 +44,19 @@ import (
 // retracted task open again, juror.seat open, passed, applied, rejected and conflicted, juror.unseat open, passed,
 // applied and rejected, jurors seated, member.remove cases filed, by a juror too, open, passed, applied, rejected
 // and unheard, on a short bench too, a dismissal on file, checker.permit open, passed, applied and rejected, a permit
-// held and a step that used one. No seed of the first 2,400 seats a removal on a bench, so
+// held and a step that used one, and the federation floor's: a floor set, a child held, an anchor below the floor and
+// one lifting a hold, a delegation refused to a held child, a citation under a floor and one refused for work the
+// child accepted before its governance stood, a cited child task retracted, task.uncite applied and refused, the task
+// it reopened cited again, and parent.set opened by a person, applied and rejected. Seed 400 is never picked: a push of
+// its file was refused once, and no situation needs it. No seed of the first 2,400 seats a removal on a bench, so
 // none reaches a hold: the hold group's random vectors (randomHold) do. Nor does a random log name audit in a role, so
 // none reaches an auditor: the audit group's random vectors (randomAudit) do.
 var (
 	vectorSeeds4 = []uint64{5, 65, 174, 259, 285, 289, 335}
 	vectorSeeds5 = []uint64{7, 16, 20, 56, 109, 126, 149, 239}
 	vectorSeeds6 = []uint64{4, 8, 13, 20, 26, 71, 134, 299}
-	vectorSeeds7 = []uint64{3, 9, 19, 21, 22, 23, 26, 32, 34, 35, 38, 40, 60, 70, 74, 76, 95, 108, 116, 140, 161, 167,
-		189, 197, 216, 251, 267, 281, 284, 346, 357, 358, 572}
+	vectorSeeds7 = []uint64{2, 3, 9, 10, 13, 21, 23, 26, 32, 39, 48, 54, 80, 84, 85, 140, 143, 186, 191, 199, 228, 268,
+		285, 351, 356, 366, 369, 371}
 )
 
 const logLength45 = 240
@@ -70,7 +74,7 @@ type vectorGroup struct {
 // groupDirs are the groups written in a folder of their own under state<rules>/, by name: rules 7's pieces.
 var groupDirs = map[string]string{"people": "people", "constitutional": "constitutional", "governance": "governance",
 	"retract": "retract", "reset": "reset", "jurors": "jurors", "panels": "panels", "refile": "refile",
-	"hold": "hold", "audit": "audit", "floor": "floor"}
+	"hold": "hold", "audit": "audit", "floor": "floor", "fedfloor": "fedfloor"}
 
 // file is where the group is written, under the conformance root.
 func (g vectorGroup) file() string {
@@ -206,6 +210,12 @@ func vectorGroups() []vectorGroup {
 			"accepted step using its permit and naming it, through a send-back, a lapsed lease and a rebase, a fair " +
 			"reset's returned step holding its permit again, a retraction reopening a task without it, and a " +
 			"governance.set that adds, changes or removes a repository's floor recording floor_at"},
+		{"fedfloor", 7, fedfloorVectors, "rules 7's federation floor: policy.federation.floor set by a governance.set " +
+			"and refused everywhere else, an anchor below and at the floor holding a child and lifting the hold, " +
+			"part by part, a floor raised over a child, lowered and removed, delegations and citations refused " +
+			"while a child is held, a citation of work accepted before the child's governance stood refused, " +
+			"task.uncite reopening a cited task and each of its refusals, parent.set as a constitutional change, " +
+			"governance.since moving only with the knobs the floor reads, and child.hold kept and not read"},
 	}
 }
 
@@ -504,7 +514,7 @@ func TestStateVectors45Current(t *testing.T) {
 	}
 	if err := conformance.Sync(vectorRoot, files, *update, "state4", "state5", "state6", "state7/people",
 		"state7/constitutional", "state7/governance", "state7/retract", "state7/reset", "state7/jurors",
-		"state7/panels", "state7/refile", "state7/hold", "state7/audit", "state7/floor"); err != nil {
+		"state7/panels", "state7/refile", "state7/hold", "state7/audit", "state7/floor", "state7/fedfloor"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -545,7 +555,7 @@ func TestStateVectors45(t *testing.T) {
 	var paths []string
 	for _, dir := range []string{"state4", "state5", "state6", "state7/people", "state7/constitutional",
 		"state7/governance", "state7/retract", "state7/reset", "state7/jurors", "state7/panels", "state7/refile",
-		"state7/hold", "state7/audit", "state7/floor"} {
+		"state7/hold", "state7/audit", "state7/floor", "state7/fedfloor"} {
 		p, err := filepath.Glob(filepath.Join(vectorRoot, dir, "*.json"))
 		if err != nil || len(p) == 0 {
 			t.Fatalf("no state vectors under %s/%s (%v)", vectorRoot, dir, err)

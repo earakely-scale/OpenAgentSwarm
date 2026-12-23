@@ -125,7 +125,7 @@ func (s *State) openOK7(mem *Member, typ, value, rationale string, ps *person.Pe
 		return false, nil
 	}
 	if ps == nil {
-		if constitutional(typ) {
+		if s.constitutionalType(typ) {
 			return false, errors.New("a constitutional proposal opens only with its proposer's person signature " +
 				"(person_sig)")
 		}
@@ -157,7 +157,7 @@ func (s *State) voteOK7(mem *Member, p *Proposal, choice string, ps *person.Pers
 	}
 	old, signed := p.Signed[mem.ID]
 	switch {
-	case sv == nil && constitutional(p.Type):
+	case sv == nil && constitutionalProposal(p):
 		return nil, errors.New("a vote on a constitutional proposal counts only with its person's signature " +
 			"(person_sig)")
 	case sv == nil && signed:

@@ -23,6 +23,14 @@ type genFed struct {
 	exited   bool
 	// adoptee is a live swarm whose own vote named the generator's swarm its parent, for child.adopt.
 	adoptee *fedtest.Child
+	// Under rules 7: the child's policy fields the generator set (its governance), the cited child tasks the child
+	// retracted, the tasks it does again, and whether its state changed since its last anchor.
+	policy map[string]any
+	undone map[string]int64 // the child's size as it retracted each
+	redo   map[string]bool  // those a citation was refused for when the child accepted them
+	stale  bool
+	// floorStory is whether the log's federation story is a floor the parent's people set, else a child's retractions.
+	floorStory bool
 }
 
 // randomLog6 is randomLog5 for a swarm born on rules 6, which also creates a child, anchors it with anchors valid
@@ -59,7 +67,8 @@ func (g *gen) newFed(founder *gActor) *genFed {
 	ch.Swarm = proto.SwarmIDFromGenesis(id)
 	ch.Sync()
 	ch.Append("genesis", 1)
-	return &genFed{child: ch, genesis: raw, tasks: map[string]string{}, proofs: map[int64]map[string]fed.Leaf{}}
+	return &genFed{child: ch, genesis: raw, tasks: map[string]string{}, proofs: map[int64]map[string]fed.Leaf{},
+		undone: map[string]int64{}, redo: map[string]bool{}, floorStory: g.cfg.rules >= 7 && g.chance(0.5)}
 }
 
 // randomFed sends one of rules 6's actions, valid or not.
@@ -73,6 +82,9 @@ func (g *gen) randomFed(a *gActor) {
 	}
 	f, ch := g.fed, g.fed.child
 	c := g.st.Children[ch.Swarm]
+	if g.cfg.rules >= 7 && g.chance(0.25) && g.randomFed7(a) {
+		return
+	}
 	if c != nil && c.Status == "active" && g.chance(0.5) {
 		g.fedProgress(a)
 		return
@@ -107,6 +119,7 @@ func (g *gen) randomFed(a *gActor) {
 			}
 			ch.Host, ch.Tenure = ch.Standbys[0], 1
 			ch.Sync()
+			f.syncPolicy()
 			ch.Append("exit", 1)
 		}
 		if from >= ch.Size() {
@@ -119,15 +132,16 @@ func (g *gen) randomFed(a *gActor) {
 		if g.chance(0.1) {
 			s = 0
 		}
-		before := g.st.Children[ch.Swarm]
+		before, heldBefore := g.st.Children[ch.Swarm], c != nil && g.fedHeld()
 		err := g.send(a, map[string]any{"oas": "child.anchor", "child": ch.Swarm, "checkpoint": string(ch.Checkpoint(w, s)),
 			"consistency": ch.Consistency(from), "leaves": ch.AnchorLeaves()}, "")
+		g.fedSaw("child.anchor", "", heldBefore, err)
 		if c := g.st.Children[ch.Swarm]; err == nil && before != nil && before.Anchor != nil &&
 			before.Anchor.Tenure < c.Anchor.Tenure && len(before.Pending) > 0 && len(c.Pending) == 1 {
 			g.reached["anchor overtook unsettled ones"] = true
 		}
 		if c := g.st.Children[ch.Swarm]; err == nil && c != nil && c.Anchor != nil {
-			f.anchored = c.Anchor.Size
+			f.anchored, f.stale = c.Anchor.Size, false
 			at := map[string]fed.Leaf{}
 			for ctid := range f.tasks {
 				at[ctid] = ch.Leaves("tasks/" + ctid)[0]
@@ -136,8 +150,9 @@ func (g *gen) randomFed(a *gActor) {
 		}
 	case k == 5 || k == 12:
 		if open := g.tasksWith("open"); len(open) > 0 {
-			_ = g.send(g.leaderOr(a), map[string]any{"oas": "task.delegate", "task": pick(g, open).ID,
+			err := g.send(g.leaderOr(a), map[string]any{"oas": "task.delegate", "task": pick(g, open).ID,
 				"child": ch.Swarm}, "")
+			g.fedSaw("task.delegate", "", false, err)
 		}
 	case k == 6:
 		if del := g.tasksWith("delegated"); len(del) > 0 && len(f.tasks) < 20 {
@@ -151,8 +166,7 @@ func (g *gen) randomFed(a *gActor) {
 				status = "submitted"
 			}
 			f.tasks[ctid] = tid
-			ch.State.Set("tasks/"+ctid, mustCanonical(map[string]any{"id": ctid, "status": status,
-				"origin": map[string]string{"swarm": g.st.SwarmID, "task": tid}}))
+			f.childTask(g, ctid, tid, status)
 		}
 	case k == 7 || k == 8:
 		// Mostly a child task the settled anchor's state holds, proved there; else one proved against the child's
@@ -173,7 +187,8 @@ func (g *gen) randomFed(a *gActor) {
 			if !ok {
 				leaf = ch.Leaves("tasks/" + ctid)[0]
 			}
-			_ = g.send(a, map[string]any{"oas": "task.cite", "task": f.tasks[ctid], "child_task": ctid, "leaf": leaf}, "")
+			err := g.send(a, map[string]any{"oas": "task.cite", "task": f.tasks[ctid], "child_task": ctid, "leaf": leaf}, "")
+			g.fedSaw("task.cite", ctid, false, err)
 		}
 	case k == 9:
 		if del := g.tasksWith("delegated"); len(del) > 0 {
@@ -214,6 +229,9 @@ func (g *gen) randomFed(a *gActor) {
 		case g.chance(0.1):
 			fe["settle_rounds"] = MinSettleRounds - 1
 		}
+		if g.cfg.rules >= 7 && g.chance(0.1) {
+			fe["floor"] = map[string]any{"jurors": 3} // the people's alone: refused
+		}
 		value := map[string]any{"federation": fe}
 		if g.chance(0.5) {
 			value["windows"] = map[string]any{pick(g, []string{"child.create", "child.adopt", "child.retire"}): map[string]any{
@@ -242,8 +260,7 @@ func (g *gen) randomFed(a *gActor) {
 		if f.adoptee != nil && g.chance(0.2) {
 			parent = f.adoptee.Swarm // a swarm that then adopts its own parent is refused
 		}
-		_ = g.send(g.leaderOr(a), map[string]any{"oas": "proposal.create", "change": map[string]string{
-			"type": "parent.set", "value": jsonOf(map[string]string{"parent": parent})}, "rationale": "a parent"}, "")
+		g.sendParentSet(g.leaderOr(a), jsonOf(map[string]string{"parent": parent}))
 	}
 }
 
@@ -261,6 +278,9 @@ func genSwarmID(g *gen) string {
 func (g *gen) fedProgress(a *gActor) {
 	f, ch := g.fed, g.fed.child
 	c := g.st.Children[ch.Swarm]
+	if g.cfg.rules >= 7 && g.fedStory7(a) {
+		return
+	}
 	done := map[string]bool{}
 	for _, tid := range f.tasks {
 		done[tid] = true
@@ -271,11 +291,12 @@ func (g *gen) fedProgress(a *gActor) {
 			waiting = append(waiting, t)
 		}
 	}
-	held := c.Anchor != nil && f.proofs[c.Anchor.Size] != nil && len(f.proofs[c.Anchor.Size]) == len(f.tasks)
+	held := c.Anchor != nil && f.proofs[c.Anchor.Size] != nil && len(f.proofs[c.Anchor.Size]) == len(f.tasks) && !f.stale
 	switch {
 	case len(f.tasks) == 0 && len(waiting) == 0:
 		if open := g.tasksWith("open"); len(open) > 0 {
-			_ = g.send(g.leaderOr(a), map[string]any{"oas": "task.delegate", "task": pick(g, open).ID, "child": ch.Swarm}, "")
+			err := g.send(g.leaderOr(a), map[string]any{"oas": "task.delegate", "task": pick(g, open).ID, "child": ch.Swarm}, "")
+			g.fedSaw("task.delegate", "", false, err)
 		} else {
 			_ = g.send(g.leaderOr(a), map[string]any{"oas": "task.create", "title": "For the child"}, "")
 		}
@@ -283,18 +304,19 @@ func (g *gen) fedProgress(a *gActor) {
 		tid := pick(g, waiting).ID
 		ctid := fmt.Sprintf("t-c%09d", len(f.tasks))
 		f.tasks[ctid] = tid
-		ch.State.Set("tasks/"+ctid, mustCanonical(map[string]any{"id": ctid, "status": "accepted",
-			"origin": map[string]string{"swarm": g.st.SwarmID, "task": tid}}))
+		f.childTask(g, ctid, tid, "accepted")
 	case !held:
 		ch.Append(fmt.Sprintf("p%d", g.r.Uint64()), 1)
 		from := f.anchored
 		if from >= ch.Size() && c.Settled != nil { // an exit cut the log below the last anchor: overtake it
 			from = c.Settled.Size
 		}
+		heldBefore := g.fedHeld()
 		err := g.send(a, map[string]any{"oas": "child.anchor", "child": ch.Swarm, "checkpoint": string(ch.Checkpoint(2, 2)),
 			"consistency": ch.Consistency(from), "leaves": ch.AnchorLeaves()}, "")
+		g.fedSaw("child.anchor", "", heldBefore, err)
 		if c := g.st.Children[ch.Swarm]; err == nil && c.Anchor != nil {
-			f.anchored = c.Anchor.Size
+			f.anchored, f.stale = c.Anchor.Size, false
 			at := map[string]fed.Leaf{}
 			for ctid := range f.tasks {
 				at[ctid] = ch.Leaves("tasks/" + ctid)[0]
@@ -304,8 +326,9 @@ func (g *gen) fedProgress(a *gActor) {
 	case c.Settled != nil:
 		for _, ctid := range sortedKeys(f.proofs[c.Settled.Size]) {
 			if t := g.st.Tasks[f.tasks[ctid]]; t != nil && t.Status == "delegated" {
-				_ = g.send(a, map[string]any{"oas": "task.cite", "task": t.ID, "child_task": ctid,
+				err := g.send(a, map[string]any{"oas": "task.cite", "task": t.ID, "child_task": ctid,
 					"leaf": f.proofs[c.Settled.Size][ctid]}, "")
+				g.fedSaw("task.cite", ctid, false, err)
 				return
 			}
 		}

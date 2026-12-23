@@ -383,7 +383,7 @@ func (g *gen) personSig(principal string, st person.Statement) any {
 // yes, and moves the clock to its min_round, whose day a log's ticks don't reach on their own, or now and then to its
 // max_round.
 func (g *gen) closeConstitutional() {
-	g.closeOpen(func(p *Proposal) bool { return constitutional(p.Type) })
+	g.closeOpen(constitutionalProposal)
 }
 
 // closeOpen is closeConstitutional for the open proposals of picks.
@@ -573,7 +573,7 @@ func (g *gen) randomUnbind(a *gActor) {
 func (g *gen) randomGovernance(a *gActor) {
 	a = g.lead(a)
 	set := map[string]any{}
-	switch g.r.IntN(9) {
+	switch g.r.IntN(10) {
 	case 0:
 		set["jurors"] = pick(g, []int{0, 3, 5, 15, 16})
 	case 1:
@@ -592,6 +592,18 @@ func (g *gen) randomGovernance(a *gActor) {
 		set["adjudicator"] = pick(g, []string{adjElectorate, adjPanel, adjJurors, adjPanelJurors})
 	case 7:
 		set["auditors"] = Auditors{Permille: pick(g, []uint64{0, 100, 1001}), WindowRounds: pick(g, []uint64{0, 1200})}
+	case 8:
+		fl := map[string]any{"jurors": pick(g, []int{3, 3, 5, 16})}
+		if g.chance(0.5) {
+			fl["auditors_permille"] = pick(g, []int{0, 100})
+		}
+		if g.chance(0.3) {
+			fl["protected"] = map[string][]string{"main": {"scripts/**"}}
+		}
+		set["floor"] = fl
+	}
+	if g.fed != nil && g.fed.floorStory && set["floor"] == nil && g.chance(0.7) {
+		set["floor"] = map[string]any{"jurors": 3} // a floor story's people keep a floor
 	}
 	value := jsonOf(map[string]any{"preset": pick(g, []string{presetSmallTrusted, presetOpenPublic, presetResearch,
 		presetBase, "open public"}), "set": set})
@@ -834,7 +846,7 @@ func reached7(g *gen) map[string]bool {
 	}
 	for k := range g.reached {
 		if strings.HasPrefix(k, "retract: ") || strings.HasPrefix(k, "reset: ") || strings.HasPrefix(k, "jurors: ") ||
-			strings.HasPrefix(k, "case: ") || strings.HasPrefix(k, "floor: ") {
+			strings.HasPrefix(k, "case: ") || strings.HasPrefix(k, "floor: ") || strings.HasPrefix(k, "fed7: ") {
 			found[k] = true
 		}
 	}
@@ -860,6 +872,9 @@ func reached7(g *gen) map[string]bool {
 		}
 	}
 	for _, t := range g.st.Tasks {
+		if len(t.Uncites) > 0 {
+			found["fed7: a task uncited, now "+t.Status] = true
+		}
 		if len(t.Retractions) > 0 {
 			found["retract: a task retracted, now "+t.Status] = true
 		}
@@ -898,6 +913,9 @@ func reached7(g *gen) map[string]bool {
 	for _, p := range g.st.Proposals {
 		if constitutional(p.Type) {
 			found[p.Type+" "+p.Status] = true
+		}
+		if p.Type == "parent.set" && p.Rule == rulePeople {
+			found["fed7: parent.set by the people "+p.Status] = true
 		}
 		if p.Type == "repo.reset" && p.Adjudicator != "" {
 			found["reset: a case "+p.Status] = true

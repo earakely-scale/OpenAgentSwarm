@@ -186,12 +186,12 @@ func (p policy5) policy() Policy {
 // 7's base, so a genesis's governance, in any case and of any type, means nothing, as under rules 6.
 type policy6 struct {
 	policy5
-	Federation *Federation `json:"federation,omitempty"`
+	Federation *federation6 `json:"federation,omitempty"`
 }
 
 func (p policy6) policy() Policy {
 	q := p.policy5.policy()
-	q.Federation = p.Federation
+	q.Federation = p.Federation.full()
 	return q
 }
 
@@ -800,6 +800,9 @@ type Task struct {
 	Replay      *Replay      `json:"replay,omitempty"`
 	// Audit is the rules-7 audit of the task's accept (auditors7.go), until the accept is taken back.
 	Audit *TaskAudit `json:"audit,omitempty"`
+	// Uncites are the citations of the task a rules-7 task.uncite took back (fedfloor7.go). Replaced, never changed in
+	// place.
+	Uncites []Uncite `json:"uncites,omitempty"`
 }
 
 // Submitted is a task submission.
@@ -1383,6 +1386,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		} else {
 			err = s.read(act, &struct{}{})
 		}
+	case "task.uncite":
+		if s.RulesIn() >= 7 {
+			eff.Task, err = s.unciteTask(index, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
 	case "task.reveal":
 		if s.RulesIn() >= 5 {
 			eff.Task, err = s.reveal(mem, act)
@@ -1540,7 +1549,7 @@ func (s *State) genesis(index int64, id string, m proto.Message, meta proto.Meta
 	if g.Rules >= 6 {
 		var raw map[string]json.RawMessage
 		_ = json.Unmarshal(act.Raw, &raw)
-		if err := checkReservedFederation(raw["policy"]); err != nil {
+		if err := checkReservedFederation(raw["policy"], g.Rules); err != nil {
 			return err
 		}
 		if err := checkFederation(g.Policy); err != nil {

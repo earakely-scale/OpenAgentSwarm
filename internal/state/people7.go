@@ -48,6 +48,18 @@ func constitutional(typ string) bool {
 	return false
 }
 
+// constitutionalType says whether a change of type typ opened now is constitutional: the types constitutional lists,
+// and under rules 7 a child's parent.set, which its parent's federation floor makes its people's (fedfloor7.go).
+func (s *State) constitutionalType(typ string) bool {
+	return constitutional(typ) || typ == "parent.set" && s.RulesIn() >= 7
+}
+
+// constitutionalProposal says whether p is constitutional: a parent.set is when it opened under rules 7, with the
+// people's rule, and one opened before keeps the rule it opened under.
+func constitutionalProposal(p *Proposal) bool {
+	return constitutional(p.Type) || p.Type == "parent.set" && p.Rule == rulePeople
+}
+
 // binding is p's binding as internal/person reads it; empty when p has none.
 func (s *State) binding(p string) person.Binding {
 	if b := s.People[p]; b != nil {
@@ -329,5 +341,5 @@ func (s *State) unbind(q string) {
 			agents = append(agents, id)
 		}
 	}
-	s.strikeWhere(agents, func(p *Proposal) bool { return constitutional(p.Type) })
+	s.strikeWhere(agents, constitutionalProposal)
 }

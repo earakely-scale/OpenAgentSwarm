@@ -106,8 +106,8 @@ jobs:
         # A rules-6 parent and child through the faults the federation soak runs by hand (docs/rules-6/federation.md,
         # the soak), at test speed: a child's host killed, the parent's killed with its children following it, a
         # child's host rolled back (ROLLBACK, FORK, and an exit past the anchor), either swarm's witnesses down, a
-        # standby lagging and an anchor of another history, with the federation's other end-to-end tests. About a
-        # minute; most skip under -race, which they're too slow for.
+        # standby lagging and an anchor of another history, with the federation's other end-to-end tests, rules 7's
+        # federation floor among them. About a minute; most skip under -race, which they're too slow for.
         if: contains(matrix.run, 'federation')
         run: go test -tags faults -count=1 -timeout 900s -run 'TestFederation|TestChaosFederation' ./internal/e2e/
       - name: committee e2e tests the race job skips
@@ -135,14 +135,15 @@ jobs:
         # 300 random logs replayed in place and through a copy of the state per entry, rules-4 logs and 500 rules-5 logs
         # replayed twice (the default 300 rules-4 logs on macOS's slower runners; on Linux the property-4 leg runs
         # 10,000), two rings through thousands of tasks, the rules-6 replays of every entry in every form and of every
-        # federation vector in place, rules 7's retract, jurors, panels, refile, hold, audit and floor vectors under
-        # every profile, in place and from snapshots, and its reset vectors under every profile and in place, without
-        # -race, which only slows them: the race job skips the rules-6 replays and trims the retract, reset, jurors,
-        # panels, refile, hold and audit ones and runs the floor ones under the default profile.
+        # federation vector in place, rules 7's retract, jurors, panels, refile, hold, audit, floor and federation floor
+        # vectors under every profile, in place and from snapshots, and its reset vectors under every profile and in
+        # place, without -race, which only slows them: the race job skips the rules-6 replays and trims the retract,
+        # reset, jurors, panels, refile, hold and audit ones and runs the floor and federation floor ones under the
+        # default profile.
         if: contains(matrix.run, 'property')
         run: |
           if [ "$RUNNER_OS" = Linux ]; then set -- -skip '^TestPropertyRules4$'; fi
-          go test -count=1 -timeout 1800s "$@" -run 'TestProperty|TestRollback|TestDrawCollusionRingByChance|TestRules5CollusionRingByChance|TestExact6EveryKind|TestFed6InPlaceMatchesCopies|TestRetract7|TestReset7|TestJurors7|TestPanels7|TestRefile7|TestHold7|TestAudit7|TestFloor7' ./internal/state/
+          go test -count=1 -timeout 1800s "$@" -run 'TestProperty|TestRollback|TestDrawCollusionRingByChance|TestRules5CollusionRingByChance|TestExact6EveryKind|TestFed6InPlaceMatchesCopies|TestRetract7|TestReset7|TestJurors7|TestPanels7|TestRefile7|TestHold7|TestAudit7|TestFloor7|TestFedFloor7' ./internal/state/
       - name: rules-4 property logs
         # TestPropertyRules4 over 10,000 random rules-4 logs, about 45 CPU-minutes, apart from the property step's rest.
         if: contains(matrix.run, 'property4')

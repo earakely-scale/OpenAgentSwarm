@@ -74,10 +74,17 @@ func (w *pw) govRefused(want string, values ...string) {
 	}
 }
 
-// wantGovernance fails unless policy.governance is want and policy.audit is audit.
+// wantGovernance fails unless policy.governance is want and policy.audit is audit. The governance's since, the entry
+// its federation-floor knobs were set at, is the federation floor's vectors' (fedfloor7_vectors_test.go).
 func (w *pw) wantGovernance(want *Governance, audit *AuditPolicy) {
 	w.t.Helper()
-	if got := w.st.Policy.Governance; jsonOf(got) != jsonOf(want) {
+	got := w.st.Policy.Governance
+	if got != nil {
+		g := *got
+		g.Since = 0
+		got = &g
+	}
+	if jsonOf(got) != jsonOf(want) {
 		w.t.Fatalf("policy.governance %s, want %s", jsonOf(got), jsonOf(want))
 	}
 	if got := w.st.Policy.Audit; jsonOf(got) != jsonOf(audit) {

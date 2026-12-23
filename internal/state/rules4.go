@@ -200,7 +200,7 @@ func (s *State) checkPrincipalClaim(c PrincipalClaim, key string) error {
 // The policy's durations, with their defaults.
 
 func (s *State) window(key string) Window {
-	if constitutional(key) {
+	if s.constitutionalType(key) {
 		return constitutionalWindow
 	}
 	if w, ok := s.Policy.Windows[key]; ok {
@@ -1025,7 +1025,7 @@ func (s *State) leaves(typ, value string) []string {
 	case "person.unbind":
 		return []string{"person/" + value}
 	case "governance.set":
-		return []string{"policy/audit", "policy/governance"}
+		return []string{"policy/audit", "policy/federation/floor", "policy/governance"}
 	case "task.retract":
 		return []string{"task/" + value}
 	case "juror.seat", "juror.unseat":
@@ -1071,6 +1071,9 @@ func (s *State) leaf(key string) any {
 	case "policy":
 		if w, ok := strings.CutPrefix(rest, "windows/"); ok {
 			return s.window(w)
+		}
+		if rest == "federation/floor" {
+			return s.federation().Floor
 		}
 		raw, _ := json.Marshal(s.Policy)
 		var fields map[string]json.RawMessage
@@ -1158,7 +1161,7 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 			return "", err
 		}
 	}
-	if constitutional(typ) {
+	if s.constitutionalType(typ) {
 		if err := s.canOpen7(mem, reconfirms); err != nil {
 			return "", err
 		}
@@ -1200,7 +1203,7 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 	} else {
 		w := s.window(window)
 		p.MinRound, p.MaxRound = satAdd(s.Round, w.Min), satAdd(s.Round, w.Max)
-		if constitutional(typ) {
+		if s.constitutionalType(typ) {
 			p.Electorate, p.Dormant, p.Third = s.seats7(typ, subject)
 		} else {
 			p.Electorate, p.Dormant, p.Third = s.electorate4(seatType(typ, rule), subject, p.MinRound)
@@ -1591,9 +1594,11 @@ func (s *State) applyProposal4(p *Proposal) {
 		s.setRelays5(c.policyChange5, wasOn, relay)
 		s.setVouching(c.policyChange5)
 		if c.Federation != nil {
+			// The floor is a governance.set's, which a policy.set never names: it stays as it is.
+			f := *c.Federation.full()
+			f.Floor = s.federation().Floor
 			s.Policy.Federation = nil
-			if *c.Federation != (Federation{}) {
-				f := *c.Federation
+			if f != (Federation{}) {
 				s.Policy.Federation = &f
 			}
 		}

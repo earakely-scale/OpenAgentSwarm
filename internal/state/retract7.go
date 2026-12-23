@@ -189,7 +189,8 @@ func (s *State) challengeable(t *Task) error {
 		return fmt.Errorf("task %s is %s; only an accepted task is challenged", t.ID, t.Status)
 	}
 	if t.Citation != nil {
-		return fmt.Errorf("task %s was accepted on a citation of %s's work: a retraction of it is the child's", t.ID,
+		return fmt.Errorf("task %s was accepted on a citation of %s's work: a retraction of it is the child's, and a "+
+			"task.uncite reopens it here once the child's settled anchor shows it no longer accepted", t.ID,
 			t.Citation.Child)
 	}
 	for cid, c := range s.Challenges {

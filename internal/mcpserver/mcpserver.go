@@ -100,6 +100,10 @@ type auditIn struct {
 	Log      string   `json:"log,omitempty" jsonschema:"a fail of a code step: a workspace file holding your run's output, uploaded as the claim's log (at most 4 MB): public once logged"`
 	Evidence []string `json:"evidence,omitempty" jsonschema:"log entries the audit cites besides what your bridge posts, each by its index (from swarm_messages) or its id (sha256:…): up to 9, or for a fail of work that changes no repository 1 to 10 that show it short of its criteria"`
 }
+type unciteIn struct {
+	Task     string `json:"task" jsonschema:"the task this swarm accepted on a citation, like t-1a2b3c4d5e"`
+	Material string `json:"material" jsonschema:"a workspace file holding the child's anchor material with the cited child task's leaf (oas anchor-material <child task>, in the child), whose anchor here has settled"`
+}
 type confirmIn struct {
 	Challenge string `json:"challenge" jsonschema:"the rules-7 challenge, like c-1a2b3c4d5e, read with swarm_challenges in this session"`
 }
@@ -455,8 +459,9 @@ func newServer(resolve Resolver) *mcp.Server {
 					}
 				}
 			}
-			// A constitutional change opens only with the person's signature: the agent hands them the command.
-			if bridge.TypeLevels[in.Type] == bridge.Constitutional && in.Reconfirms == "" {
+			// A constitutional change opens only with the person's signature, and under rules 7 a parent.set too: the
+			// agent hands them the command. Before rules 7 no person key is bound, and the bridge hands nothing over.
+			if (bridge.TypeLevels[in.Type] == bridge.Constitutional || in.Type == "parent.set") && in.Reconfirms == "" {
 				dir, err := resolve(ctx)
 				if err != nil {
 					return errResult(err), nil, nil
@@ -780,7 +785,12 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/audit", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_governance", "Rules 7's governance as it stands: the preset and every knob (overrides: those a governance.set set otherwise), the audit policy, the open cases with their seats and windows, the challenges still deciding, the retractions and their repairs, the bench (each juror's answered, missed, streak and whether it is absent) and why it needs its people (jurors_short), the holds, each case's hold and panel (its seats as drawn, the window and the next draw), the refilings the cap counts (filings), the auditors (each one's role, principal and record of audits and audits_missed, inert while its principal is held or a juror's), the audits drawn and unanswered (audits) and the newest answered or lapsed (audit_results), the checker floor (floor: each repository's paths no agent's accept changes), the permits applied (permits) and the checker.permit proposals open with the floor paths each task's submission changes, where your bridge fetched it (permitting), and how people change it (to_change). Read only: governance is people's, changed by a governance.set a person signs.", true),
+	mcp.AddTool(s, add("swarm_uncite", "Rules 7: reopen a task this swarm accepted on a citation once the child's settled anchor shows the cited child task no longer accepted (retracted or reset there). Give the anchor material proving it, anchored here and settled. The task goes back to the child, or opens if the child is gone, and the tasks that need it wait again. Your bridge checks the proof first.", false),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in unciteIn) (*mcp.CallToolResult, any, error) {
+			r, err := call(ctx, "/uncite", map[string]any{"task": in.Task, "file": in.Material})
+			return r, nil, err
+		})
+	mcp.AddTool(s, add("swarm_governance", "Rules 7's governance as it stands: the preset and every knob (overrides: those a governance.set set otherwise), the audit policy, the open cases with their seats and windows, the challenges still deciding, the retractions and their repairs, the bench (each juror's answered, missed, streak and whether it is absent) and why it needs its people (jurors_short), the holds, each case's hold and panel (its seats as drawn, the window and the next draw), the refilings the cap counts (filings), the auditors (each one's role, principal and record of audits and audits_missed, inert while its principal is held or a juror's), the audits drawn and unanswered (audits) and the newest answered or lapsed (audit_results), the checker floor (floor: each repository's paths no agent's accept changes), the permits applied (permits) and the checker.permit proposals open with the floor paths each task's submission changes, where your bridge fetched it (permitting), the federation floor (federation: this swarm's floor and the children it holds, with what each one's newest anchor read of its policy, as data, and what it lacks; in a child, parent_floor: the parent's floor and whether it holds this swarm), and how people change it (to_change). Read only: governance is people's, changed by a governance.set a person signs.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			raw, err := fetch(ctx, "/governance", nil)
 			if err != nil {
@@ -818,7 +828,9 @@ func wrapPeerText(raw json.RawMessage, tag string) string {
 var peerFields = map[string]bool{"text": true, "body": true, "summary": true, "note": true, "rationale": true,
 	"description": true, "title": true, "criteria": true, "goal": true, "value": true,
 	// A code submission's trust report: its paths, what a peer's check printed, and the declaration a peer wrote.
-	"file": true, "output": true, "flag": true, "command": true, "prepare": true, "declaration_invalid": true}
+	"file": true, "output": true, "flag": true, "command": true, "prepare": true, "declaration_invalid": true,
+	// What a federation floor finds a child's policy lacks, which quotes the child's policy.
+	"lacks": true}
 
 // trustContent is the bridge's trust report on task's code submission, as a tool answer's last part, or nothing when
 // the bridge made none: the reviewer sees what the submission does to what judges it with every review it gives.
@@ -839,8 +851,9 @@ func trustContent(ctx context.Context, fetch func(context.Context, string, any) 
 }
 
 // peerObjects are objects a peer wrote every string of, such as a report's fields or a cited entry's action, which
-// another client may have filled with anything.
-var peerObjects = map[string]bool{"report": true, "action": true}
+// another client may have filled with anything, and another swarm's records: what a parent's anchor read of a child's
+// policy, and a parent's floor as its record of this swarm showed it.
+var peerObjects = map[string]bool{"report": true, "action": true, "anchored_policy": true, "parent_floor": true}
 
 func wrap(v any, tag string) any {
 	switch x := v.(type) {

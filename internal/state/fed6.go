@@ -34,6 +34,26 @@ type Federation struct {
 	PendingAnchors int `json:"pending_anchors,omitempty"`
 	// MaxChildren bounds the active children.
 	MaxChildren int `json:"max_children,omitempty"`
+	// Floor is rules 7's federation floor (fedfloor7.go), which only a governance.set sets.
+	Floor *FedFloor `json:"floor,omitempty"`
+}
+
+// federation6 is the federation policy as a genesis and a policy.set write it: without the floor, which only rules
+// 7's governance.set sets, so that a key naming it, in any case, is refused as reserved (checkReservedFederation).
+type federation6 struct {
+	SettleRounds   uint64 `json:"settle_rounds,omitempty"`
+	AnchorStandbys *int   `json:"anchor_standbys,omitempty"`
+	PendingAnchors int    `json:"pending_anchors,omitempty"`
+	MaxChildren    int    `json:"max_children,omitempty"`
+}
+
+// full is f as the policy holds it; nil for none.
+func (f *federation6) full() *Federation {
+	if f == nil {
+		return nil
+	}
+	return &Federation{SettleRounds: f.SettleRounds, AnchorStandbys: f.AnchorStandbys, PendingAnchors: f.PendingAnchors,
+		MaxChildren: f.MaxChildren}
 }
 
 // The federation policy's defaults and bounds.
@@ -49,12 +69,13 @@ const (
 
 // reservedFederation are the names rules 6 keeps out of policy.federation for a later rules version: floor, the least
 // governance a parent will ask of a child it cites. Rules 6 neither reads nor sets them, so a rules-6 genesis or
-// policy.set that names one, in any case, is refused rather than taken for a floor nothing enforces.
+// policy.set that names one, in any case, is refused rather than taken for a floor nothing enforces. Rules 7 reads the
+// floor and still refuses it there: only a governance.set, its people's, sets it.
 var reservedFederation = []string{"floor"}
 
 // checkReservedFederation refuses a policy object, as JSON text, whose federation names a reserved field. Text it
 // can't read as an object of objects is left to the policy's own reading.
-func checkReservedFederation(policy []byte) error {
+func checkReservedFederation(policy []byte, rules int) error {
 	var p map[string]json.RawMessage
 	var f map[string]json.RawMessage
 	if json.Unmarshal(policy, &p) != nil || json.Unmarshal(p["federation"], &f) != nil {
@@ -62,6 +83,9 @@ func checkReservedFederation(policy []byte) error {
 	}
 	for _, k := range slices.Sorted(maps.Keys(f)) {
 		for _, r := range reservedFederation {
+			if strings.EqualFold(k, r) && rules >= 7 {
+				return fmt.Errorf("federation: %q is set only by a governance.set, a constitutional change", k)
+			}
 			if strings.EqualFold(k, r) {
 				return fmt.Errorf("federation: %q is reserved for a later rules version, and rules 6 sets no %s", k, r)
 			}
@@ -143,6 +167,8 @@ type Child struct {
 	Pending []ChildAnchor `json:"pending,omitempty"`
 	Settled *ChildAnchor  `json:"settled,omitempty"`
 	Fork    *ChildFork    `json:"fork,omitempty"`
+	// Governance is what rules 7's federation floor reads of the child's policy at its newest anchor (fedfloor7.go).
+	Governance *ChildGovernance `json:"governance,omitempty"`
 }
 
 // ChildAnchor is a child checkpoint the parent anchored: its size, base64 root and state root, its tenure, the parent
@@ -377,6 +403,10 @@ func (s *State) checkChange6(typ, value string) (rule, window, subject string, e
 		if _, err := s.parentSet(value); err != nil {
 			return "", "", "", err
 		}
+		if s.RulesIn() >= 7 {
+			// Rules 7's federation floor: a child leaves its parent's floor only by its people.
+			return rulePeople, typ, "", nil
+		}
 		return ruleMargin, "policy.set", "", nil
 	}
 	return ruleMargin, typ, "", nil
@@ -485,6 +515,7 @@ func (s *State) childAdopt(value string, entry int64) (*Child, error) {
 	an := ChildAnchor{Size: cp.Size, Root: base64.StdEncoding.EncodeToString(cp.Root[:]), State: got.State,
 		Tenure: got.Keys.Tenure, Entry: entry, Round: s.Round, Settles: satAdd(s.Round, s.settleRounds())}
 	c := &Child{ID: v.Child, Name: v.Name, Status: "active", Keys: got.Keys, Anchor: &an, Pending: []ChildAnchor{an}}
+	s.recordGovernance(c, v.Leaves)
 	return c, nil
 }
 
@@ -543,6 +574,7 @@ func (s *State) childRebind(value string, entry int64) (*Child, error) {
 		Settles: s.Round}
 	c := *old
 	c.Status, c.Fork, c.Pending, c.Keys, c.Anchor, c.Settled = "active", nil, nil, got.Keys, &an, &an
+	s.recordGovernance(&c, v.Leaves)
 	return &c, nil
 }
 
@@ -671,6 +703,7 @@ func (s *State) childAnchor(index int64, act proto.Action) (string, error) {
 	if overtakes {
 		c.Pending = []ChildAnchor{an}
 	}
+	s.recordGovernance(&c, a.Leaves)
 	s.setChild(&c)
 	return fmt.Sprintf("anchored %s at size %d", c.ID, cp.Size), nil
 }
@@ -819,6 +852,9 @@ func (s *State) delegateTask(index int64, mem *Member, act proto.Action) (string
 	if c.Status != "active" {
 		return t.ID, fmt.Errorf("%s is %s", c.ID, c.Status)
 	}
+	if err := s.childHeld(c); err != nil {
+		return t.ID, err
+	}
 	s.touchTask(t)
 	t.Status, t.Delegation = "delegated", &Delegation{Child: c.ID, Entry: index, Round: s.Round}
 	return t.ID, nil
@@ -840,15 +876,9 @@ func (s *State) citeTask(index int64, act proto.Action) (string, error) {
 	if t == nil {
 		return ct.Task, fmt.Errorf("no task %q", ct.Task)
 	}
-	if t.Status != "delegated" || t.Delegation == nil {
-		return t.ID, fmt.Errorf("task %s is %s, not delegated", t.ID, t.Status)
-	}
-	c := s.Children[t.Delegation.Child]
-	if c == nil || c.Status != "active" {
-		return t.ID, fmt.Errorf("the child %s isn't active", t.Delegation.Child)
-	}
-	if c.Settled == nil {
-		return t.ID, fmt.Errorf("%s has no settled anchor yet", c.ID)
+	c, err := s.citeRefusal(t)
+	if err != nil {
+		return t.ID, err
 	}
 	if ct.Leaf.Key != "tasks/"+ct.ChildTask || ct.Leaf.Value == nil {
 		return t.ID, errors.New("a citation proves the child task's leaf")
@@ -866,6 +896,9 @@ func (s *State) citeTask(index int64, act proto.Action) (string, error) {
 	if origin == nil || *origin != (TaskOrigin{Swarm: s.SwarmID, Task: t.ID}) {
 		return t.ID, errors.New("the child task wasn't done for this task")
 	}
+	if err := s.floorSaw(c, ct.Leaf.Value); err != nil {
+		return t.ID, err
+	}
 	if err := s.needsRefusal(t, "accepted"); err != nil {
 		return t.ID, err
 	}
@@ -873,6 +906,25 @@ func (s *State) citeTask(index int64, act proto.Action) (string, error) {
 	t.Status = "accepted"
 	t.Citation = &Citation{Child: c.ID, Task: ct.ChildTask, Size: c.Settled.Size, State: c.Settled.State, Entry: index}
 	return t.ID, nil
+}
+
+// citeRefusal says why a task.cite of t is refused before its leaf is read, or returns the child it cites: t is
+// delegated to an active child with a settled anchor, under rules 7 one not held below the federation floor.
+func (s *State) citeRefusal(t *Task) (*Child, error) {
+	if t.Status != "delegated" || t.Delegation == nil {
+		return nil, fmt.Errorf("task %s is %s, not delegated", t.ID, t.Status)
+	}
+	c := s.Children[t.Delegation.Child]
+	if c == nil || c.Status != "active" {
+		return nil, fmt.Errorf("the child %s isn't active", t.Delegation.Child)
+	}
+	if err := s.childHeld(c); err != nil {
+		return nil, err
+	}
+	if c.Settled == nil {
+		return nil, fmt.Errorf("%s has no settled anchor yet", c.ID)
+	}
+	return c, nil
 }
 
 // childTask reads a cited child task's leaf by its fields' exact names, as the Python checker and any light client

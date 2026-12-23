@@ -31,6 +31,9 @@ type Governance struct {
 	Refile      *Refile             `json:"refile,omitempty"`
 	Auditors    Auditors            `json:"auditors"`
 	Protected   map[string][]string `json:"protected,omitempty"`
+	// Since is the entry of the governance.set from which the knobs a parent's federation floor reads (adjudicator,
+	// jurors, auditors, protected and policy.audit's rate) have stood as they are (fedfloor7.go).
+	Since int64 `json:"since,omitempty"`
 }
 
 // Retract is the retraction knob: K principals behind a challenge open its task.retract case, confirming within
@@ -81,14 +84,16 @@ const (
 	maxProtectedPath = 200
 )
 
-// governanceSet is a governance.set's value: a preset's name and the knobs set otherwise.
+// governanceSet is a governance.set's value: a preset's name and the knobs set otherwise, the federation floor among
+// them.
 type governanceSet struct {
 	Preset string           `json:"preset"`
 	Set    *governanceKnobs `json:"set"`
 }
 
 // governanceKnobs are the knobs a governance.set sets otherwise, each absent or null for its preset's. A refile or an
-// audit policy of {} is none, rules 5's defaults for the audit policy; protected paths are only ever the vote's.
+// audit policy of {} is none, rules 5's defaults for the audit policy; protected paths and the federation floor
+// (policy.federation.floor, fedfloor7.go) are only ever the vote's, none when it names none.
 type governanceKnobs struct {
 	Adjudicator *string             `json:"adjudicator"`
 	Jurors      *int                `json:"jurors"`
@@ -102,6 +107,7 @@ type governanceKnobs struct {
 	Audit       *AuditPolicy        `json:"audit"`
 	Auditors    *Auditors           `json:"auditors"`
 	Protected   map[string][]string `json:"protected"`
+	Floor       *FedFloor           `json:"floor"`
 }
 
 // preset is name's knobs, as rules 7's text fixes them, and the audit policy it sets. The base's window and audit
@@ -137,6 +143,11 @@ func (s *State) resolveGovernance(value string) (*Governance, *AuditPolicy, erro
 	var v governanceSet
 	if err := readValue(value, &v); err != nil {
 		return nil, nil, fmt.Errorf(`a governance.set value is {"preset", "set"}: %w`, err)
+	}
+	if v.Set != nil && v.Set.Floor != nil {
+		if err := checkFedFloor(*v.Set.Floor); err != nil {
+			return nil, nil, err
+		}
 	}
 	g, audit, ok := s.preset(v.Preset)
 	if !ok {
@@ -332,13 +343,46 @@ func (s *State) checkPolicy7(c policyChange6) error {
 	return nil
 }
 
-// setGovernance applies a passed governance.set: policy.governance and policy.audit as it resolves now. Each
-// repository whose checker floor it changes records this entry as its floor_at (floor7.go).
+// setGovernance applies a passed governance.set: policy.governance, policy.audit and policy.federation.floor as it
+// resolves now. Each repository whose checker floor it changes records this entry as its floor_at (floor7.go), and
+// the governance records it as its since when a knob a parent's federation floor reads changed (fedfloor7.go).
 func (s *State) setGovernance(value string) {
 	// Checked when it opened. Its preconditions keep policy.audit, and the base's window, rules 5's member.remove
 	// window, is one no policy.set changes under rules 7.
 	g, audit, _ := s.resolveGovernance(value)
+	var v governanceSet
+	_ = readValue(value, &v)
+	old, oldAudit := s.Policy.Governance, s.Policy.Audit
 	was := s.governance().Protected
+	if g != nil && old != nil {
+		g.Since = old.Since
+		if !sameFloorKnobs(old, oldAudit, g, audit) {
+			g.Since = s.Entries
+		}
+	} else if g != nil {
+		g.Since = s.Entries
+	}
 	s.Policy.Governance, s.Policy.Audit = g, audit
 	s.floorChanged(was, s.governance().Protected)
+	var f *FedFloor
+	if v.Set != nil && v.Set.Floor != nil {
+		fl := *v.Set.Floor
+		f = &fl
+	}
+	s.setFloor(f)
+}
+
+// sameFloorKnobs says whether two governances, each with its audit policy, agree on every knob a parent's federation
+// floor reads: the adjudicator, the jurors, the auditors' rate, the protected paths and the audit rate.
+func sameFloorKnobs(a *Governance, aAudit *AuditPolicy, b *Governance, bAudit *AuditPolicy) bool {
+	if a.Adjudicator != b.Adjudicator || a.Jurors != b.Jurors || a.Auditors.Permille != b.Auditors.Permille ||
+		auditOf(aAudit).Rate != auditOf(bAudit).Rate || len(a.Protected) != len(b.Protected) {
+		return false
+	}
+	for repo, ps := range a.Protected {
+		if !slices.Equal(ps, b.Protected[repo]) {
+			return false
+		}
+	}
+	return true
 }
