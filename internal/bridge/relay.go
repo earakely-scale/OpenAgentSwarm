@@ -243,6 +243,7 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 			return b.toRelay(ctx, m, id, fmt.Errorf("the host acknowledged entry %d but hasn't logged it in %s", res.Index,
 				wait))
 		}
+		next := proto.Paced(2 * time.Second)
 		if b.catchMu.TryLock() {
 			running.Add(1)
 			go func() {
@@ -250,10 +251,12 @@ func (b *Bridge) deliver(ctx context.Context, m proto.Message) (Result, error) {
 				defer b.catchMu.Unlock()
 				b.catchUpLocked(catching)
 			}()
+		} else {
+			next = proto.Paced(100 * time.Millisecond) // the other catch-up may end without the entry: try again soon
 		}
 		select {
 		case <-ch:
-		case <-time.After(proto.Paced(2 * time.Second)):
+		case <-time.After(next):
 		case <-ctx.Done():
 			return res, ctx.Err()
 		}
