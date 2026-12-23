@@ -191,10 +191,12 @@ Your person key (on a device that runs no agent: an OpenSSH key, ideally on a se
                                         sign the binding of your key to your principal, printed as a line to carry
   oas person admit <line>               admit a person you know: type the fingerprint they told you, and sign
   oas person sign <share link> vote <p> yes|no|abstain [--statement] [--principal <p>]
-                                        rules 6: read proposal p from the swarm's host, not your agent, see it in plain
-                                        words, and sign your vote, printed as a line to carry
+                                        rules 6: read proposal p from the swarm's hosts, not your agent (the link's,
+                                        and the member of a host committee that leads now), see it in plain words,
+                                        and sign your vote, printed as a line to carry
   oas person propose <share link> <type> <value> --rationale … [--statement] [--principal <p>]
-                                        rules 6: sign a proposal, shown against the swarm's state, as a line to carry
+                                        rules 6: sign a proposal, shown against the swarm's state as sign reads it,
+                                        as a line to carry
   oas person attach <line>              on an agent's machine: have its bridge log the binding, or send the signed
                                         vote or proposal once it checks against its replica
   oas person status                     the keys in the person home, the bindings it signed and its signatures

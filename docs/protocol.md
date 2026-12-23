@@ -1214,6 +1214,7 @@ carries; under rules 4 they do (`clock.tick`).
 | `GET /s/{h}/summary` | none | `{"swarm", "entries", "root", "round", "goal"}` |
 | `GET /s/{h}/state?key=<leaf>[&size=<n>]` | `OAS-Auth` unless the swarm is open | Rules 4: a leaf of the state map with its proof against the latest tick's root, or with `size` against the state root of the host's checkpoint of `n` entries (below); 404 until a tick carries a map root, or for a size whose map the host doesn't keep, naming the sizes it keeps |
 | `GET /s/{h}/snapshot?tick=<index>` | `OAS-Auth` unless the swarm is open | Rules 4: the whole state map at one of the latest 8 map ticks, the tick at log index `index` or without it the newest, as NDJSON (below); 404, naming the ticks kept, for any other |
+| `GET /s/{h}/person?since=<tenure>.<size>&proposal=<id>` or `&type=<t>&value=<v>` | `OAS-Auth` unless the swarm is open | Rules 4: the record a person's device signs from ([Person keys](#person-keys)): a checkpoint the host signs first, its anchor leaves, the leaves `swarm`, `name`, `rules`, `round`, `goal`, the proposal's leaf with its `proposal.create`, and those the change writes, each proved against its state root, the genesis and, from rules 6, the handovers after `since`. A host that handed the swarm on to another committee member serves it as it stood |
 
 Cards, catalogs, summaries, checkpoints, tiles and proofs are public for every swarm. Entries, events, files and
 state leaves are public for open swarms.
@@ -2113,7 +2114,8 @@ follows a later one (the folder is kept aside as `.retired-<handle>`) and takes 
 It still serves that tenure read-only, its entries, tiles, proofs, latest witnessed checkpoint and card as they stood
 (no send, upload or event stream, nothing new logged or signed), until its copy follows a tenure two past it or the
 standby restarts, so that a member that missed the `epoch.end` reaches the freeze
-([relay-replacement.md](rules-5/relay-replacement.md#replacing-a-relay-that-is-lost)).
+([relay-replacement.md](rules-5/relay-replacement.md#replacing-a-relay-that-is-lost)), and its person record, from which
+a person's device follows the swarm to the member that leads now ([Person keys](#person-keys)).
 Until then it serves that tenure's log, past the base of an exit that left it too: a bridge that goes back to an exit's
 base takes entries from the exit's host from then on, never again from the host it left.
 A standby's host holds every swarm it loads at start, logging nothing there, until the standby's copy has read the
@@ -2529,6 +2531,19 @@ bridge when it can't tell, it asks the person to name the logged one. Under rule
 the bridge checks a line it carries against the state instead: `previous` must be the state's binding of the principal
 and the entry one the state would apply. The device still reads the bindings as above, which is the state's reading
 once the bindings logged before rules 7 are logged again, unless the state refused one the log alone counts.
+
+**Where a device reads the swarm.** `oas person sign` and `oas person propose` read the swarm from its hosts, never from
+the person's agent: the person record (`GET /s/{h}/person`) of the host the share link names, checked from the swarm id
+alone (the genesis is the swarm's, each handover checks under the keys before it, the checkpoint under the newest, and
+every leaf against its state root). A host committee's leader changes every epoch, and a host that handed the log on
+goes on serving it frozen: the genesis host for good, a member that led read-only until the swarm is two tenures past.
+So the device also asks, at once, each standby the record's proved `policy` leaf names (at most four), at
+`<standby url>/s/<handle>`, as a child's bridge asks its parent's, and signs from the newest record that checks: the
+latest tenure, then the largest size. A host that answers 404 hosts no swarm there and is passed over. When the newest
+record holds no proposal of the id asked for, the device says to try again in a minute only when every host answered,
+as the proposal may be newer than their checkpoints or the swarm may be changing host; when one didn't, it names it and
+says to sign with the share link `oas share` prints on the agent's machine now, which names the host that serves the
+swarm. A link whose host no longer serves the swarm at all leads nowhere, and the device says the same.
 
 ## People (rules 7, unreleased)
 

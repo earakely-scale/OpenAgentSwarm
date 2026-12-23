@@ -126,8 +126,9 @@ of an epoch long gone.
    than replaying from the genesis: the state at the base is the state it holds.
 5. The outgoing host stops hosting the frozen tenure once its own standby copy follows the new leader, and keeps a copy
    as a standby until its next turn, when it imports again under that tenure's origin. It goes on serving the frozen
-   tenure read-only (its entries, tiles, latest witnessed checkpoint and card, nothing logged or signed) until its copy
-   follows a tenure two past it, so that a member that missed the `epoch.end` reaches the freeze.
+   tenure read-only (its entries, tiles, latest witnessed checkpoint, card and person record, nothing logged or signed)
+   until its copy follows a tenure two past it, so that a member that missed the `epoch.end` reaches the freeze and a
+   person's device holding a link to it follows the swarm's policy to the member that leads now.
 
 `host.exit` under rules 5 with a committee: its target stays in `standbys` (rules 4 drops it), and must not be the
 current host but during a handoff. During a handoff the target `moving` names needs no signatures; any other member,
