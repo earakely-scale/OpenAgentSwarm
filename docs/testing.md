@@ -139,8 +139,8 @@ task was accepted meanwhile; a permit stands through a send-back, a lapsed lease
 accepted step uses it and names it; a fair reset gives a returned step's permit back and a retraction reopens its task
 without one; a `governance.set` that adds, changes or removes a repository's floor records `floor_at`, one that keeps
 every floor, reordered or named twice, records nothing, and `StepFloor` judges a step submitted before it against its
-declaration alone. The random logs of `state7/people/` propose and decide permits too, reaching a permit held and a step
-that used one. `TestFloor7InPlaceMatchesCopies` replays every vector in place and on copies, and `TestFloor7Snapshots`
+declaration alone. The random logs of `state7/people/` propose and decide permits too, reaching a permit held; no
+seed of the first 400 has a step use one, which these vectors do. `TestFloor7InPlaceMatchesCopies` replays every vector in place and on copies, and `TestFloor7Snapshots`
 starts a replica from a snapshot at each tick, so `permits`, `floor_at` and a step's `permit` come back from their
 leaves; `TestFloor7ReadsSayWhatTheRulesRefuse` checks `CanPermit` against what `State.Apply` itself refuses. CI's
 property step runs them, and the race job the hand-written vectors under the default profile.
@@ -168,6 +168,25 @@ so a child's `governance`, the floor and a task's `uncites` come back from their
 `TestFedFloor7ReadsSayWhatTheRulesRefuse` checks `CanCite`, `CanUncite`, `CheckUncite` and `ChildHeld` against what
 `State.Apply` itself refuses, through a hold, its lift, a citation, the child's retraction and an uncite. CI's property
 step runs them, and the race job the hand-written vectors under the default profile.
+
+**Rules 7's knobs and presets** (rules 7; `internal/state/knobs7_vectors_test.go` and
+`internal/state/presets7_vectors_test.go`, the `state7/knobs/` and `state7/presets/` vectors, which the Python checker
+replays): each knob at the ends of its range and in effect, where the other groups pin its range's refusals and one
+value at work: a case's `rule` at the exact counts that pass and fail it under majority and two-thirds, its `window` at
+one round and at 576,000, `hold` at 1 and at `jurors` and a bench larger than `jurors`, `jurors` and `hold` at 15, a
+`panel` of 15, `retract.k` at 7, `retract.confirm_rounds` at 1,200 and 201,600, `refile.max` at 0 and 3 with
+`refile.rounds` at 2,016,000, `auditors.window_rounds` at 1,200 and 201,600, `protected` at 64 patterns of 200 bytes,
+and a federation floor at its most, met and missed by one; each preset end to end, `governance.set` resolving it and a
+removal, a challenge's retraction and an audit run under it, the base with knobs set otherwise among them; and a
+rules-6 swarm with open proposals and cases, a claim, a binding and an audit policy moved onto rules 7 and
+`open-public`, as [rules-7/](rules-7/README.md#moving-a-swarm-onto-rules-7) lays out. `TestKnobs7Vectors` and
+`TestPresets7Vectors` run them under both profiles, and `TestKnobs7InPlaceMatchesCopies` and
+`TestPresets7InPlaceMatchesCopies` replay every vector in place and on copies. The random logs of `state7/people/`
+propose each preset, mostly with one knob set otherwise on a preset it fits, and now and then decide an open
+`governance.set`, so that every preset is applied and each knob set otherwise in the first 400 seeds (`reached7`'s
+`governance: <preset> applied` and `governance: <knob> set otherwise`); `vectorSeeds7`, chosen again, reaches every
+situation those seeds reach, seed 400 never among them. CI's property step runs them, and the race job the
+hand-written vectors under the default profile.
 
 A ring of three colluding members among nine who all vote, reviewing only each other's work and at once whenever the
 rules let them, while the founder creates the tasks and the honest members review whatever they may:
@@ -619,7 +638,7 @@ one vouched insider and checks it never holds more than its third, and `internal
 vouching bounds and what it costs honest newcomers.
 
 How large a coordinated faction must be to keep a member of its own in, remove an honest one or land its bad work,
-under today's rules and under governance knobs not built yet, is measured by `internal/sim/govern`
+under today's rules and under rules 7's governance knobs, is measured by `internal/sim/govern`
 ([governance/capture.md](governance/capture.md)). It computes the chances exactly; its `state_test.go` checks the
 removal arithmetic against `member.remove` proposals the state machine decides, for every split of a seven-seat vote,
 and `OAS_SIM_TABLES=1 go test -run TestTables -v ./internal/sim/govern/` prints the note's tables.

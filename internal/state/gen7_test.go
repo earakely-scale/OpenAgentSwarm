@@ -75,13 +75,11 @@ func (g *gen) randomPeople(a *gActor) {
 		g.randomSignedVote()
 	case k == 13:
 		g.randomSignedProposal(a)
-	case k == 14:
-		if g.chance(0.15) { // long enough that the seats of an unbind opened next sit dormant
-			_ = g.tick(peopleDormancy + 1)
-			g.reached["person: idle past the people rule's dormancy"] = true
-			g.randomUnbind(a)
-		}
-	case k == 15:
+	case k == 14 && g.chance(0.15): // long enough that the seats of an unbind opened next sit dormant
+		_ = g.tick(peopleDormancy + 1)
+		g.reached["person: idle past the people rule's dormancy"] = true
+		g.randomUnbind(a)
+	case k == 14 || k == 15:
 		g.randomGovernance(a)
 	case g.st.retractOn() != nil: // only once retraction is on, so the logs before it are as they were
 		g.randomChallenge(a)
@@ -568,16 +566,35 @@ func (g *gen) randomUnbind(a *gActor) {
 	}
 }
 
-// randomGovernance proposes governance.set, mostly by a voter whose principal has a person key: a preset, and now
-// and then a knob set otherwise, mostly within its range and the combinations, else past it or breaking one.
+// randomGovernance proposes governance.set, mostly by a voter whose principal has a person key: a preset, and mostly
+// a knob set otherwise, within its range and the combinations, on a preset it fits, else past it or breaking one. An
+// adjudicator comes mostly with the jurors, panel, hold and refile its combinations ask of it. Now and then it decides
+// one open instead, as closeConstitutional does, so that more of the knobs take effect.
 func (g *gen) randomGovernance(a *gActor) {
+	isGov := func(p *Proposal) bool { return p.Type == "governance.set" }
+	open := false
+	for _, p := range g.st.Proposals {
+		open = open || p.Status == "open" && isGov(p)
+	}
+	if open && g.chance(0.5) {
+		g.closeOpen(isGov)
+		return
+	}
 	a = g.lead(a)
+	preset := pick(g, []string{presetSmallTrusted, presetOpenPublic, presetResearch, presetBase, "open public"})
+	benched := func() { // a preset on which jurors sit, mostly
+		if (preset == presetBase || preset == "open public") && g.chance(0.8) {
+			preset = pick(g, []string{presetSmallTrusted, presetOpenPublic, presetResearch})
+		}
+	}
 	set := map[string]any{}
-	switch g.r.IntN(10) {
+	switch g.r.IntN(14) {
 	case 0:
 		set["jurors"] = pick(g, []int{0, 3, 5, 15, 16})
+		benched()
 	case 1:
 		set["hold"] = g.r.IntN(4)
+		benched()
 	case 2:
 		set["window"] = pick(g, []Window{{Min: 1, Max: 1}, {Min: HourRounds, Max: DayRounds},
 			{Min: DayRounds, Max: HourRounds}, {Min: 1, Max: 576001}})
@@ -590,8 +607,23 @@ func (g *gen) randomGovernance(a *gActor) {
 			".oas/check.toml", "a[", "/x"})}}
 	case 6:
 		set["adjudicator"] = pick(g, []string{adjElectorate, adjPanel, adjJurors, adjPanelJurors})
+		switch set["adjudicator"] {
+		case adjElectorate:
+			set["jurors"], set["panel"], set["hold"] = 0, 0, 0
+		case adjPanel:
+			set["jurors"], set["panel"], set["hold"], set["refile"] = 0, 5, 0, Refile{Max: 1, Rounds: DayRounds}
+		case adjJurors:
+			set["jurors"], set["panel"], set["hold"] = 3, 0, 1
+		default:
+			set["jurors"], set["panel"], set["hold"] = 3, 5, 1
+		}
+		if g.chance(0.2) {
+			set = map[string]any{"adjudicator": set["adjudicator"]}
+		}
 	case 7:
-		set["auditors"] = Auditors{Permille: pick(g, []uint64{0, 100, 1001}), WindowRounds: pick(g, []uint64{0, 1200})}
+		set["auditors"] = pick(g, []Auditors{{}, {Permille: 100, WindowRounds: HourRounds},
+			{Permille: 1000, WindowRounds: WeekRounds}, {Permille: 1001, WindowRounds: HourRounds},
+			{Permille: 100}})
 	case 8:
 		fl := map[string]any{"jurors": pick(g, []int{3, 3, 5, 16})}
 		if g.chance(0.5) {
@@ -601,12 +633,23 @@ func (g *gen) randomGovernance(a *gActor) {
 			fl["protected"] = map[string][]string{"main": {"scripts/**"}}
 		}
 		set["floor"] = fl
+	case 9:
+		set["panel"] = pick(g, []int{5, 7, 15, 16})
+		if g.chance(0.8) {
+			preset = presetResearch // the one preset a panel sits on
+		}
+	case 10:
+		set["rule"] = pick(g, []string{ruleMajority, ruleMargin, "most"})
+	case 11:
+		set["recusal"] = g.chance(0.5)
+	case 12:
+		set["refile"] = pick(g, []Refile{{}, {Max: 1, Rounds: DayRounds}, {Max: 3, Rounds: WeekRounds},
+			{Max: 4, Rounds: DayRounds}})
 	}
 	if g.fed != nil && g.fed.floorStory && set["floor"] == nil && g.chance(0.7) {
 		set["floor"] = map[string]any{"jurors": 3} // a floor story's people keep a floor
 	}
-	value := jsonOf(map[string]any{"preset": pick(g, []string{presetSmallTrusted, presetOpenPublic, presetResearch,
-		presetBase, "open public"}), "set": set})
+	value := jsonOf(map[string]any{"preset": preset, "set": set})
 	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "governance.set",
 		"value": value}, "rationale": "our governance"}
 	if m := g.st.Members[a.id]; m != nil {
@@ -617,6 +660,23 @@ func (g *gen) randomGovernance(a *gActor) {
 	}
 	if g.send(a, act, "") == nil {
 		g.reached["governance.set opened"] = true
+	}
+}
+
+// noteGovernance records a governance.set taking effect: its preset, each knob it sets otherwise and protected paths.
+// A base with nothing set otherwise is no governance, so the base is seen applied only over another.
+func (g *gen) noteGovernance() {
+	gov := g.st.Policy.Governance
+	if gov == nil {
+		g.reached["governance: "+presetBase+" applied"] = true
+		return
+	}
+	g.reached["governance: "+gov.Preset+" applied"] = true
+	for _, k := range gov.Overrides {
+		g.reached["governance: "+k+" set otherwise"] = true
+	}
+	if len(gov.Protected) > 0 {
+		g.reached["governance: protected paths set"] = true
 	}
 }
 

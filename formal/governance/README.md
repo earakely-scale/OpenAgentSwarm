@@ -228,7 +228,8 @@ workers.
 # Rules 7's governance, in TLA+
 
 `Rules7.tla` models the governance [docs/governance/rules7.md](../../docs/governance/rules7.md) designs for rules 7,
-none of which is built yet: removal, retraction and reset cases, who sits on them (the electorate, a drawn panel, the
+built in main and unreleased ([docs/rules-7/](../../docs/rules-7/README.md)):
+removal, retraction and reset cases, who sits on them (the electorate, a drawn panel, the
 jurors, or a panel and the jurors), parties and ties left out, deciding and N, absent jurors, the bench's floor of three
 and the fallback to the base, the hold, the refiling cap, retraction with its repair and the fair reset, and the bench
 and governance changed only by people. Its knobs are the three presets' and the base's, as the design's table and
