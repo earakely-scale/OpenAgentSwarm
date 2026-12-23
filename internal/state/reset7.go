@@ -45,8 +45,9 @@ func (s *State) stepTask(step RepoStep) *Task {
 // The first dropped step is treated as a retraction is: its task reopens, its credit goes back, its accept counts as
 // overturned and its worker's principal doesn't claim it again; no repair is owed, since the head no longer holds the
 // step. Each later step goes back to its worker (giveBack), or reopens as rules 3 reopens it when its worker has left,
-// was removed, is a juror's, which does no work, or is held, which holds no claim. A step whose task has moved on is
-// left as it is.
+// was removed, is a juror's, which does no work, or is held, which holds no claim. A step given back that used a
+// checker permit holds it again, as its replay is the same work rebased; a step retracted or reopened doesn't. A step
+// whose task has moved on is left as it is.
 func (s *State) fairReset(repo *Repo, keep int, p *Proposal) {
 	s.touchRepo(repo)
 	rec := RepoReset{Proposal: p.ID, Round: s.Round, From: repo.Head, Kept: keep,
@@ -78,6 +79,9 @@ func (s *State) fairReset(repo *Repo, keep int, p *Proposal) {
 		default:
 			s.giveBack(t)
 			rec.Returned = append(rec.Returned, t.ID)
+			if step.Permit != "" {
+				repo.Permits = append(slices.Clone(repo.Permits), Permit{Task: t.ID, Proposal: step.Permit})
+			}
 		}
 	}
 	repo.Resets = append(repo.Resets, rec)

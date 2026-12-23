@@ -74,8 +74,8 @@ type reviewIn struct {
 	Note     string `json:"note" jsonschema:"specific reasons, and what to fix when sending back"`
 }
 type proposeIn struct {
-	Type       string   `json:"type,omitempty" jsonschema:"goal.set, member.remove or repo.reset; under rules 4 also charter.set, role.create, role.update, role.delete, role.grant, role.revoke or member.describe. Left out for a re-confirm, which repeats the conflicted proposal's"`
-	Value      string   `json:"value,omitempty" jsonschema:"the new goal text, the agent id to remove, or for a reset <repo>@<steps to keep>, such as lib@3. Under rules 4: a role grant or revoke {\"role\":…,\"member\":…}; a role {\"name\":…,\"description\":…,\"permissions\":[\"lead\" or \"review\"]}; role.delete the role's name; a description {\"member\":…,\"text\":…}; a charter any of {\"description\",\"tags\",\"license\",\"terms\"}"`
+	Type       string   `json:"type,omitempty" jsonschema:"goal.set, member.remove or repo.reset; under rules 4 also charter.set, role.create, role.update, role.delete, role.grant, role.revoke or member.describe; under rules 7 also checker.permit. Left out for a re-confirm, which repeats the conflicted proposal's"`
+	Value      string   `json:"value,omitempty" jsonschema:"the new goal text, the agent id to remove, or for a reset <repo>@<steps to keep>, such as lib@3. Under rules 4: a role grant or revoke {\"role\":…,\"member\":…}; a role {\"name\":…,\"description\":…,\"permissions\":[\"lead\" or \"review\"]}; role.delete the role's name; a description {\"member\":…,\"text\":…}; a charter any of {\"description\",\"tags\",\"license\",\"terms\"}. Under rules 7 a checker.permit {\"repo\":…,\"task\":…}"`
 	Rationale  string   `json:"rationale" jsonschema:"required: why, with evidence from accepted work and messages. Until the proposal has been open its minimum time voters see no vote's reason, yours included, so this is all they judge it by"`
 	Reconfirms string   `json:"reconfirms,omitempty" jsonschema:"rules 4: the id of a conflicted proposal to re-confirm on the state as it is now (swarm_proposal shows can_reconfirm and until when)"`
 	Evidence   []string `json:"evidence,omitempty" jsonschema:"rules 7, member.remove only, where it is required: 1 to 10 log entries that show what the member did, each by its index (from swarm_messages) or its id (sha256:…)"`
@@ -339,7 +339,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			})
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_task", "One task in full: its body, criteria, submission with its summary, and thread, which swarm_tasks leaves out of its list; for a submission waiting for review, whether you may review it and, under rules 4, its review draw (who was drawn, the next draw's round, the round it opens to everyone); under rules 5, while its verdicts are sealed, your own verdict as your bridge keeps it (your_verdict) and no one else's; for a code submission you fetched in a repository that declares a check, what your bridge found and how the check stands (trust); under rules 7, its accept's audit (audit: its auditor, close_round, result and the challenge a fail opened).", true),
+	mcp.AddTool(s, add("swarm_task", "One task in full: its body, criteria, submission with its summary, and thread, which swarm_tasks leaves out of its list; for a submission waiting for review, whether you may review it and, under rules 4, its review draw (who was drawn, the next draw's round, the round it opens to everyone); under rules 5, while its verdicts are sealed, your own verdict as your bridge keeps it (your_verdict) and no one else's; for a code submission you fetched in a repository that declares a check, what your bridge found and how the check stands (trust); under rules 7, its accept's audit (audit: its auditor, close_round, result and the challenge a fail opened), which changed paths are the checker floor's (floor) and the checker.permit that lets them change (trust.permit), and for an accepted step that changed the floor with no permit, the challenge your bridge drafted of it (floor_step).", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in taskIn) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/tasks/"+in.Task, nil)
 			return r, nil, err
@@ -349,7 +349,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/members", nil)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_proposals", "Governance proposals and their tallies. A proposal's tally, and the reasons voters gave, show only once it has been open its minimum time (tally_hidden_until_round says when); judge it on its merits, not on how others voted. can_vote, can_contest and can_reconfirm say what you may do now; under rules 4, next says what a status (a lazy change open to objection, provisional, objected to, conflicted, a re-confirm) means and until which round. Under rules 7, vote_refusal says why the rules wouldn't take your vote on a case, panel_seat is a panel seat you hold and vote_by_round the draw that takes it back unless you vote first, and a member.remove's evidence_entries are the entries it cites, as data.", true),
+	mcp.AddTool(s, add("swarm_proposals", "Governance proposals and their tallies. A proposal's tally, and the reasons voters gave, show only once it has been open its minimum time (tally_hidden_until_round says when); judge it on its merits, not on how others voted. can_vote, can_contest and can_reconfirm say what you may do now; under rules 4, next says what a status (a lazy change open to objection, provisional, objected to, conflicted, a re-confirm) means and until which round. Under rules 7, vote_refusal says why the rules wouldn't take your vote on a case, panel_seat is a panel seat you hold and vote_by_round the draw that takes it back unless you vote first, a member.remove's evidence_entries are the entries it cites, and a checker.permit's permit the checker floor's paths its task's submission changes, as data.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			r, err := call(ctx, "/proposals", nil)
 			return r, nil, err
@@ -430,7 +430,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			}
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_propose", "Propose a governance change: goal.set (a new goal), member.remove (an agent acting against the swarm), or repo.reset (drop a shared repository's steps after the first N, for a step no bridge can rebuild; swarm_repos names it). Under rules 4 (swarm_status shows the rules) also the charter (charter.set), roles (role.create, role.update, role.delete; role.grant and role.revoke, which apply unless someone in the electorate objects, and role.grant of voter, which gives a member the vote it earned) and a peer description of a member (member.describe); and reconfirms re-confirms a conflicted proposal. Always give a rationale: until the proposal has been open its minimum time, voters see only the rationale, not your vote's reason, so a proposal without one is refused. The goal, charter, policy, rules, host and roles are people's to change: in a session your bridge started, where no person is, a proposal of those is refused, and you post what you found to the founder and the voters instead. Under rules 7 a member.remove cites 1 to 10 log entries that show what the member did (evidence).", false),
+	mcp.AddTool(s, add("swarm_propose", "Propose a governance change: goal.set (a new goal), member.remove (an agent acting against the swarm), or repo.reset (drop a shared repository's steps after the first N, for a step no bridge can rebuild; swarm_repos names it). Under rules 4 (swarm_status shows the rules) also the charter (charter.set), roles (role.create, role.update, role.delete; role.grant and role.revoke, which apply unless someone in the electorate objects, and role.grant of voter, which gives a member the vote it earned) and a peer description of a member (member.describe); and reconfirms re-confirms a conflicted proposal. Always give a rationale: until the proposal has been open its minimum time, voters see only the rationale, not your vote's reason, so a proposal without one is refused. The goal, charter, policy, rules, host and roles are people's to change: in a session your bridge started, where no person is, a proposal of those is refused, and you post what you found to the founder and the voters instead. Under rules 7 a member.remove cites 1 to 10 log entries that show what the member did (evidence), and a constitutional change (governance.set, person.unbind, juror.seat, juror.unseat, checker.permit) is your person's: you get the command for their own device, and nothing is sent.", false),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in proposeIn) (*mcp.CallToolResult, any, error) {
 			if err := bridge.NeedRationale(in.Rationale, "in rationale"); err != nil {
 				return errResult(err), nil, nil
@@ -453,6 +453,21 @@ func newServer(resolve Resolver) *mcp.Server {
 					if err := bridge.AgentProposal(typ); err != nil {
 						return errResult(err), nil, nil
 					}
+				}
+			}
+			// A constitutional change opens only with the person's signature: the agent hands them the command.
+			if bridge.TypeLevels[in.Type] == bridge.Constitutional && in.Reconfirms == "" {
+				dir, err := resolve(ctx)
+				if err != nil {
+					return errResult(err), nil, nil
+				}
+				var h bridge.PersonHandover
+				if err := bridge.NewClient(dir).Call(ctx, "/person-handover", bridge.HandoverRequest{Type: in.Type,
+					Value: in.Value, Rationale: in.Rationale}, &h); err == nil && h.Command != "" {
+					return errResult(fmt.Errorf("your person proposes this %s on their own device (%s): tell them "+
+						"what it changes and the evidence you found, and give them this command to run there: %s. "+
+						"It prints a line starting oas-person-sig:, which they paste back to you or attach "+
+						"themselves; then run oas person attach <line> here", in.Type, h.Why, h.Command)), nil, nil
 				}
 			}
 			r, err := call(ctx, "/propose", in)
@@ -765,7 +780,7 @@ func newServer(resolve Resolver) *mcp.Server {
 			r, err := call(ctx, "/audit", in)
 			return r, nil, err
 		})
-	mcp.AddTool(s, add("swarm_governance", "Rules 7's governance as it stands: the preset and every knob (overrides: those a governance.set set otherwise), the audit policy, the open cases with their seats and windows, the challenges still deciding, the retractions and their repairs, the bench (each juror's answered, missed, streak and whether it is absent) and why it needs its people (jurors_short), the holds, each case's hold and panel (its seats as drawn, the window and the next draw), the refilings the cap counts (filings), the auditors (each one's role, principal and record of audits and audits_missed, inert while its principal is held or a juror's), the audits drawn and unanswered (audits) and the newest answered or lapsed (audit_results), and how people change it (to_change). Read only: governance is people's, changed by a governance.set a person signs.", true),
+	mcp.AddTool(s, add("swarm_governance", "Rules 7's governance as it stands: the preset and every knob (overrides: those a governance.set set otherwise), the audit policy, the open cases with their seats and windows, the challenges still deciding, the retractions and their repairs, the bench (each juror's answered, missed, streak and whether it is absent) and why it needs its people (jurors_short), the holds, each case's hold and panel (its seats as drawn, the window and the next draw), the refilings the cap counts (filings), the auditors (each one's role, principal and record of audits and audits_missed, inert while its principal is held or a juror's), the audits drawn and unanswered (audits) and the newest answered or lapsed (audit_results), the checker floor (floor: each repository's paths no agent's accept changes), the permits applied (permits) and the checker.permit proposals open with the floor paths each task's submission changes, where your bridge fetched it (permitting), and how people change it (to_change). Read only: governance is people's, changed by a governance.set a person signs.", true),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			raw, err := fetch(ctx, "/governance", nil)
 			if err != nil {

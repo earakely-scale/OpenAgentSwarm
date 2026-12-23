@@ -13,7 +13,7 @@ import (
 // picks a preset and may set knobs otherwise, and policy.governance keeps the values that resolves to with the preset's
 // name, never the name alone, so a later rules version that changes a preset's numbers changes no swarm already on it.
 // The cases, jurors, panels, refiling cap, retractions, the hold and the auditors read the knobs (jurors7.go,
-// panels7.go, retract7.go, hold7.go, auditors7.go); the checker floor that reads protected is rules 7's later piece.
+// panels7.go, retract7.go, hold7.go, auditors7.go), and the checker floor reads protected (floor7.go).
 
 // Governance is policy.governance: the preset a governance.set named, the knobs it set otherwise (overrides, in the
 // table's order), and every knob's value. A swarm on the base with nothing set otherwise has none.
@@ -332,10 +332,13 @@ func (s *State) checkPolicy7(c policyChange6) error {
 	return nil
 }
 
-// setGovernance applies a passed governance.set: policy.governance and policy.audit as it resolves now.
+// setGovernance applies a passed governance.set: policy.governance and policy.audit as it resolves now. Each
+// repository whose checker floor it changes records this entry as its floor_at (floor7.go).
 func (s *State) setGovernance(value string) {
 	// Checked when it opened. Its preconditions keep policy.audit, and the base's window, rules 5's member.remove
 	// window, is one no policy.set changes under rules 7.
 	g, audit, _ := s.resolveGovernance(value)
+	was := s.governance().Protected
 	s.Policy.Governance, s.Policy.Audit = g, audit
+	s.floorChanged(was, s.governance().Protected)
 }

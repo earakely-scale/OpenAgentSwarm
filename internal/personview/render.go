@@ -344,6 +344,31 @@ func change(v *View, typ, value string) []string {
 			agents = strings.Join(names, ", ")
 		}
 		return append(out, "  Its agents: "+agents+".")
+	case "checker.permit":
+		repo, task := state.PermitTarget(value)
+		if repo == "" {
+			return nil
+		}
+		out := []string{fmt.Sprintf("Let task %s's next accept change the checker floor of the repository %s, the "+
+			"paths the people keep there that no agent's accept changes. A person still accepts it, from a terminal.",
+			ident(task), ident(repo))}
+		var t state.Task
+		if !v.Leaf("tasks/"+task, &t) {
+			out = append(out, "  The swarm has no such task.")
+		} else {
+			out = append(out, fmt.Sprintf("  The task, %s, in its creator's words: %s.", t.Status, quoted(t.Title)))
+			if sub := t.Submission; sub != nil && sub.Git != nil {
+				out = append(out, fmt.Sprintf("  Its submission, by %s, takes %s from %s to %s: its agent's bridge "+
+					"names the floor's paths it changes.", ident(sub.By), ident(repo), ident(sub.Git.Base),
+					ident(sub.Git.Head)))
+			}
+		}
+		var pol state.Policy
+		_ = json.Unmarshal(v.Leaves["policy"], &pol)
+		if g := pol.Governance; g != nil && len(g.Protected[repo]) > 0 {
+			return append(out, "  The floor of "+ident(repo)+" is now: "+list(slices.Clone(g.Protected[repo]))+".")
+		}
+		return append(out, "  The floor of "+ident(repo)+" names no path now.")
 	case "member.remove":
 		return append([]string{fmt.Sprintf("Remove %s from the swarm. Its principal can't rejoin.", ident(value))},
 			member(value)...)

@@ -105,6 +105,7 @@ func (s *State) touchRepo(r *Repo) {
 	if s.undo.first(r) {
 		was := *r
 		was.Steps, was.Resets, was.Owes = slices.Clone(r.Steps), slices.Clone(r.Resets), slices.Clone(r.Owes)
+		was.Permits = slices.Clone(r.Permits)
 		s.undo.repos = append(s.undo.repos, savedRepo{p: r, was: was})
 	}
 }

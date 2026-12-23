@@ -15,7 +15,8 @@ import (
 // whether a governance.set chose it or it is the base, the audit policy, the open cases with their seats and windows,
 // the challenges still deciding, the retractions, the repairs each repository owes, the governance.set proposals open,
 // the bench with each juror's answer record and why it needs its people (JURORS), the holds, the refilings the cap
-// counts, the auditors with their records and the audits drawn and answered, and how people change it.
+// counts, the auditors with their records and the audits drawn and answered, the checker floor with its permits, and
+// how people change it.
 type GovernanceView struct {
 	Rules       int                 `json:"rules"`
 	Chosen      bool                `json:"chosen"`
@@ -36,7 +37,13 @@ type GovernanceView struct {
 	Auditors     []AuditorView `json:"auditors,omitempty"`
 	Audits       []AuditView   `json:"audits,omitempty"`
 	AuditResults []AuditView   `json:"audit_results,omitempty"`
-	ToChange     string        `json:"to_change"`
+	// Floor is the checker floor, each repository's protected paths; Permits the checker.permit grants that have
+	// applied, by repository, each waiting for its task's next accept; and Permitting the checker.permit proposals
+	// open (floor7.go).
+	Floor      map[string][]string       `json:"floor,omitempty"`
+	Permits    map[string][]state.Permit `json:"permits,omitempty"`
+	Permitting []PermitView              `json:"permitting,omitempty"`
+	ToChange   string                    `json:"to_change"`
 }
 
 // JurorView is a seated juror: its agent and principal, the round and juror.seat that seated it, the cases it voted on
@@ -116,7 +123,9 @@ const governanceToChange = "Governance changes only by governance.set, a constit
 	`propose governance.set '{"preset": "<small-trusted, open-public, research or base>", "set": {<knobs set ` +
 	`otherwise>}}' --rationale "<why>", in a terminal, prints the oas person propose command for the person's own ` +
 	"device, and its signature goes back with oas person attach; the people vote on it the same way. An agent never " +
-	"proposes or votes on it"
+	"proposes or votes on it. Its protected knob is the checker floor, each repository's paths no agent's accept " +
+	`changes; a checker.permit '{"repo": "<repository>", "task": "<task>"}', proposed and decided the same way, lets ` +
+	"that task's next accept change them, sent by a person from a terminal"
 
 // Governance is the swarm's governance as this replica holds it. Before rules 7 it says only the rules.
 func (b *Bridge) Governance() GovernanceView {
@@ -175,6 +184,7 @@ func (b *Bridge) Governance() GovernanceView {
 	}
 	b.benchViewLocked(&v)
 	b.auditorsViewLocked(&v)
+	b.floorViewLocked(&v)
 	return v
 }
 

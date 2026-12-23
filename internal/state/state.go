@@ -828,6 +828,12 @@ type Repo struct {
 	// Owes lists the repair tasks a rules-7 retraction created that aren't accepted (retract7.go). Replaced, never
 	// changed in place.
 	Owes []string `json:"owes,omitempty"`
+	// Permits lists the tasks whose next accepted step may change the repository's checker floor, each with the
+	// checker.permit that let it (floor7.go). Replaced, never changed in place.
+	Permits []Permit `json:"permits,omitempty"`
+	// FloorAt is the log entry at which an applied governance.set last changed the repository's checker floor, 0
+	// while none has (floor7.go).
+	FloorAt int64 `json:"floor_at,omitempty"`
 }
 
 // RepoReset records a voted reset: the steps after the first Kept were dropped and the head moved back. Under rules 7
@@ -841,13 +847,16 @@ type RepoReset struct {
 	Returned []string   `json:"returned,omitempty"`
 }
 
-// RepoStep records one accepted change: members rebuild the repository by fetching each step's bundle in order.
+// RepoStep records one accepted change: members rebuild the repository by fetching each step's bundle in order. Under
+// rules 7 Permit names the checker.permit whose permit the accept used, which lets the step change the repository's
+// checker floor (floor7.go).
 type RepoStep struct {
 	Base   string `json:"base"`
 	Head   string `json:"head"`
 	Bundle string `json:"bundle"`
 	Task   string `json:"task"`
 	Entry  int64  `json:"entry"`
+	Permit string `json:"permit,omitempty"`
 }
 
 // Artifact names a file by its digest.
@@ -2200,13 +2209,14 @@ func (s *State) checkGit(t *Task, g *GitChange, arts []Artifact) error {
 }
 
 // advance moves a repository's head to an accepted change and sends every other submission built on the old head
-// back to its claimant to rebase, without counting it as a send-back.
+// back to its claimant to rebase, without counting it as a send-back. A permit the task holds is used up, and the step
+// names it.
 func (s *State) advance(t *Task) {
 	repo := s.Repos[t.Repo]
 	g := t.Submission.Git
 	s.touchRepo(repo)
 	repo.Steps = append(repo.Steps, RepoStep{Base: g.Base, Head: g.Head, Bundle: g.Bundle, Task: t.ID,
-		Entry: t.Submission.Entry})
+		Entry: t.Submission.Entry, Permit: usePermit(repo, t.ID)})
 	repo.Head = g.Head
 	s.requeueStale(repo)
 }

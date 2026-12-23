@@ -31,7 +31,10 @@ func TestEachTypeHasItsLevelsDefault(t *testing.T) {
 		"role.delete":     "ask",
 		"person.unbind":   "ask",
 		"governance.set":  "ask",
-		"juror.seat":      "ask", // a type this oas doesn't know yet
+		"checker.permit":  "ask",
+		"juror.seat":      "ask",
+		"juror.unseat":    "ask",
+		"child.hold":      "ask", // a type this oas doesn't know yet
 	}
 	for typ := range TypeLevels {
 		if _, ok := want[typ]; !ok {
@@ -153,6 +156,30 @@ func TestSetVoteModeKeepsAnAuto(t *testing.T) {
 // TestAConstitutionalTypeIsAlwaysThePersons checks that no vote policy gives the agent a constitutional change: "*"
 // and the type's own auto leave it the person's, abstain sits it out, oas vote-policy refuses auto for it, an agent
 // can't propose it alone, and the bridge sends no vote on it the person didn't cast.
+// TestEveryConstitutionalTypeIsThePersons checks each of rules 7's constitutional types, the jurors' among them, at
+// the constitutional level: its vote the person's whatever "*" says, auto refused, and no agent proposing it alone.
+func TestEveryConstitutionalTypeIsThePersons(t *testing.T) {
+	for _, typ := range []string{"person.unbind", "governance.set", "juror.seat", "juror.unseat", "checker.permit"} {
+		if TypeLevels[typ] != Constitutional {
+			t.Errorf("%s: level %q", typ, TypeLevels[typ])
+		}
+		cfg := Config{VotePolicy: map[string]string{"*": "auto"}, FirstVoteDone: true}
+		if got, from := cfg.VoteMode(typ), cfg.PolicyFrom(typ); got != "ask" || from != "default" {
+			t.Errorf("%s under * auto: %s from %q, want ask from its level", typ, got, from)
+		}
+		if why := cfg.PersonsWhy(typ); why != typ+" is a constitutional change, whose votes are always the person's" {
+			t.Errorf("%s: why %q", typ, why)
+		}
+		b := &Bridge{Dir: t.TempDir(), cfg: cfg}
+		if err := b.SetVoteMode(typ, "auto"); err == nil || !strings.Contains(err.Error(), "constitutional") {
+			t.Errorf("%s: auto: %v", typ, err)
+		}
+		if err := AgentProposal(typ); err == nil {
+			t.Errorf("%s: an agent may propose it alone", typ)
+		}
+	}
+}
+
 func TestAConstitutionalTypeIsAlwaysThePersons(t *testing.T) {
 	const typ = "person.unbind"
 	for _, c := range []struct {

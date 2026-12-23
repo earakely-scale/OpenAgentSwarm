@@ -16,7 +16,7 @@ var Rules4Types = []string{"charter.set", "role.create", "role.update", "role.de
 	"member.describe"}
 
 // rules7Types are the change types only rules 7 takes, refused first for the same reason.
-var rules7Types = []string{"person.unbind", "governance.set", "juror.seat", "juror.unseat"}
+var rules7Types = []string{"person.unbind", "governance.set", "juror.seat", "juror.unseat", "checker.permit"}
 
 // CheckProposal says why a proposal of typ, or a re-confirm of a conflicted proposal, can't open in a swarm on rules,
 // before anything is sent.

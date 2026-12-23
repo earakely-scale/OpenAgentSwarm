@@ -580,7 +580,8 @@ func (s *State) dormantFor(m *Member, d uint64) bool {
 func excludesCustodial(typ string) bool {
 	switch typ {
 	case "member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind",
-		"child.adopt", "parent.set", "person.unbind", "governance.set", "task.retract", "juror.seat", "juror.unseat":
+		"child.adopt", "parent.set", "person.unbind", "governance.set", "task.retract", "juror.seat", "juror.unseat",
+		"checker.permit":
 		return true
 	}
 	return false
@@ -964,6 +965,10 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		if s.RulesIn() >= 7 {
 			return rulePeople, typ, "", s.checkUnseat(value)
 		}
+	case "checker.permit":
+		if s.RulesIn() >= 7 {
+			return rulePeople, typ, "", s.checkPermit(value)
+		}
 	}
 	return "", "", "", fmt.Errorf("change type %q is not supported", typ)
 }
@@ -1025,6 +1030,8 @@ func (s *State) leaves(typ, value string) []string {
 		return []string{"task/" + value}
 	case "juror.seat", "juror.unseat":
 		return jurorLeaves(typ, value)
+	case "checker.permit":
+		return permitLeaves(value)
 	}
 	return nil
 }
@@ -1087,6 +1094,8 @@ func (s *State) leaf(key string) any {
 		}
 	case "juror":
 		return s.Jurors[rest] != nil
+	case "permit":
+		return s.permitLeaf(rest)
 	}
 	return nil
 }
@@ -1660,6 +1669,8 @@ func (s *State) applyProposal4(p *Proposal) {
 		var v jurorUnseat
 		_ = readValue(p.Value, &v)
 		s.unseatJuror(v.Member)
+	case "checker.permit":
+		conflict = s.grantPermit(p)
 	}
 	switch {
 	case conflict != "":

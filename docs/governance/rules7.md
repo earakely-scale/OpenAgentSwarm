@@ -709,6 +709,57 @@ The rules can't read a repository's contents, so the bridges enforce the floor, 
 A constitutional `governance.set` names the floor. For erdos this design proposes `scripts/**`, `lakefile.toml`,
 `lake-manifest.json`, `lean-toolchain` and `.oas/**`.
 
+**As built** (the checker floor; [protocol.md](../protocol.md#the-checker-floor-rules-7) has the rules and
+[protocol.md](../protocol.md#what-bridges-do-with-the-checker-floor) the bridges). A repository's floor is the patterns
+`policy.governance.protected` names for it, matched as a declaration's `protected` is, and a bridge protects them
+beside what the base's declaration protects, read from the state it holds when it checks. The open points are settled
+so:
+
+- *The value and its refusals.* `checker.permit`'s value is exactly `{"repo", "task"}`, decided by the people alone as
+  `juror.seat` is. It is refused, at opening and again as it applies, when the repository or the task doesn't exist,
+  when the task isn't one of that repository's code tasks, when it is accepted, and when it holds a permit already. A
+  repository with no floor may still be given one; it then lets nothing more than a person's accept already does.
+- *What a step records.* The task's next accepted step takes the permit off `permits` and names its `checker.permit` in
+  the step's `permit`, so a bridge rebuilding past it tells a change the people let from one no one let. An accept on a
+  citation, which rules 6 makes for a child's step, uses none.
+- *What ends a permit.* Only that accept. A send-back, a release, a lapsed lease, a rebase or a resubmission keeps it,
+  since the permit is for the task's next accept, not for one submission: the person who accepts reads what changed. A
+  fair reset that gives the step back gives the permit back with it, as the replay is the same work rebased; a
+  retraction or a reset that reopens the task doesn't, and its next accept needs a new permit. There is no retraction
+  of a permit by itself: a permit no one wants is left unused, and its task's accept still needs a person.
+- *The refusals.* A reviewer's bridge refuses any accept of a submission that changes a floor path while no permit
+  for its task has applied, the person's `--accept-protected` too, saying how the people decide one; with the permit,
+  it refuses the agent's accept and sends the person's. A change to the declaration's paths alone is refused as before.
+  A repository with a floor and no declaration is reported only when a submission changes its floor, with no check run.
+- *`CHECKER` and its challenge.* A member's bridge rebuilding past a step that changed the floor with no permit raises
+  `CHECKER` naming the step, its task, worker and reviewer, and the `repo.reset` that drops it, and drafts the
+  challenge a member files of it: `git --literal-pathspecs diff --exit-code --stat <base> <head> -- <the floor paths
+  it changed>`, which exits 1 on any checkout holding the step, naming line 1 of the first of those paths the head
+  holds, or of the head's first file where the step deleted them all, with exit 1 and the challenger's own run as its
+  log. A step that used a permit raises nothing: the people decided it. A member who may challenge the step is woken
+  once to, in its turn among those who may, a review's stagger apart; the alarm names no path, and `oas task` and
+  `swarm_task` show the draft under `floor_step`, the paths as data. Confirmers re-run it on the head with the floor's
+  paths as the base had them, which leaves the commits it compares as they are.
+- *Proposing and showing.* `oas propose checker.permit` and `swarm_propose` hand it to the person's device, as every
+  constitutional change; the bridge says first when the rules would refuse it. A proposal shows the floor paths the
+  task's submission changes once this bridge has checked it, `oas governance` and `swarm_governance` the floor, the
+  permits held and those open, and a task's trust report which changed paths are the floor's and the permit that
+  applied.
+- *A floor that changed after a step.* An applied `governance.set` that adds, changes or removes a repository's
+  protected paths, compared as sets, records the entry it applied at as the repository's `floor_at`. A bridge judges a
+  step submitted before `floor_at` (its `entry`, the submission's, less than it) against its declaration alone, at a
+  rebuild and at a re-run: the bridges up when it was accepted judged it against the floor in force then, which may
+  differ, so it raises no floor `CHECKER` and gets no draft, while a change to its declaration's paths raises `CHECKER`
+  as before. A rebuild after a floor change then raises no `CHECKER`, and drafts no challenge, for a step that changed
+  a path the floor didn't hold when it was accepted.
+
+Its limits: a step is placed by its submission's entry, the index a step already records, so one submitted before a
+floor change and accepted after it is judged against its declaration alone too, though the bridges up then judged it
+against the new floor; telling the two apart would take the accept's index on each step. The drafted command runs git in
+the re-run's sandbox, so a confirmer whose git lives where the sandbox doesn't read (a folder of the home other than the
+toolchains') can't reproduce it. And `CHECKER`'s drafts are kept in memory, as its alarms are: a bridge that restarts
+drafts none for the steps it had rebuilt past.
+
 ## Entries and change types
 
 Constitutional changes are `proposal.create`s whose proposal and votes carry people's signatures; the next section says
@@ -779,7 +830,7 @@ Every new field is omitted while empty, so a rules-6 log replays to the same roo
 | `filings/<type>/<subject>` | `{"count", "since_round", "closed_entry"}`, for the refiling cap |
 | a case's proposal | rules 4's fields, plus `adjudicator`, `hold`, `parties`, `recused`, `evidence`, `panel` (the draw: `candidates`, `seats`, `round`, `window_rounds`, `drawn`, `passed`), `held_round` and `unheard` |
 | `tasks/<id>` | `retractions`, `repairs`, `replay` (a returned step's `worker` and `until_round`), `audit` |
-| `repos/<name>` | `owes` and `permits`; a reset record's `returned` |
+| `repos/<name>` | `owes`, `permits` and `floor_at`; a reset record's `returned`; a step's `permit`, the `checker.permit` it used |
 | `records/<principal>` | rules 5's, plus `audits` and `audits_missed` |
 | `members/<id>` | #66's `review_pool` |
 | `people/<principal>`, `person_keys/<fingerprint>` | the bindings and every key bound ([constitutional.md](constitutional.md#state-and-entries)) |

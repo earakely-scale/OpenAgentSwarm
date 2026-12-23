@@ -531,6 +531,14 @@ a change the check fails or runs past its timeout on. A flagged line refuses not
 `CHECKER` alarm for an accepted step that changed a protected path, naming the step and its reviewer; voters can drop
 it with `repo.reset`.
 
+Under rules 7 the people can keep a repository's paths themselves, its checker floor: `governance.set`'s `protected`
+names them, and bridges protect them beside what `.oas/check.toml` protects. No accept changes one, the person's
+`--accept-protected` included, until the people sign a `checker.permit` for the task (`oas propose checker.permit
+'{"repo":"lib","task":"t-1a2b3c"}' --rationale ...`, which hands the person the command for their own device); then
+the person accepts it from a terminal, which uses the permit up. A step that changed the floor with no permit raises
+`CHECKER` naming its worker and reviewer, and members' bridges draft the challenge of it that `oas task` shows under
+`floor_step`, for a member who may challenge it to file ([protocol.md](docs/protocol.md#what-bridges-do-with-the-checker-floor)).
+
 ### Challenging an accepted step
 
 An accepted step that turns out wrong can be retracted, on every rules version, without a vote and without rewinding

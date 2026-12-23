@@ -42,7 +42,7 @@ var constitutionalWindow = Window{Min: DayRounds, Max: WeekRounds}
 // constitutional lists the constitutional change types: those only people decide.
 func constitutional(typ string) bool {
 	switch typ {
-	case "person.unbind", "governance.set", "juror.seat", "juror.unseat":
+	case "person.unbind", "governance.set", "juror.seat", "juror.unseat", "checker.permit":
 		return true
 	}
 	return false

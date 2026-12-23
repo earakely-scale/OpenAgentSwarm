@@ -469,7 +469,12 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
   code; what `keep` names is copied from there into each check's tree (`seedKept`, a clone where the file system
   makes one). `/review` refuses an accept that changes a protected path unless
   `accept_protected`, and one whose check didn't pass. Its refusals and the CHECKER alarm hold no peer text: paths,
-  flagged lines and the check's output go only in `trust`, whose fields the MCP server wraps as peer text.
+  flagged lines and the check's output go only in `trust`, whose fields the MCP server wraps as peer text. Under rules
+  7 the repository's checker floor (`state.Floor`, `policy.governance.protected`; for an accepted step
+  `state.StepFloor`, none for one submitted before the repository's `floor_at`) is protected beside the declaration
+  everywhere the protected paths are computed (`protectedChanges`, `withFloor` for the check's and a re-run's tree),
+  and `/review` refuses a change to it even with `accept_protected` unless the task holds a `checker.permit`
+  (`floor7.go`); a step that changed it unpermitted raises CHECKER with a drafted challenge, `floor_step`.
 - A voter's bridge rebuilds each new head in the background (`checkRepos`), so a step no one can rebuild is found
   as it lands; `swarm_repos` reports it (`BrokenStep`) with the `repo.reset` that drops it, and voters are woken one
   at a time to propose it (`ResetRank`). Mirror operations take `repoMu`.

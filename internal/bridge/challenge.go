@@ -1705,10 +1705,19 @@ func (b *Bridge) challengeTree(ctx context.Context, e challengeEntry, tree strin
 }
 
 // baseTree makes the tree a rules-7 re-run runs on, at work/tree: the step's head with the paths its base's check
-// declaration protects as the base has them, as a review's check runs on a submission (checkTree), with
-// refs/oas/base at the base for prepareIn. It returns the base's declaration, if it has a valid one, else
-// DefaultCheckTimeout and nothing more: the step's own head declares nothing its re-run reads.
+// declaration protects, and under rules 7 the checker floor's the step is judged against (state.StepFloor), as the
+// base has them, as a review's check runs on a submission (checkTree), with refs/oas/base at the base for prepareIn.
+// It returns the base's declaration, if it has a valid one, else DefaultCheckTimeout and nothing more, protecting the
+// floor too: the step's own head declares nothing its re-run reads.
 func (b *Bridge) baseTree(ctx context.Context, e challengeEntry, base, work string) (CheckDecl, error) {
+	b.mu.Lock()
+	floor := b.st.Floor(e.Repo)
+	if r := b.st.Repos[e.Repo]; r != nil {
+		if i := slices.IndexFunc(r.Steps, func(s state.RepoStep) bool { return s.Head == e.Head }); i >= 0 {
+			floor = b.st.StepFloor(e.Repo, r.Steps[i])
+		}
+	}
+	b.mu.Unlock()
 	b.repoMu.Lock()
 	defer b.repoMu.Unlock()
 	decl := CheckDecl{Timeout: DefaultCheckTimeout}
@@ -1718,7 +1727,8 @@ func (b *Bridge) baseTree(ctx context.Context, e challengeEntry, base, work stri
 			decl = d
 		}
 	}
-	protected, err := b.protectedChanges(ctx, m, base, e.Head, decl)
+	decl = withFloor(decl, floor)
+	protected, err := b.protectedChanges(ctx, m, base, e.Head, &decl, nil)
 	if err != nil {
 		return decl, err
 	}

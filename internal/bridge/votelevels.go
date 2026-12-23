@@ -13,8 +13,7 @@ const (
 )
 
 // TypeLevels gives each change type a vote policy can name its level, which sets the type's default vote mode
-// (DefaultMode). A new change type goes here with its level: rules 7's other constitutional types (juror.seat,
-// juror.unseat, checker.permit) once the rules have them.
+// (DefaultMode). A new change type goes here with its level.
 var TypeLevels = map[string]string{
 	"member.remove":   Operational,
 	"repo.reset":      Operational,
@@ -32,6 +31,9 @@ var TypeLevels = map[string]string{
 	"role.delete":     CollectiveChoice,
 	"person.unbind":   Constitutional,
 	"governance.set":  Constitutional,
+	"checker.permit":  Constitutional,
+	"juror.seat":      Constitutional,
+	"juror.unseat":    Constitutional,
 }
 
 // CaseTypes are the change types only the rules open, as cases: a task.retract opens once enough principals stand

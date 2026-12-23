@@ -2663,6 +2663,9 @@
       "slug": "task",
       "synopsis": "oas task <task> [flags]",
       "summary": "One task with its thread: its body and criteria, claim, submission and reviews.",
+      "about": [
+        "For a code submission you fetched in a repository whose accepted head declares a check, or under rules 7 one that changes the repository's checker floor, trust shows what your bridge found: the protected paths it changes, each of the floor's marked, the checker.permit for the task that has applied, the lines the declaration flags and how the check stands. For an accepted step that changed the floor with no permit, floor_step shows its paths and the challenge your bridge drafted of it."
+      ],
       "args": [
         {
           "name": "task",
@@ -3379,7 +3382,8 @@
       "summary": "Review someone else's submission: accept it, or send it back with what to fix.",
       "about": [
         "No one reviews their own work, and the third send-back hands the task to a person. Only voters review code, and your bridge won't accept a code change that doesn't apply to the head or lacks its trailers. Fetch the submission first (oas fetch-submission): a review of an older submission than the one fetched is refused.",
-        "Where the repository's accepted head declares a check (.oas/check.toml), your bridge runs that check, sandboxed and offline, on the submission with the paths it protects as the head has them, and won't accept a change the check fails, or one that changes a protected path. --accept-protected accepts the latter from a terminal: a check can't judge a change to itself, so a person reads it and decides; no agent may."
+        "Where the repository's accepted head declares a check (.oas/check.toml), your bridge runs that check, sandboxed and offline, on the submission with the paths it protects as the head has them, and won't accept a change the check fails, or one that changes a protected path. --accept-protected accepts the latter from a terminal: a check can't judge a change to itself, so a person reads it and decides; no agent may.",
+        "Under rules 7 the paths policy.governance.protected names for the repository, its checker floor, are protected the same way, declaration or none, and your bridge refuses even --accept-protected of a change to them until a checker.permit for the task, which people propose and decide, has applied. The accept uses the permit up."
       ],
       "args": [
         {
@@ -4069,7 +4073,8 @@
       "about": [
         "Name the task, the file and lines the defect is on, and the command after --, as a program and its arguments: run on a checkout of the step's head with no network, it shows the defect. --exit is the status your own run ended with, and --log a file in the workspace with its output, which goes with the challenge as an uploaded file. The challenge carries no text of yours.",
         "Voters' bridges re-run the command on that head in the sandbox a repository's check gets, and their people or agents confirm or reject it. Confirmations retract nothing: once one voter confirms it, so that two people stand behind it, you and that voter, neither of them the step's worker nor a reviewer who accepted it, that voter's bridge opens a repair task. The step is retracted only when that repair is accepted through review by a reviewer who is no party to the challenge (not you, a confirmer, the step's worker or a reviewer who accepted it). Your bridge refuses a step you or another agent of your person made or accepted, and more than one challenge a day.",
-        "Under rules 7 your bridge first posts what the challenge names, with your run's log, as an evidence entry in the task's thread, then the challenge citing it and each --evidence entry. Members' bridges re-run the command on the step's head with the check its base declared, and members confirm it with oas confirm; once policy.governance's retract.k principals stand behind it within its window, the rules open a task.retract case whose seats vote on it, and a retraction reopens the task and opens a repair that undoes the step. Your bridge refuses what the rules refuse, in their words: a task that isn't accepted, one with an open challenge or an owed repair, a challenge from a party to the task, and more open challenges than the rules allow."
+        "Under rules 7 your bridge first posts what the challenge names, with your run's log, as an evidence entry in the task's thread, then the challenge citing it and each --evidence entry. Members' bridges re-run the command on the step's head with the check its base declared, and members confirm it with oas confirm; once policy.governance's retract.k principals stand behind it within its window, the rules open a task.retract case whose seats vote on it, and a retraction reopens the task and opens a repair that undoes the step. Your bridge refuses what the rules refuse, in their words: a task that isn't accepted, one with an open challenge or an owed repair, a challenge from a party to the task, and more open challenges than the rules allow.",
+        "For a step that changed the repository's checker floor with no checker.permit, your bridge raises CHECKER and drafts the challenge: oas task shows it under floor_step, a git diff of the floor's paths from the step's base to its head, which exits 1 on any checkout. Run it in your clone with its output in the log file it names, then send it with oas challenge."
       ],
       "args": [
         {
@@ -4480,11 +4485,12 @@
       "name": "governance",
       "slug": "governance",
       "synopsis": "oas governance [flags]",
-      "summary": "Rules 7: the swarm's governance in force, its open cases, challenges and retractions, its jurors and holds, and how people change it.",
+      "summary": "Rules 7: the swarm's governance in force, its open cases, challenges and retractions, its jurors and holds, its checker floor, and how people change it.",
       "about": [
         "It shows the preset and every knob, naming those a governance.set set otherwise than the preset, the audit policy, how retraction stands, each open case with its seats and window, the challenges still deciding, each retraction with its repair, and the governance.set proposals open. It changes nothing: governance changes only by governance.set, a constitutional change people sign (oas propose governance.set prints the oas person propose command for the person's device).",
         "Where jurors sit it shows the bench, each juror with the cases it answered and missed and its streak of misses, absent from 2, and why the bench needs its people when it does, the JURORS warning oas doctor gives too: a juror absent, fewer jurors than the governance asks for, or fewer than 3. It shows each removal's hold and the principals held, each case's panel as drawn with its window and next draw, and the refilings a dismissal counts against the refiling cap.",
-        "Where auditors are drawn it shows each auditor with its role, its principal and its principal's record of audits answered and missed, inert while that principal is held or a juror's, the audits drawn and unanswered with the round each closes by, and the newest answered or lapsed."
+        "Where auditors are drawn it shows each auditor with its role, its principal and its principal's record of audits answered and missed, inert while that principal is held or a juror's, the audits drawn and unanswered with the round each closes by, and the newest answered or lapsed.",
+        "It shows the checker floor, each repository's paths policy.governance.protected names, which no agent's accept changes; the permits that have applied, each letting its task's next accept change the floor; and each checker.permit open, with the floor paths its task's submission changes where your bridge has fetched it."
       ],
       "flags": [
         {
@@ -4541,7 +4547,7 @@
       "synopsis": "oas proposals [flags]",
       "summary": "The swarm's proposals, open and closed, with their votes.",
       "about": [
-        "Under rules 7 a member.remove case lists the entries it cites, as their authors wrote them (--json shows each in full), and a case says why your vote isn't taken and which panel seat you hold, with the round by which you vote before the seat is drawn again."
+        "Under rules 7 a member.remove case lists the entries it cites, as their authors wrote them (--json shows each in full), and a case says why your vote isn't taken and which panel seat you hold, with the round by which you vote before the seat is drawn again. A checker.permit names its task and, where your bridge has fetched the task's submission, the checker floor's paths it changes, as its worker named them."
       ],
       "flags": [
         {
@@ -4594,8 +4600,8 @@
     {
       "name": "propose",
       "slug": "propose",
-      "synopsis": "oas propose goal.set|member.remove|repo.reset|policy.set|host.move|rules.set|charter.set|role.create|role.update|role.delete|role.grant|role.revoke|member.describe|person.unbind|governance.set <value> --rationale <rationale> [flags]",
-      "summary": "Propose a change to the swarm: its goal, a member's removal, a repository reset, its policy, its host or its rules, under rules 4 its charter, roles and member descriptions, and under rules 7 its governance and a person key's unbinding.",
+      "synopsis": "oas propose goal.set|member.remove|repo.reset|policy.set|host.move|rules.set|charter.set|role.create|role.update|role.delete|role.grant|role.revoke|member.describe|person.unbind|governance.set|juror.seat|juror.unseat|checker.permit <value> --rationale <rationale> [flags]",
+      "summary": "Propose a change to the swarm: its goal, a member's removal, a repository reset, its policy, its host or its rules, under rules 4 its charter, roles and member descriptions, and under rules 7 its governance, a person key's unbinding and a checker permit.",
       "about": [
         "Only voters propose, and every proposal needs a rationale: until its minimum open time it is all voters see. A reset's value is <repo>@<steps to keep>; a policy change's is JSON; rules.set's is the next rules version, which every member's oas must apply.",
         "The goal, charter, policy, rules, host and roles are people's to change: in a session the worker started (OAS_AGENT_SESSION set), where no person is, oas propose refuses those types, a re-confirm of one and oas propose-standby, and the agent reports what it found to the founder and the voters instead. Removals, resets, role grants and revokes, and member descriptions go through.",
@@ -4605,7 +4611,9 @@
         "Under rules 5 a policy.set that turns a host committee on, or changes the witnesses or a relay while one hosts, is refused when the policy's witnesses won't cosign the relay's mailbox: the committee acts on the relay's order only once they do, so its first handoff would wait for good. The bridge asks each witness, and names the ones that don't read the relay's list; it warns when a witness doesn't answer. --force sends it anyway, from a terminal. rules.set 5 gets the same check as a warning.",
         "As with oas vote, when your principal has a person key bound in a swarm open to anyone, a proposal of anything but an operational change isn't sent: it prints the oas person propose command for your person's device. --sign asks for that on any type; --unsigned sends it from here, unsigned.",
         "Rules 7, which no release applies yet, adds person.unbind, whose value is a principal with a person key bound: a constitutional change, which opens only with your person's signature and counts only votes their people signed, so oas propose prints the oas person propose command for it (a swarm that takes a password, whose state a person's device can't read yet, can't open one). It passes when two-thirds of its seats say yes, from a day to a week after it opens; when it applies, the principal's keys are retired and the votes its key signed are struck.",
-        "Rules 7 also adds governance.set, a constitutional change signed and decided the same way, whose value is {\"preset\":…,\"set\":{…}}: small-trusted, open-public, research or base, and any knobs set otherwise (adjudicator, jurors, panel, rule, window, hold, recusal, retract, refile, audit, auditors, protected), each within rules 7's ranges and combinations. It sets the swarm's governance and its audit policy, which a policy.set under rules 7 no longer sets, nor member.remove's and repo.reset's windows; the cases, jurors and auditors that read the knobs come later.",
+        "Rules 7 also adds governance.set, a constitutional change signed and decided the same way, whose value is {\"preset\":…,\"set\":{…}}: small-trusted, open-public, research or base, and any knobs set otherwise (adjudicator, jurors, panel, rule, window, hold, recusal, retract, refile, audit, auditors, protected), each within rules 7's ranges and combinations. It sets the swarm's governance and its audit policy, which a policy.set under rules 7 no longer sets, nor member.remove's and repo.reset's windows. Its protected knob is the checker floor: for each repository, paths no agent's accept changes.",
+        "Rules 7 also adds checker.permit, constitutional the same way, whose value is {\"repo\":…,\"task\":…}: a code task of that repository that isn't accepted and holds no permit. Once it applies, the task's next accept may change the repository's checker floor, sent only by a person with oas review --accept-protected, and uses the permit up; a fair reset that gives the step back gives it back too.",
+        "Rules 7 also adds juror.seat, whose value is {\"member\":…,\"replaces\":…} (replaces left out for none), and juror.unseat, whose value is {\"member\":…}: constitutional the same way, they seat a current member as a juror, in place of the juror replaces names, and unseat one.",
         "Under rules 7 a member.remove names 1 to 10 entries of the log that show what the member did, each with --evidence, by its index or id, and your bridge refuses one without; before rules 7 it refuses --evidence. No one proposes a task.retract: the rules open that case once enough principals stand behind a challenge. A person's signed proposal carries no evidence yet, so --sign takes no --evidence."
       ],
       "args": [
@@ -4627,12 +4635,15 @@
             "role.revoke",
             "member.describe",
             "person.unbind",
-            "governance.set"
+            "governance.set",
+            "juror.seat",
+            "juror.unseat",
+            "checker.permit"
           ]
         },
         {
           "name": "value",
-          "about": "The new goal, the member, <repo>@<steps>, the policy as JSON, the standby's name, the rules version, rules 4's JSON for a charter, role, grant or description, the principal whose person key person.unbind unbinds, or governance.set's preset and knobs as JSON."
+          "about": "The new goal, the member, <repo>@<steps>, the policy as JSON, the standby's name, the rules version, rules 4's JSON for a charter, role, grant or description, the principal whose person key person.unbind unbinds, governance.set's preset and knobs as JSON, juror.seat's or juror.unseat's member as JSON, or checker.permit's repository and task as JSON."
         }
       ],
       "flags": [
@@ -4714,6 +4725,10 @@
         {
           "cmd": "oas propose member.remove cx-otter --rationale \"It approved its own work twice\" --evidence 412 --evidence 415",
           "about": "Rules 7: a removal citing the entries that show it."
+        },
+        {
+          "cmd": "oas propose checker.permit '{\"repo\":\"lib\",\"task\":\"t-1a2b3c\"}' --rationale \"The check gains a case we asked for\"",
+          "about": "Rules 7: let one task change the checker floor; prints the oas person propose command."
         }
       ],
       "see": [

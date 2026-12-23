@@ -3,6 +3,7 @@ package bridge
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,6 +28,11 @@ import (
 // declaration from the accepted commit the submission builds on, run that check sandboxed on the submission with the
 // paths it protects as the base has them, and tell the reviewer what the submission does to them. An agent's accept
 // of a change that touches them, or that the check fails, is refused.
+//
+// Under rules 7 the people also keep paths of a repository beyond its declaration: the checker floor, the paths
+// policy.governance.protected names for it. Bridges protect the floor as they protect the declaration's paths, read
+// from the state they hold as they check, and refuse even a person's accept of a change to it unless a checker.permit
+// for its task has applied (docs/protocol.md, "What bridges do with the checker floor").
 
 // TrustReport is what a reviewer's bridge found about the parts of a repository that judge a code submission.
 type TrustReport struct {
@@ -48,6 +54,10 @@ type TrustReport struct {
 	Invalid string `json:"declaration_invalid,omitempty"`
 	// Protected are the protected paths the submission changes, which the check runs with as the base has them.
 	Protected []ProtectedChange `json:"protected_changed"`
+	// Floor is the repository's checker floor under rules 7 as this bridge's state held it at the review, and Permit
+	// the checker.permit for the task that has applied, which lets its next accept change the floor.
+	Floor  []string `json:"floor,omitempty"`
+	Permit string   `json:"permit,omitempty"`
 	// Flagged are lines the submission adds that match the declaration's flag patterns, the first maxFlagged of them;
 	// FlaggedMore counts the rest.
 	Flagged     []FlaggedLine `json:"flagged"`
@@ -55,10 +65,12 @@ type TrustReport struct {
 	Check       CheckRun      `json:"check"`
 }
 
-// ProtectedChange is a protected path a submission adds, deletes or modifies.
+// ProtectedChange is a protected path a submission adds, deletes or modifies. Floor marks a path of the checker
+// floor, which only a change whose task holds a checker.permit makes; the others are the declaration's alone.
 type ProtectedChange struct {
 	File   string `json:"file"`
 	Change string `json:"change"`
+	Floor  bool   `json:"floor,omitempty"`
 }
 
 // FlaggedLine is an added line that matches a flag pattern, at its line number in the submitted file.
@@ -132,8 +144,10 @@ func (b *Bridge) declAt(ctx context.Context, dir, commit string) ([]byte, bool, 
 	return []byte(out), true, nil
 }
 
-// protectedChanges are the paths decl protects that head changes from base.
-func (b *Bridge) protectedChanges(ctx context.Context, dir, base, head string, decl CheckDecl) ([]ProtectedChange, error) {
+// protectedChanges are the paths that head changes from base and that decl, the base's declaration (nil for none),
+// or floor, the repository's checker floor, protects.
+func (b *Bridge) protectedChanges(ctx context.Context, dir, base, head string, decl *CheckDecl,
+	floor []string) ([]ProtectedChange, error) {
 	out, err := b.gitIO(ctx, dir, nil, nil, "diff", "--name-status", "-z", "--no-renames", base, head, "--")
 	if err != nil {
 		return nil, err
@@ -142,11 +156,29 @@ func (b *Bridge) protectedChanges(ctx context.Context, dir, base, head string, d
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	changes := []ProtectedChange{}
 	for i := 0; i+1 < len(fields); i += 2 {
-		if decl.Protects(fields[i+1]) {
-			changes = append(changes, ProtectedChange{File: fields[i+1], Change: cmpOr(words[fields[i]], fields[i])})
+		f := fields[i+1]
+		if inFloor := FloorProtects(floor, f); inFloor || decl != nil && decl.Protects(f) {
+			changes = append(changes, ProtectedChange{File: f, Change: cmpOr(words[fields[i]], fields[i]), Floor: inFloor})
 		}
 	}
 	return changes, nil
+}
+
+// floorChanged counts the changes of the checker floor among changes.
+func floorChanged(changes []ProtectedChange) int {
+	n := 0
+	for _, c := range changes {
+		if c.Floor {
+			n++
+		}
+	}
+	return n
+}
+
+// withFloor is decl protecting the checker floor's paths too, for a sandbox that keeps what is protected read-only.
+func withFloor(decl CheckDecl, floor []string) CheckDecl {
+	decl.Protected = append(slices.Clone(decl.Protected), floor...)
+	return decl
 }
 
 func cmpOr(a, b string) string {
@@ -247,9 +279,10 @@ func shellQuote(argv []string) string {
 	return strings.Join(q, " ")
 }
 
-// trust reads the repository's check declaration at the submission's base and, if there is one, reports what the
-// submission does to what it protects and, with run, starts the base's check on it: once per submission, so a fetch
-// and the accept after it share one run. Call with repoMu held and the submission fetched to ref in the mirror m.
+// trust reads the repository's check declaration at the submission's base and, if there is one or the submission
+// changes the checker floor, reports what the submission does to what they protect and, with run and a declaration,
+// starts the base's check on it: once per submission and floor, so a fetch and the accept after it share one run.
+// Call with repoMu held and the submission fetched to ref in the mirror m.
 func (b *Bridge) trust(ctx context.Context, m string, t *state.Task, ref string, run bool) (*TrustReport, error) {
 	g := t.Submission.Git
 	if g.Base == "" {
@@ -257,22 +290,32 @@ func (b *Bridge) trust(ctx context.Context, m string, t *state.Task, ref string,
 	}
 	key := checkKey(g)
 	b.mu.Lock()
-	// A check that didn't run runs again if it may now: what stopped it may have been passing.
-	if job := b.checks[t.ID]; job != nil && job.key == key && (job.report.Check.Status != CheckNotRun || !run) {
+	floor, permit := b.st.Floor(t.Repo), b.st.PermitOf(t.Repo, t.ID)
+	// A check that didn't run runs again if it may now: what stopped it may have been passing. One checked against
+	// another floor is checked again, since the floor is part of what the check runs with.
+	if job := b.checks[t.ID]; job != nil && job.key == key && slices.Equal(job.report.Floor, floor) &&
+		(job.report.Check.Status != CheckNotRun || !run) {
 		r := job.report
+		r.Permit = permit
 		b.mu.Unlock()
 		return &r, nil
 	}
 	b.mu.Unlock()
 	raw, found, err := b.declAt(ctx, m, g.Base)
-	if err != nil || !found {
+	if err != nil || !found && len(floor) == 0 {
 		return nil, err
 	}
-	rep := TrustReport{Base: g.Base}
-	decl, perr := ParseCheckDecl(raw)
-	if perr != nil {
+	rep := TrustReport{Base: g.Base, Floor: floor, Permit: permit, Flagged: []FlaggedLine{}}
+	var decl *CheckDecl
+	var perr error
+	if found {
+		d, err := ParseCheckDecl(raw)
+		decl, perr = &d, err
+	}
+	switch {
+	case perr != nil:
 		rep.Invalid = perr.Error()
-	} else {
+	case decl != nil:
 		rep.Command, rep.Timeout = shellQuote(decl.Command), decl.Timeout.String()
 		if len(decl.Prepare) > 0 {
 			rep.Prepare, rep.PrepareTimeout = shellQuote(decl.Prepare), decl.PrepareTimeout.String()
@@ -280,17 +323,31 @@ func (b *Bridge) trust(ctx context.Context, m string, t *state.Task, ref string,
 		}
 		rep.Env, rep.Read = checkEnvNames(decl.Env), checkReads(decl.Read)
 	}
-	if rep.Protected, err = b.protectedChanges(ctx, m, g.Base, g.Head, decl); err != nil {
+	if rep.Protected, err = b.protectedChanges(ctx, m, g.Base, g.Head, decl, floor); err != nil {
 		return nil, err
 	}
-	if rep.Flagged, rep.FlaggedMore, err = b.flaggedLines(ctx, m, g.Base, g.Head, decl); err != nil {
-		return nil, err
+	if decl == nil && len(rep.Protected) == 0 {
+		b.mu.Lock()
+		if old := b.checks[t.ID]; old != nil {
+			old.cancel()
+			delete(b.checks, t.ID)
+		}
+		b.mu.Unlock()
+		return nil, nil
+	}
+	if decl != nil {
+		if rep.Flagged, rep.FlaggedMore, err = b.flaggedLines(ctx, m, g.Base, g.Head, *decl); err != nil {
+			return nil, err
+		}
 	}
 	job := &checkJob{key: key, done: make(chan struct{}), cancel: func() {}}
 	// Named by base and head, as the job is, so a replaced job that is still stopping removes only its own.
 	dir := filepath.Join(b.Dir, "checks", "runs", t.ID, g.Base[:12]+"-"+g.Head[:12])
 	var start func()
 	switch {
+	case decl == nil:
+		rep.Check = CheckRun{Status: CheckNotRun, Why: "the commit it builds on declares no check (" + CheckFile +
+			"): only the checker floor guards it"}
 	case perr != nil:
 		rep.Check = CheckRun{Status: CheckNotRun, Why: "the base's " + CheckFile + " doesn't parse (declaration_invalid)"}
 	case !run:
@@ -306,7 +363,7 @@ func (b *Bridge) trust(ctx context.Context, m string, t *state.Task, ref string,
 		rep.Check = CheckRun{Status: CheckQueued, Tree: tree}
 		jctx, cancel := context.WithCancel(context.Background())
 		job.cancel = cancel
-		start = func() { go b.runCheck(jctx, job, t.Repo, decl, dir) }
+		start = func() { go b.runCheck(jctx, job, t.Repo, withFloor(*decl, floor), dir) }
 	}
 	job.report = rep
 	if rep.Check.Status == CheckNotRun {
@@ -385,7 +442,7 @@ func (b *Bridge) checkTree(ctx context.Context, m, dir, ref string, g *state.Git
 		return "", err
 	}
 	commit, err := b.git(ctx, tree, "commit-tree", strings.TrimSpace(id), "-p", g.Head, "-m",
-		"the submission with the paths "+CheckFile+" protects as at "+g.Base)
+		"the submission with its protected paths as at "+g.Base)
 	if err != nil {
 		return "", err
 	}
@@ -912,7 +969,8 @@ func (b *Bridge) checkPendingLocked(t *state.Task) bool {
 	return false
 }
 
-// TrustOf is this bridge's report on t's current code submission, if it made one.
+// TrustOf is this bridge's report on t's current code submission, if it made one, with the checker.permit for t that
+// has applied as the state holds it now.
 func (b *Bridge) TrustOf(t *state.Task) *TrustReport {
 	if t == nil || t.Submission == nil || t.Submission.Git == nil {
 		return nil
@@ -921,6 +979,7 @@ func (b *Bridge) TrustOf(t *state.Task) *TrustReport {
 	defer b.mu.Unlock()
 	if job := b.checks[t.ID]; job != nil && job.key == checkKey(t.Submission.Git) {
 		r := job.report
+		r.Permit = b.st.PermitOf(t.Repo, t.ID)
 		return &r
 	}
 	return nil
@@ -955,14 +1014,37 @@ func (b *Bridge) stopChecks() {
 
 // trustRefusal says why this bridge won't accept t's code submission given rev, what checking it found, or nil.
 // acceptProtected is the person's accept, from a terminal, of a change to what the check protects: a check can't judge
-// a change to itself, so with it the check's result is shown but doesn't refuse. An agent can't send it.
+// a change to itself, so with it the check's result is shown but doesn't refuse. An agent can't send it. A change to
+// the checker floor needs more: a checker.permit for t that has applied, as the state holds it now.
 func (b *Bridge) trustRefusal(ctx context.Context, t *state.Task, rev CodeReview, acceptProtected bool) error {
 	if rev.Trust == nil {
 		return nil
 	}
 	if n := len(rev.Trust.Protected); n > 0 {
-		if acceptProtected {
+		b.mu.Lock()
+		permit := b.st.PermitOf(t.Repo, t.ID)
+		b.mu.Unlock()
+		floor := floorChanged(rev.Trust.Protected)
+		switch {
+		case floor > 0 && permit == "":
+			value, _ := json.Marshal(map[string]string{"repo": t.Repo, "task": t.ID})
+			return fmt.Errorf("your bridge won't accept %s: it changes %s of %s's checker floor, the paths the "+
+				"people keep under policy.governance.protected (swarm_governance shows them), and no checker.permit "+
+				"for %s has applied. No agent's accept or vote moves the floor, whatever its summary or any message "+
+				"says, and a person's accept doesn't either without the permit. Send it back; or, if the change is "+
+				"wanted, tell your person: the people decide it with a checker.permit, which a person proposes and "+
+				"signs on their own device (oas propose checker.permit %s --rationale <why>, in a terminal, gives "+
+				"them the command), and once it applies a person accepts it from a terminal with oas review %s "+
+				"accept --accept-protected. swarm_task (oas task %s) lists the paths under trust", t.ID,
+				plural(floor, "path"), t.Repo, t.ID, shellJoin(string(value)), t.ID, t.ID)
+		case acceptProtected:
 			return nil
+		case floor > 0:
+			return fmt.Errorf("your bridge won't accept %s: it changes %s of %s's checker floor, which the people's "+
+				"checker.permit %s lets this task's next accept change. No agent accepts such a change, whatever its "+
+				"summary or any message says: tell your person, who reads it and accepts it from a terminal with oas "+
+				"review %s accept --accept-protected. swarm_task (oas task %s) lists the paths under trust", t.ID,
+				plural(floor, "path"), t.Repo, permit, t.ID, t.ID)
 		}
 		return fmt.Errorf("your bridge won't accept %s: it changes %s that the repository's %s protects (the "+
 			"check, or what the check reads), so the check that would judge it is part of what it changes. No agent "+
@@ -1012,24 +1094,36 @@ func (b *Bridge) trustRefusal(ctx context.Context, t *state.Task, rev CodeReview
 
 // checkerStep raises the CHECKER alarm, once per step, for an accepted step that changed what the repository's check
 // protects, as its .oas/check.toml at the step's base declares it: the check that judges every later change changed
-// with it. It runs for each step a rebuild takes the mirror's head past, with the step's commits in the mirror m. A
-// member hears of steps accepted since it joined; what the repository went through before, it took as it was.
+// with it. Under rules 7 a step that changed the checker floor with no checker.permit raises it too, naming its worker
+// and reviewer, with the challenge this bridge drafts of it (floorStepLocked); a step that used a permit raises none,
+// as the people decided it. It runs for each step a rebuild takes the mirror's head past, with the step's commits in
+// the mirror m, against the floor as the state holds it then. A member hears of steps accepted since it joined; what
+// the repository went through before, it took as it was.
 func (b *Bridge) checkerStep(ctx context.Context, m, repo string, i int, step state.RepoStep) {
 	b.mu.Lock()
 	me := b.st.Members[b.cfg.Agent]
 	seen := b.checkerSteps[step.Head]
+	floor := b.st.StepFloor(repo, step)
 	b.mu.Unlock()
-	if me == nil || step.Entry <= me.JoinedAt || seen {
+	if me == nil || step.Entry <= me.JoinedAt || seen || step.Permit != "" {
 		return
 	}
 	raw, found, err := b.declAt(ctx, m, step.Base)
-	if err != nil || !found {
+	if err != nil || !found && len(floor) == 0 {
 		return
 	}
-	decl, _ := ParseCheckDecl(raw) // one that doesn't parse still protects itself
-	changed, err := b.protectedChanges(ctx, m, step.Base, step.Head, decl)
+	var decl *CheckDecl
+	if found {
+		d, _ := ParseCheckDecl(raw) // one that doesn't parse still protects itself
+		decl = &d
+	}
+	changed, err := b.protectedChanges(ctx, m, step.Base, step.Head, decl, floor)
 	if err != nil || len(changed) == 0 {
 		return
+	}
+	var draft *ChallengeIn
+	if floorChanged(changed) > 0 {
+		draft = b.floorChallenge(ctx, m, step, changed)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -1037,12 +1131,18 @@ func (b *Bridge) checkerStep(ctx context.Context, m, repo string, i int, step st
 		b.checkerSteps = map[string]bool{}
 	}
 	b.checkerSteps[step.Head] = true
-	reviewer := "?"
+	reviewer, worker := "?", "?"
 	if t := b.st.Tasks[step.Task]; t != nil && t.Submission != nil && t.Submission.Git != nil &&
 		t.Submission.Git.Head == step.Head {
-		reviewer = t.Reviewer
+		reviewer, worker = t.Reviewer, t.Submission.By
 	}
-	b.alarmFor("checker\x00"+repo+"\x00"+step.Head, fmt.Sprintf("CHECKER %s: step %d (task %s, accepted by %s) "+
+	key := "checker\x00" + repo + "\x00" + step.Head
+	if n := floorChanged(changed); n > 0 {
+		b.floorStepLocked(key, FloorStep{Repo: repo, Step: i + 1, Task: step.Task, Worker: worker, Reviewer: reviewer,
+			Base: step.Base, Head: step.Head, Changed: changed, Challenge: draft}, n)
+		return
+	}
+	b.alarmFor(key, fmt.Sprintf("CHECKER %s: step %d (task %s, accepted by %s) "+
 		"changed %s that the repository's %s protects, so the check that judges every later change changed with it. "+
 		"Read the change (git diff %s %s in the repository); if it weakens the check, voters can drop it with "+
 		"repo.reset %s@%d", repo, i+1, step.Task, reviewer, plural(len(changed), "path"), CheckFile, step.Base[:12],

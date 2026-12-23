@@ -235,6 +235,53 @@ func (g *gen) randomJurors7(a *gActor) bool {
 	return true
 }
 
+// randomPermit7 now and then decides an open checker.permit, or has a lead propose one signed by its person, mostly of
+// a code task not accepted, now and then of an accepted one, on another repository or of no task. It says whether it
+// sent anything. Whether it acts is drawn from a stream of its own, and it draws nothing while no repository has a
+// code task, so the other generators draw as they did at every step it lets pass.
+func (g *gen) randomPermit7(a *gActor) bool {
+	var code, waiting []*Task
+	for _, id := range sortedKeys(g.st.Tasks) {
+		if t := g.st.Tasks[id]; t.Repo != "" {
+			code = append(code, t)
+			if t.Status != "accepted" {
+				waiting = append(waiting, t)
+			}
+		}
+	}
+	if len(code) == 0 {
+		return false
+	}
+	isPermit := func(p *Proposal) bool { return p.Type == "checker.permit" }
+	open := false
+	for _, p := range g.st.Proposals {
+		open = open || p.Status == "open" && isPermit(p)
+	}
+	acts := func(p float64) bool { return g.pm.Float64() < p }
+	switch {
+	case open && acts(0.15):
+		g.closeOpen(isPermit)
+	case acts(0.03):
+		t := pick(g, code)
+		if len(waiting) > 0 && g.chance(0.85) {
+			t = pick(g, waiting)
+		}
+		v := checkerPermit{Repo: t.Repo, Task: t.ID}
+		if g.chance(0.08) {
+			v.Repo = pick(g, sortedKeys(g.st.Repos))
+		}
+		if g.chance(0.05) {
+			v.Task = "t-none"
+		}
+		if g.signedProposal(a, "checker.permit", jsonOf(v), "a change to the floor") {
+			g.reached["floor: a checker.permit opened"] = true
+		}
+	default:
+		return false
+	}
+	return true
+}
+
 // randomJuror proposes a juror.seat, mostly of a voter whose principal holds no juror seat and now and then replacing a
 // juror, or a juror.unseat, mostly of a juror, by a voter whose principal has a person key mostly, signed by its person
 // as a constitutional change is.
@@ -787,7 +834,7 @@ func reached7(g *gen) map[string]bool {
 	}
 	for k := range g.reached {
 		if strings.HasPrefix(k, "retract: ") || strings.HasPrefix(k, "reset: ") || strings.HasPrefix(k, "jurors: ") ||
-			strings.HasPrefix(k, "case: ") {
+			strings.HasPrefix(k, "case: ") || strings.HasPrefix(k, "floor: ") {
 			found[k] = true
 		}
 	}
@@ -823,6 +870,14 @@ func reached7(g *gen) map[string]bool {
 	for _, r := range g.st.Repos {
 		if len(r.Owes) > 0 {
 			found["retract: a repository owing a repair"] = true
+		}
+		if len(r.Permits) > 0 {
+			found["floor: a permit held"] = true
+		}
+		for _, s := range r.Steps {
+			if s.Permit != "" {
+				found["floor: a step that used a permit"] = true
+			}
 		}
 	}
 	for _, r := range g.st.Repos {

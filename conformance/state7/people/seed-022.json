@@ -1103,12 +1103,12 @@
    "root": "smt-sha256:e1a5b9a32f93d573b40baad9c0530c08b3b9e3896045c9e4488cc3c2b29a6682"
   },
   {
-   "entry": "{\"contextId\":\"oas1vqakfnzrjkxl5pho5omtnbniioxjrqe6tvlymlxwgjr75rc4ni5q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"00000000000000000000000000000087\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"founder\",\"key\":\"did:key:z6MkkZ2oSper6dj4y9qWeXz354mo2RXkkCZP23Rty7pNEsgQ\",\"n\":28,\"prev\":\"sha256:8d84578d68091297f17f053599f0dcf8c363ba64f915e746d017429d73f6fffc\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..KpmSjh7FWuTL9nhJ5uGd1f6dbO2GH6_PlEEU5rkC9mhcbUNUjTwuPVMFd4uxsWu17UsLnFnwG4A9sImHe40dBw\",\"swarm\":\"oas1vqakfnzrjkxl5pho5omtnbniioxjrqe6tvlymlxwgjr75rc4ni5q\"}},\"parts\":[{\"data\":{\"choice\":\"yes\",\"oas\":\"vote.cast\",\"proposal\":\"p-8245e2f847\"}}],\"role\":\"ROLE_USER\"}",
-   "id": "sha256:7b4b8ab3935f1385a01fb824d46d4ff6609915ba67e250fdac8e1b08eb18bb77",
-   "kind": "vote.cast",
+   "entry": "{\"contextId\":\"oas1vqakfnzrjkxl5pho5omtnbniioxjrqe6tvlymlxwgjr75rc4ni5q\",\"extensions\":[\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\"],\"messageId\":\"00000000000000000000000000000087\",\"metadata\":{\"https://github.com/earakely-scale/OpenAgentSwarm/ext/swarm/v1\":{\"author\":\"m1-bee\",\"key\":\"did:key:z6MkubW2KodnKf2zD57WLfpNSJTU9oHPp8Bqf4SHAqz4agEr\",\"n\":11,\"prev\":\"sha256:bb4e1feb3dd85d956521b87b07ac706b61cfb6676443d717919561e26d76a582\",\"sig\":\"eyJhbGciOiJFZDI1NTE5In0..8G8AaBloCFF_1yV0zz38QRt0zxtV7-cFf5wdFgLNX1MHZD10m5n4OmXnYHttR3dHHmwyjroNuUGqRDLN8yzYDg\",\"swarm\":\"oas1vqakfnzrjkxl5pho5omtnbniioxjrqe6tvlymlxwgjr75rc4ni5q\"}},\"parts\":[{\"data\":{\"change\":{\"type\":\"checker.permit\",\"value\":\"{\\\"repo\\\":\\\"lib\\\",\\\"task\\\":\\\"t-64a3b4c9f5\\\"}\"},\"oas\":\"proposal.create\",\"person_sig\":{\"round\":203111,\"sig\":\"U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgoYN4jc9XcCNdXotinp34l7D1HbGcElIzeY1YuQysYoYAAAAKb2FzLXBlcnNvbgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEDIwPPRW1cB1x8T1aku+rgC9LNAv62KhLkWsm/0/AiPN86h0s7nrW1wpupUyPla37O/THeiUFaX8vZQGgsMgesO\"},\"rationale\":\"a change to the floor\"}}],\"role\":\"ROLE_USER\"}",
+   "id": "sha256:af647a8bd14253c566ac866444ffe1cd64faafbea257bb96c3422bbf3bd97713",
+   "kind": "proposal.create",
    "verdict": "refused",
    "class": "rule",
-   "error": "a vote on a constitutional proposal counts only with its person's signature (person_sig)",
+   "error": "proposing needs a vote, earned with three tasks accepted by voters and a voter's sponsorship",
    "root": "smt-sha256:7afd959015b198b414d8092b4e615a0b396d3e5e4c982e4372d8a885d2047fd7"
   },
   {
