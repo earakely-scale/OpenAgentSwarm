@@ -173,6 +173,11 @@ func TestRelayTakesOnlyMembersOfARules4Swarm(t *testing.T) {
 		t.Fatalf("the removal never applied: %+v", fb.State().Proposals[out.Proposal])
 	}
 	removedAt := fb.State().Entries - 1 // the entry that applied it: a tick after it shows alice removed
+	// A host ticks only after new entries or for a deadline, and the removal leaves neither: the founder's post makes
+	// the next interval tick.
+	if err := client.Call(ctx, "/post", map[string]any{"body": "alice is out"}, nil); err != nil {
+		t.Fatal(err)
+	}
 	fp := proven(fb, removedAt)
 	if code, why := post("founder", founder, fp); code != http.StatusOK {
 		t.Fatalf("the founder's proof after the removal: %d %s", code, why)
