@@ -1667,6 +1667,11 @@ func (b *Bridge) servesCarried(ctx context.Context, i int64) bool {
 func (b *Bridge) catchUp(ctx context.Context) error {
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
+	return b.catchUpLocked(ctx)
+}
+
+// catchUpLocked is catchUp's work. Call with catchMu held, not b.mu.
+func (b *Bridge) catchUpLocked(ctx context.Context) error {
 	b.fastJoin(ctx)
 	for {
 		b.mu.Lock()
