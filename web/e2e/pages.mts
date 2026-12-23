@@ -2028,12 +2028,12 @@ async function auditorTag(p: Tab) {
   await expect(p.locator(".agent-head-meta .tag", { hasText: /^auditor$/ })).toBeVisible();
 }
 
-/** A task's audit card: its pill, and what became of it. */
+/** A task's audit card: its pill, and its sentence on what became of it. */
 const auditSays = (status: string, pill: string, text: RegExp) => async (p: Tab) => {
   const card = p.locator("section.task-audit");
   await expect(card).toHaveAttribute("data-status", status);
   await expect(card.locator(".pill")).toHaveText(pill);
-  await expect(card).toContainText(text);
+  await expect(card.locator("p")).toHaveText(text);
 };
 
 /** A juror's header carries the tag; an agent whose principal sits through another carries none. */
@@ -3858,8 +3858,8 @@ export const PAGES: Row[] = [
   // index says none of it.
   ...(
     [
-      ["waiting", "waiting", "waiting for its draw", /^Its accept \(#\d+\) waits for the tick that may draw it an auditor, due in .+; the draw may also leave it unaudited\.$/],
-      ["open", "open", "audit open", /^A tick drew \S+ to audit its accept \(#\d+\)\. It answers pass or fail, due in .+\.$/],
+      ["waiting", "waiting", "waiting for its draw", /^Its accept \(#\d+\) waits for the tick that may draw it an auditor, (due in .+|due now); the draw may also leave it unaudited\.$/],
+      ["open", "open", "audit open", /^A tick drew \S+ to audit its accept \(#\d+\)\. It answers pass or fail, (due in .+|due now)\.$/],
       ["pass", "pass", "audit passed", /^\S+ passed its accept \(#\d+\) .+ ago, in #\d+, citing its bridge's re-run of the step's check \(#\d+\), which passed\.$/],
       ["fail", "fail", "audit failed", /^\S+ failed its accept \(#\d+\) .+ ago, in #\d+, and the fail opened challenge c-[0-9a-f]+, below\.$/],
       ["missed", "lapsed", "audit lapsed", /lapsed and the accept stands\. It counts against the auditor's principal as missed\.$/],
