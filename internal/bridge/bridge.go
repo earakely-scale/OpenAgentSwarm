@@ -448,6 +448,11 @@ type Bridge struct {
 	// earliest: its first ticks may be at rounds its clock owed from before it took over.
 	tenureUnread bool
 	tenureFrom   uint64
+	// tenureAt is when this replica applied the tenure's first entry, and outsideFrom drand's round at the first read
+	// outside the bridge (ClockFrozen) that began after then, 0 before one: tenureFrom's rule, for a reader serving many
+	// bridges.
+	tenureAt    time.Time
+	outsideFrom uint64
 	// Under a rules-5 committee: drand's round when this bridge first read it after an epoch.end froze the log, the
 	// round that epoch.end named, and, once the next host took over, one past the latest receipt round of the relay
 	// messages it must log before its first clock entry (0: none owed).
@@ -1109,6 +1114,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 		}
 		if eff.Kind == "swarm.genesis" || eff.Kind == "host.exit" {
 			b.tenureUnread, b.tenureFrom = true, 0
+			b.tenureAt, b.outsideFrom = time.Now(), 0
 		}
 		if eff.Kind == "host.exit" {
 			b.forcedBelow, b.forcedState, b.forcedRead = 0, nil, false

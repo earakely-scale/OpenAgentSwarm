@@ -190,3 +190,77 @@ func TestRelayFollowsASkipPastALateWinnerWithoutATick(t *testing.T) {
 		t.Fatalf("the relay follows tenure %d", tenure)
 	}
 }
+
+// TestRelayFollowsASkipPastALateWinnersTermWithoutATick is TestRelayFollowsASkipPastALateWinnerWithoutATick with a
+// winner that ticks on for longer than a proof may trail. The members exit the skip's target before it logs a tick, by
+// a notice the relay keeps as the tenure after the skip's (Then), and prove the skip's log against the frozen log's last
+// tick, as they prove the log after it once they follow that. The relay takes that tick as fresh by the newest tick it
+// verified before it followed the winner, across a restart: the winner's newer ticks are of a log the skip drops, and
+// refusing it would leave the relay on the winner's log, refusing every member's proof for good. A tick of the frozen
+// log older than a proof may trail is still refused.
+func TestRelayFollowsASkipPastALateWinnersTermWithoutATick(t *testing.T) {
+	rg := newRig(t, func(*Relay) {})
+	r := rg.open()
+	w := newWorldOn(t, r.VKey(), 5, true)
+	w.certified = true
+	win, winKey := w.addStandby("member-b")
+	next, nextKey := w.addStandby("member-c")
+	third, thirdKey := w.addStandby("member-a")
+	alice, bob := w.keys["alice"], w.keys["bob"]
+	early := w.tick(500, "bob")
+	earlyAt := w.state()
+	if err := w.say(r, "bob", bob, early); err != nil {
+		t.Fatal(err)
+	}
+	w.moving, w.handoff = &win, map[string]any{"round": 1001, "from": w.hostKey()}
+	last := w.tick(1001, "alice")
+	at := w.state()
+	if err := w.say(r, "alice", alice, last); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.announce(r, w.frozenNotice("host.move", win.Name, winKey, w.tenure+1, win),
+		w.withLeaves(w.fork().tick(1002, "alice"))); err != nil {
+		t.Fatalf("the winner's host.move: %v", err)
+	}
+	if err := w.announce(r, w.frozenNotice("host.failure", "alice", alice, w.tenure+2, next),
+		w.withLeaves(w.fork().tick(1003, "alice"))); err != nil {
+		t.Fatalf("alice's skip: %v", err)
+	}
+	late := w.fork()
+	late.exitTo(win, winKey)
+	if err := late.say(r, "bob", bob, late.tick(1300, "bob")); err != nil {
+		t.Fatalf("the late winner's log: %v", err)
+	}
+	c, cert := w.skipTo(next, nextKey)
+	if err := c.announce(r, c.frozenNotice("host.failure", "bob", bob, c.tenure+1, third),
+		c.withLeaves(late.tick(1301, "bob"))); err != nil {
+		t.Fatalf("bob's exit from the skip's log, posted with a proof of the winner's log: %v", err)
+	}
+	after := c.certify(third, []string{"founder", "alice"}, nil)
+	d := c.fork()
+	d.exitTo(third, thirdKey)
+	p := d.under(last, at, "alice")
+	p.Exit = after
+	if err := d.say(r, "alice", alice, p); !errors.Is(err, ErrNeedProof) ||
+		!strings.Contains(err.Error(), "the relay follows") {
+		t.Fatalf("the log of the tenure after the skip's, before the relay followed the skip: %v", err)
+	}
+	r = rg.open()
+	p = c.under(early, earlyAt, "founder")
+	p.Exit = cert
+	if err := c.say(r, "founder", w.keys["founder"], p); !errors.Is(err, ErrNeedProof) ||
+		!strings.Contains(err.Error(), "against a tick at round 500") {
+		t.Fatalf("the skip's log against a tick of the frozen log older than a proof may trail: %v", err)
+	}
+	p = c.under(last, at, "alice")
+	p.Exit = cert
+	if err := c.say(r, "alice", alice, p); err != nil {
+		t.Fatalf("the skip's log against the frozen log's last tick, with its certificate: %v", err)
+	}
+	p = d.under(last, at, "bob")
+	p.Exit = after
+	if err := d.say(r, "bob", bob, p); err != nil {
+		t.Fatalf("the log of the tenure after the skip's, with its certificate: %v", err)
+	}
+	following(t, r, d, late, 1400)
+}

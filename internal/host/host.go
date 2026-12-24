@@ -44,13 +44,17 @@ var hexDigestRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Fault hooks, set only in a build with the faults tag (faults.go), so the chaos suite can make the host misbehave:
 // refuse an author's messages with a rules error the rules don't make, stall a swarm, alter the entries it serves, log
-// no clock.tick, or log a message's swarm metadata as it arrived, as hosts did before they logged it as read.
+// no clock.tick, log a message's swarm metadata as it arrived, as hosts did before they logged it as read, stop an
+// import before it moves the swarm into place, as a host killed there would, or find the relay's mailbox unwitnessed
+// past the messages a takeover owes.
 var (
-	faultRefuse func(s *Swarm, author string) bool
-	faultStall  func(s *Swarm) bool
-	faultServe  func(s *Swarm, out []Entry) []Entry
-	faultNoTick func(s *Swarm) bool
-	faultAsSent func(s *Swarm) bool
+	faultRefuse      func(s *Swarm, author string) bool
+	faultStall       func(s *Swarm) bool
+	faultServe       func(s *Swarm, out []Entry) []Entry
+	faultNoTick      func(s *Swarm) bool
+	faultAsSent      func(s *Swarm) bool
+	faultStopImport  func(ctx context.Context, h *Host) bool
+	faultUnwitnessed func(h *Host) bool
 )
 
 // Config configures a host.
@@ -293,8 +297,11 @@ func (h *Host) load(handle string) (*Swarm, error) {
 // and claims continue, and appends the exit certificate, which the rules check, as the first entry of its tenure.
 // entries yields the carried log in order, so no one holds it in memory whole; Import checks it against the base the
 // certificate names, its size and root. The swarm is built in a folder of its own and moved into place whole, so a
-// host stopped partway never comes back serving part of the log without the certificate.
-func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto.Message) (*Swarm, error) {
+// host stopped partway never comes back serving part of the log without the certificate. Its waits on the relay and
+// drand end with ctx: an import that hasn't read the relay yet takes nothing over, and one past it goes on without
+// ticking up to drand. So a standby that stops isn't held up by a takeover in flight; it starts it again when it runs.
+func (h *Host) Import(ctx context.Context, handle string, entries iter.Seq2[Entry, error],
+	exit proto.Message) (*Swarm, error) {
 	if !handleRe.MatchString(handle) {
 		return nil, fmt.Errorf("bad handle %q", handle)
 	}
@@ -368,7 +375,7 @@ func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto
 		ordered = s.st.Policy.Relay
 	}
 	if err == nil && s.st.RulesIn() >= 5 {
-		ctx, cancel := context.WithTimeout(context.Background(), proto.Paced(30*time.Second))
+		ctx, cancel := context.WithTimeout(ctx, proto.Paced(30*time.Second))
 		err = s.drainForced(ctx, ordered, below)
 		if r := s.st.ReplacementRelay(); err != nil && r != nil && (ordered == nil || *r != *ordered) {
 			// The relay that ordered the takeover is gone, as when the members carried an exit's signatures past a lost
@@ -385,12 +392,16 @@ func (h *Host) Import(handle string, entries iter.Seq2[Entry, error], exit proto
 	}
 	if !h.cfg.DisableTicks {
 		// Bounded tightly: the host's other swarms wait on h.mu meanwhile.
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		if err := s.tickUp(ctx); err != nil {
 			log.Printf("swarm %s: ticking up to drand after the takeover: %v; the next interval's tick goes on", handle,
 				err)
 		}
 		cancel()
+	}
+	if faultStopImport != nil && faultStopImport(ctx, h) {
+		l.Close() // killed here: the folder it was built in stays as it is
+		return nil, ctx.Err()
 	}
 	// A folder under the name holds no swarm this host serves (New skipped it): the imported log replaces it.
 	os.RemoveAll(dir)
@@ -1024,6 +1035,7 @@ func (s *Swarm) forcedEntries(ctx context.Context, rel state.Relay, below uint64
 				owed = true
 			}
 		}
+		owed = owed || faultUnwitnessed != nil && faultUnwitnessed(s.h)
 		if !owed {
 			return taken, nil
 		}
