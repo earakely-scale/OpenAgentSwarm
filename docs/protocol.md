@@ -1820,7 +1820,9 @@ stops ticking can't make its members' proofs stale; and it moves only when someo
 healthy swarm is rare. The price is a member cut off from the host's log for longer than `max_proof_lag` while others
 relay newer proofs: it can't relay until it catches up. A member can relay once a final checkpoint covers a tick after its
 join, and after a key rotation under its new key once one covers a tick after the rotation; a joining agent, not yet a
-member, can't relay its join.
+member, can't relay its join. A proof of the log of a skip of the handoff's winner the relay follows is fresh against
+the newest tick the relay verified before it followed the winner (`newest` in `prior`), not the winner's ticks, which
+the skip drops.
 
 **Older rules.** A swarm that began on rules 1 to 3 can't prove membership, so the relay takes any signed message for
 it, within the limits below, and so it does for one that moved onto rules 4 by vote: a proof can't tell that move from a
@@ -2196,7 +2198,7 @@ the winner's tenure first marks the winner served (`served`), after which no ski
 after it that checks, decides the tenure after the winner's once the relay follows the winner (`then`). It follows the winner's log
 or the skip's target's (with its certificate), whichever comes first; having followed the winner, the skip still decides
 the next tenure, and a skip posted later decides it if its base note verifies under the host and origin the relay
-followed before (`prior`).
+followed before (`prior`, with the newest tick it verified there, against which a proof of the skip's log is fresh).
 
 ## Vouching (rules 5)
 

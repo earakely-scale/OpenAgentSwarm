@@ -356,7 +356,11 @@ its next turn. Voters drop a member that stays down with `policy.set`; every bri
    bridges check it under that host's key from their replica's state at the base, the relay under the key and origin
    it followed before (`Prior`). The first such notice in the relay's order decides, as any notice does; once its
    certificate exists, they rewind to the frozen log, follow the skip's target and resend their own entries from after
-   the base. The winner's standby copy follows too, and its host retires the tenure.
+   the base. The winner's standby copy follows too, and its host retires the tenure. The relay's freshness rewinds with
+   the log: a proof of the skip's log trails the newest tick the relay verified before it followed the winner, which
+   `Prior` keeps, not the winner's, which the skip drops. The skip's target may log no tick before the members move on,
+   and their proofs then name the frozen log's last tick, which the winner's term can leave more than `max_proof_lag`
+   behind.
 5. **Evidence that the winner served.** A notice before any skip, posted by anyone but the winner, whose base note is a
    witnessed checkpoint of the winner's tenure signed by the winner, shows the winner served: bridges that still hold
    the frozen log then sign no skip and fetch the winner's log up to that notice's base from its target's copy, as
