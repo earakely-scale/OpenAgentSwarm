@@ -382,12 +382,56 @@ func (b *Bridge) drandEvery() time.Duration {
 // passed (state.TickRound), so its first ticks lag drand by as long as the takeover took. One that freezes the clock
 // is still found, a stall after that read. Call with b.mu held.
 func (b *Bridge) frozenLocked(stall time.Duration) bool {
-	if b.drandRound == 0 || b.tenureUnread || b.hostSize > b.entries.len() || b.entries.bad > 0 ||
-		b.entries.missing > 0 || b.st.Moving != nil || b.upgrade != "" || !b.st.NeedsTick() {
-		return false
+	_, frozen := b.clockStoppedLocked(b.drandRound, b.tenureFrom, !b.tenureUnread, stall)
+	return frozen
+}
+
+// clockStoppedLocked is frozenLocked's rule, which ClockFrozen applies too, so a swarm an observer shows stalled is
+// one its members find stalled: latest is drand's round as read, and from, once read is set, drand's round at the first
+// read in the host's tenure. It returns the round the clock is judged stopped from. Call with b.mu held.
+func (b *Bridge) clockStoppedLocked(latest, from uint64, read bool, stall time.Duration) (uint64, bool) {
+	if latest == 0 || !read || b.hostSize > b.entries.len() || b.entries.bad > 0 || b.entries.missing > 0 ||
+		b.st.Moving != nil || b.upgrade != "" || !b.st.NeedsTick() {
+		return 0, false
 	}
-	last := max(b.st.Round, b.tenureFrom)
-	return b.drandRound > last+uint64(stall/proto.RoundDuration)
+	last := max(b.st.Round, from)
+	if latest > last+uint64(stall/proto.RoundDuration) {
+		return last, true
+	}
+	return 0, false
+}
+
+// ClockFrozen judges by frozenLocked's rule whether the host froze the swarm's clock, on latest, a drand beacon read
+// outside the bridge by a read that began at began; since is then the round the clock is judged stopped from, the last
+// tick's or the tenure's start, if later. The index's bridges read no drand, and one reader serves them all, so the
+// read comes in with its start. The tenure's start for such reads is kept apart from pollDrand's, by its rule: the
+// first read that began after this replica applied the tenure's first entry, so a takeover's first ticks, which trail
+// drand by as long as it took, aren't a stall. With the bridge's own read in the tenure as well, the earlier start
+// counts: both began in the tenure, and the earlier finds a frozen host no later than frozenLocked does. Under rules 4
+// a beacon the swarm's key doesn't sign is no reading. The bridge can't see the host's card, so a caller judges only a
+// swarm whose host's card names proto.DrandChain: a membership reads drand only then (cmd/oas sets no drand_url
+// otherwise), so no member runs the check for any other swarm, and under rules 3 or older nothing in the state pins
+// the chain, so a host on a private or fast beacon would look frozen for good. Neither start is kept on disk: after a
+// restart the first read starts the clock again, so a host frozen across it is found a stall after that read, never
+// before. It raises no alarm.
+func (b *Bridge) ClockFrozen(latest drand.Beacon, began time.Time, stall time.Duration) (since uint64, frozen bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	key := ""
+	if b.st.RulesIn() >= 4 {
+		key = b.st.BeaconKey()
+	}
+	if key != "" && beacon.VerifyHex(key, latest.Round, latest.Signature) != nil {
+		return 0, false
+	}
+	if b.outsideFrom == 0 && began.After(b.tenureAt) {
+		b.outsideFrom = latest.Round
+	}
+	from, read := b.outsideFrom, b.outsideFrom > 0
+	if !b.tenureUnread && (!read || b.tenureFrom < from) {
+		from, read = b.tenureFrom, true
+	}
+	return b.clockStoppedLocked(max(latest.Round, b.drandRound), from, read, stall)
 }
 
 // lagCheck is a tick, received as the newest entry, that fixed review draws' rounds (rules 4): the first draw round
