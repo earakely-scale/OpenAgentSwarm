@@ -616,7 +616,7 @@ func (b *Bridge) api() http.Handler {
 			Reconfirms string `json:"reconfirms"`
 			// Force sends a policy.set the committee guard refuses (committeeGuard): the person's call, from a terminal.
 			Force bool `json:"force"`
-			// Evidence names the entries a rules-7 member.remove is about, by index or id.
+			// Evidence names the entries a rules-7 member.remove or repo.reset is about, by index or id.
 			Evidence []string `json:"evidence"`
 		}
 		if err := decode(r, &in); err != nil {
