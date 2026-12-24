@@ -262,6 +262,7 @@ func (s *Standby) Run(ctx context.Context) {
 	go func() { defer wg.Done(); s.followNamed(ctx) }()
 	go func() { defer wg.Done(); s.writeReports(ctx) }()
 	started := map[string]bool{}
+	held := map[string]bool{} // copies another bridge held when last tried, logged once
 	for ctx.Err() == nil {
 		entries, _ := os.ReadDir(filepath.Join(s.Dir, "swarms"))
 		for _, e := range entries {
@@ -272,11 +273,25 @@ func (s *Standby) Run(ctx context.Context) {
 			if _, err := os.Stat(filepath.Join(dir, "config.json")); err != nil {
 				continue
 			}
-			started[dir] = true
-			if err := s.open(dir); err != nil {
-				s.log.Printf("swarm %s: %v", e.Name(), err)
+			err := s.open(dir)
+			if errors.Is(err, bridge.ErrHeld) {
+				// Another bridge holds the copy (a Run that hasn't stopped yet, another process): try it again on a
+				// later pass, once it lets go. Other errors are the folder's own (its config, key or log) and wait for
+				// the operator: a retry each pass would replay the copy's log each time.
+				if !held[dir] {
+					s.log.Printf("swarm %s: %v; trying again until it is free", e.Name(), err)
+				}
+				held[dir] = true
 				continue
 			}
+			started[dir] = true
+			switch {
+			case err != nil:
+				s.log.Printf("swarm %s: %v", e.Name(), err)
+			case held[dir]:
+				s.log.Printf("swarm %s: opened once the other bridge let go", e.Name())
+			}
+			delete(held, dir)
 		}
 		s.mu.Lock()
 		var todo []*copyOf
