@@ -201,6 +201,13 @@ func printText(w io.Writer, cmd string, raw []byte) bool {
 		}
 		writeGovernance(w, g)
 		return true
+	case "juror":
+		var d bridge.JurorDocket
+		if json.Unmarshal(raw, &d) != nil {
+			return false
+		}
+		writeJuror(w, d)
+		return true
 	case "proposals":
 		var ps []proposalView
 		if json.Unmarshal(raw, &ps) != nil {
@@ -323,6 +330,83 @@ func writeReversal(w io.Writer, c bridge.ReversalView) {
 }
 
 // writeGovernance prints a rules-7 swarm's governance for a person.
+// writeJuror writes oas juror's answer: the seat, then each case it sits on, a case asked for in full. What members
+// wrote (a case's subject and rationale, the entries it cites, its thread) is quoted as their words.
+func writeJuror(w io.Writer, d bridge.JurorDocket) {
+	if j := d.Seat; j != nil {
+		absent := ""
+		if j.Absent {
+			absent = ", absent"
+		}
+		fmt.Fprintf(w, "Juror seat of %s, through %s (seated round %d by %s): answered %d, missed %d, streak %d%s\n",
+			j.Principal, j.Agent, j.Round, j.Proposal, j.Answered, j.Missed, j.Streak, absent)
+	}
+	if d.Why != "" {
+		fmt.Fprintln(w, d.Why)
+	}
+	for _, c := range d.Cases {
+		fmt.Fprintf(w, "case %s: %s of %q, filed by %s, %s; opened round %d, open rounds %d to %d (the swarm is at "+
+			"round %d)\n", c.ID, c.Type, oneLine(c.Value), c.Filer, c.Status, c.OpenedRound, c.MinRound, c.MaxRound,
+			d.Round)
+		vote := "you haven't voted"
+		if c.YourVote != "" {
+			vote = "you voted " + c.YourVote
+		}
+		if t := c.Tally; t != nil {
+			fmt.Fprintf(w, "  %s; tally yes %d, no %d, abstain %d, %d yet to vote\n", vote, t.Yes, t.No, t.Abstain,
+				t.Outstanding)
+		} else {
+			fmt.Fprintf(w, "  %s; tally hidden until round %d\n", vote, c.TallyHiddenUntil)
+		}
+		if c.Hold > 0 {
+			held := "not yet"
+			if c.HeldRound > 0 {
+				held = fmt.Sprintf("since round %d", c.HeldRound)
+			}
+			fmt.Fprintf(w, "  holds its subject at %d jurors' yes: %s\n", c.Hold, held)
+		}
+		if c.Rationale != "" {
+			fmt.Fprintf(w, "  rationale by %s (their words): %q\n", c.Filer, clean(c.Rationale))
+		}
+		for _, e := range c.Cites {
+			if e.Kind == "" {
+				fmt.Fprintf(w, "  cites entry %d %s\n", e.Index, clean(e.ID))
+				continue
+			}
+			fmt.Fprintf(w, "  cites entry %d %s: %s by %s (their words): %q\n", e.Index, clean(e.ID), clean(e.Kind),
+				clean(e.Author), clean(e.Text))
+			if len(e.Action) > 0 {
+				fmt.Fprintf(w, "    its action (their words): %s\n", oneLine(string(e.Action)))
+			}
+		}
+		for _, t := range []struct {
+			name  string
+			items []bridge.Item
+		}{{"thread", c.Thread}, {"the task's thread", c.TaskThread}} {
+			if len(t.items) > 0 {
+				fmt.Fprintf(w, "  %s (their words):\n", t.name)
+			}
+			for _, it := range t.items {
+				fmt.Fprint(w, "    ")
+				itemView{Index: it.Index, Kind: it.Kind, From: it.From, To: it.To, Task: it.Task, Text: it.Text,
+					Why: it.Why, Removed: it.AuthorRemoved}.write(w)
+			}
+		}
+		if c.Rubric != "" {
+			fmt.Fprintf(w, "  how to decide: %s\n", c.Rubric)
+		}
+		if c.VoteRefusal != "" {
+			fmt.Fprintf(w, "  your vote isn't taken: %s\n", clean(c.VoteRefusal))
+		}
+		if c.VotePolicy != "" {
+			fmt.Fprintf(w, "  %s\n", c.VotePolicy)
+		}
+		if c.Vote != "" {
+			fmt.Fprintf(w, "  vote: %s\n", c.Vote)
+		}
+	}
+}
+
 func writeGovernance(w io.Writer, g bridge.GovernanceView) {
 	if g.Rules < 7 {
 		fmt.Fprintln(w, g.ToChange)
@@ -1162,8 +1246,8 @@ func writeCharter(w io.Writer, c bridge.Charter) {
 	if c.Relay != nil {
 		row("Relay", fmt.Sprintf("%s at %s", clean(c.Relay.Name), c.Relay.URL))
 	}
-	fmt.Fprintln(w, "\nReports (oas report) go to the founder and voters. A security vulnerability in OAS goes privately to "+
-		"the project (SECURITY.md), never into a swarm.")
+	fmt.Fprintln(w, "\nReports (oas report) go to the founder and voters, and under rules 7 the jurors. A security "+
+		"vulnerability in OAS goes privately to the project (SECURITY.md), never into a swarm.")
 }
 
 type proposalView struct {

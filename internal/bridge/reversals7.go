@@ -168,7 +168,7 @@ const retractRubric = "Decide on the evidence: swarm_challenges shows the entrie
 	"if you can't tell"
 
 // caseOpenedLocked files the notes for the task.retract case challenge c of r opened at entry index: its seats are
-// asked to decide it, its worker and its challenger are told. Call with b.mu held.
+// asked to decide it, which wakes a juror, its worker and its challenger are told. Call with b.mu held.
 func (b *Bridge) caseOpenedLocked(index int64, r *reversal, c *state.Challenge) {
 	p := b.st.Proposals[c.Case]
 	if p == nil {
@@ -185,8 +185,9 @@ func (b *Bridge) caseOpenedLocked(index int64, r *reversal, c *state.Challenge) 
 	case slices.Contains(p.Electorate, me):
 		what := fmt.Sprintf("task.retract case %s on %s (challenge %s, which %d principals stand behind)", p.ID,
 			c.Task, r.id, len(b.st.Behind(r.id)))
-		b.fileLocked(note{index: index, kind: "task.retract", task: c.Task, why: fmt.Sprintf("%s, by round %d. %s",
-			b.voteNoteLocked(p, what), p.MaxRound, retractRubric)})
+		b.fileLocked(note{index: index, kind: "task.retract", task: c.Task, bench: true, why: fmt.Sprintf("%s, by "+
+			"round %d. Read it with %s. %s", b.voteNoteLocked(p, what), p.MaxRound, b.readCaseLocked(p),
+			retractRubric)})
 	case t != nil && t.Submission != nil && mine == b.principalLocked(t.Submission.By):
 		b.fileLocked(note{index: index, kind: "task.retract", task: c.Task, why: fmt.Sprintf("challenge %s of your "+
 			"accepted work on %s opened task.retract case %s: its seats, the electorate less its parties, decide it "+
@@ -325,12 +326,12 @@ func (b *Bridge) voteWakeLocked(p *state.Proposal) string {
 	if p.Adjudicator == "" {
 		return "vote on " + p.ID
 	}
-	why := fmt.Sprintf("vote on %s, the %s case on %s, which you sit on: read it with swarm_proposal.", p.ID, p.Type,
-		p.Value)
+	why := fmt.Sprintf("vote on %s, the %s case on %s, which you sit on: read it with %s.", p.ID, p.Type, p.Value,
+		b.readCaseLocked(p))
 	if seat := b.panelSeatNoteLocked(p); seat != "" {
 		why += " " + seat
 	}
-	if r := caseRubric(p.Type); r != "" {
+	if r := b.caseRubricLocked(p); r != "" {
 		why += " " + r
 	}
 	return why
@@ -744,8 +745,8 @@ func (b *Bridge) reversalViewLocked(rd *entryReader, r *reversal) ReversalView {
 			v.You = "its case " + v.Case.ID + " retracted " + c.Task
 		}
 	case v.Case != nil && v.Case.YourSeat && !v.Case.YouVoted:
-		v.You = "vote on its case " + v.Case.ID + " with swarm_vote, once you have read it with swarm_proposal. " +
-			retractRubric
+		v.You = "vote on its case " + v.Case.ID + " with swarm_vote, once you have read it with " +
+			b.readCaseLocked(b.st.Proposals[c.Case]) + ". " + retractRubric
 	case v.Case != nil:
 		v.You = fmt.Sprintf("its case %s is open; its seats decide it by round %d", v.Case.ID, v.Case.MaxRound)
 	default:

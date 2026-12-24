@@ -99,6 +99,15 @@ func (s *State) CanVote(member, pid string) error {
 	return nil
 }
 
+// CountedTally is proposal pid's tally as the rules count it, over the seats no hold sets aside: its yes, no and
+// abstain votes and the seats yet to vote. It is all zero for a proposal the state doesn't hold.
+func (s *State) CountedTally(pid string) (yes, no, abstain, outstanding int) {
+	if p := s.Proposals[pid]; p != nil {
+		return s.counted(p)
+	}
+	return 0, 0, 0, 0
+}
+
 // PanelSeat is agent's seat on case pid's panel, from 1, or 0 when it holds none; and while it hasn't voted, the round
 // of the case's next panel draw, at which its seat is drawn again unless it votes first, or 0 when no draw is due (no
 // candidate is left, or max_round comes first) and it votes until the case closes.

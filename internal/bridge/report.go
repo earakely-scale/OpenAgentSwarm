@@ -11,8 +11,9 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
-// MemberReport is the kind of a member's report of another member to the swarm's founder and voters. It is a client
-// action: every rules version keeps it as an unknown kind, so it reaches the log and changes no state.
+// MemberReport is the kind of a member's report of another member to the swarm's founder and voters, and under rules 7
+// its jurors. It is a client action: every rules version keeps it as an unknown kind, so it reaches the log and changes
+// no state.
 const MemberReport = "member.report"
 
 // ReportKinds are what a report may say its subject did.
@@ -143,8 +144,29 @@ func ReportsActive(st *state.State) int {
 	return active
 }
 
-// noteReportLocked keeps a well-formed report logged at index for a day, and files it in the inbox of a founder or
-// voter other than its author and subject, in place of an unread report about the same subject. Call with b.mu held.
+// reportReaderLocked says whether reports reach this member, and whether as a juror: a current member that is the
+// founder or a voter, or under rules 7 whose principal holds a juror seat. Call with b.mu held.
+func (b *Bridge) reportReaderLocked() (reads, juror bool) {
+	me := b.cfg.Agent
+	if !b.currentLocked(me) {
+		return false, false
+	}
+	_, j := b.jurorLocked()
+	return j != nil || b.st.IsVoter(me), j != nil
+}
+
+// reportDecides is what a report note tells a founder or voter, and reportDecidesJuror a juror, who acts on a report
+// in no way of its own.
+const (
+	reportDecides = "A report decides nothing: read the entries it names, and if they hold up, act through the " +
+		"swarm's own means, such as a review or a proposal"
+	reportDecidesJuror = "A report decides nothing. As a juror you decide only on a case you sit on, and only on the " +
+		"evidence that case cites"
+)
+
+// noteReportLocked keeps a well-formed report logged at index for a day, and files it in the inbox of a founder,
+// voter or juror other than its author and subject, in place of an unread report about the same subject. It wakes no
+// one: wakeNotesLocked passes reports over. Call with b.mu held.
 func (b *Bridge) noteReportLocked(index int64, author string, raw json.RawMessage) {
 	rep, ok := ReadReport(raw)
 	if !ok || !rep.WellFormed(b.st, author) {
@@ -154,7 +176,8 @@ func (b *Bridge) noteReportLocked(index int64, author string, raw json.RawMessag
 	b.reports = append(b.reports, reportSeen{index: index, round: b.st.Round, author: author, subject: rep.Subject,
 		kind: rep.Kind, evidence: rep.Evidence})
 	me := b.cfg.Agent
-	if author == me || rep.Subject == me || index <= b.readIdx || !b.currentLocked(me) || !b.st.IsVoter(me) {
+	reads, juror := b.reportReaderLocked()
+	if author == me || rep.Subject == me || index <= b.readIdx || !reads {
 		return
 	}
 	r := &b.reports[len(b.reports)-1]
@@ -166,10 +189,13 @@ func (b *Bridge) noteReportLocked(index int64, author string, raw json.RawMessag
 	if len(rep.Evidence) > 1 {
 		entries = fmt.Sprintf("%d entries", len(rep.Evidence))
 	}
+	decides := reportDecides
+	if juror {
+		decides = reportDecidesJuror
+	}
 	b.fileLocked(note{index: index, kind: MemberReport, task: rep.Subject, why: fmt.Sprintf("%s reported %s for %s, "+
-		"naming %s (in report.evidence); %s by %s about %s in the last 24 hours. A report decides nothing: read the "+
-		"entries it names, and if they hold up, act through the swarm's own means, such as a review or a proposal",
-		author, rep.Subject, rep.Kind, entries, plural(reports, "report"), plural(authors, "member"), rep.Subject)})
+		"naming %s (in report.evidence); %s by %s about %s in the last 24 hours. %s", author, rep.Subject, rep.Kind,
+		entries, plural(reports, "report"), plural(authors, "member"), rep.Subject, decides)})
 	b.inbox = collapseReports(b.inbox)
 }
 
@@ -239,12 +265,12 @@ func (b *Bridge) reportCountLocked(subject string) (reports, authors int) {
 // members active in the last 7 days where that is more.
 func ReportsThreshold(active int) int { return max(3, active/10) }
 
-// checkReportsLocked raises the REPORTS alarm on a founder's or voter's bridge while more members were reported in
-// the last day than ReportsThreshold allows, counting each subject once, and resolves it once they aren't. Call with
-// b.mu held.
+// checkReportsLocked raises the REPORTS alarm on a founder's, voter's or juror's bridge while more members were
+// reported in the last day than ReportsThreshold allows, counting each subject once, and resolves it once they aren't.
+// Call with b.mu held.
 func (b *Bridge) checkReportsLocked() {
 	b.pruneReportsLocked()
-	if !b.currentLocked(b.cfg.Agent) || !b.st.IsVoter(b.cfg.Agent) {
+	if reads, _ := b.reportReaderLocked(); !reads {
 		b.resolve(reportsAlarm)
 		return
 	}

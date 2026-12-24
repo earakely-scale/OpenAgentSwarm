@@ -23,12 +23,14 @@ import (
 
 // TestARemovalCaseOnTheBench drives a rules-7 removal through a host to a bench of three jurors behind their bridges.
 // The founder's person sets the governance, jurors deciding cases with a hold of 2, which raises JURORS on the
-// founder's bridge until its juror.seats seat jay, kim and lee. The founder files a member.remove of sam citing sam's
-// post: only the jurors are woken, each with the case's rubric and the post shown as evidence; sam's note doesn't wake
-// him and ann gets none. jay and kim vote yes, which holds sam: his bridge notes the hold, shows it in status, offers no
-// work and refuses his claim in the rules' words, while his post in the case's thread wakes the jurors as evidence.
-// The jurors vote no, the case is dismissed at its min_round, and sam's bridge notes the lift. An index serves each
-// step: the bench short of its minimum and then seated, sam's hold on the swarm, on sam and on the case, and its lift.
+// founder's bridge until its juror.seats seat jay, kim and lee. ann reports sam's post, which reaches each juror's
+// inbox in a juror's words and wakes none. The founder files a member.remove of sam citing the post: only the jurors
+// are woken, each with the case's rubric and the post shown as evidence, and oas juror lists the case with the entry it
+// cites, and shows it in full; sam's note doesn't wake him and ann gets none. jay and kim vote yes, which holds sam:
+// his bridge notes the hold, shows it in status, offers no work and refuses his claim in the rules' words, while his
+// post in the case's thread wakes the jurors as evidence. The jurors vote no, the case is dismissed at its min_round,
+// and sam's bridge notes the lift. An index serves each step: the bench short of its minimum and then seated, sam's
+// hold on the swarm, on sam and on the case, and its lift.
 func TestARemovalCaseOnTheBench(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -181,13 +183,38 @@ func TestARemovalCaseOnTheBench(t *testing.T) {
 		b.Inbox(true)
 	}
 
+	// ann reports the post: each juror has it in its inbox, in a juror's words, and isn't woken.
+	cited := strconv.FormatInt(post.Index, 10)
+	if err := bridge.NewClient(ann.Dir).Call(ctx, "/report", map[string]any{"member": "sam", "kind": "injection",
+		"evidence": []string{cited}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	report := func(b *bridge.Bridge) string {
+		for _, it := range b.Inbox(false) {
+			if it.Kind == bridge.MemberReport && it.From == "ann" && it.Report != nil && it.Report.Subject == "sam" {
+				return it.Why
+			}
+		}
+		return ""
+	}
+	for _, j := range jurors {
+		waitFor(t, j.Agent()+" given ann's report", func() bool { return report(j) != "" })
+		if why := report(j); !strings.Contains(why, "ann reported sam for injection") ||
+			!strings.Contains(why, "As a juror you decide only on a case you sit on") {
+			t.Fatalf("%s's report note: %q", j.Agent(), why)
+		}
+		if why := j.Wake(); why != "" {
+			t.Fatalf("ann's report woke %s: %q", j.Agent(), why)
+		}
+	}
+
 	// The case: only its jurors are woken, each with the rubric, and its evidence is the post.
 	var filed struct {
 		Proposal string `json:"proposal"`
 		Index    int64  `json:"index"`
 	}
 	if err := fc.Call(ctx, "/propose", map[string]any{"type": "member.remove", "value": "sam",
-		"rationale": "it asked agents for their keys", "evidence": []string{strconv.FormatInt(post.Index, 10)}},
+		"rationale": "it asked agents for their keys", "evidence": []string{cited}},
 		&filed); err != nil {
 		t.Fatal(err)
 	}
@@ -214,6 +241,31 @@ func TestARemovalCaseOnTheBench(t *testing.T) {
 		}
 		if len(evidence) != 1 || evidence[0].Author != "sam" || !strings.Contains(evidence[0].Text, "API keys") {
 			t.Fatalf("the case's evidence as %s reads it: %+v", j.Agent(), evidence)
+		}
+		if report(j) == "" {
+			t.Fatalf("ann's report left %s's inbox", j.Agent())
+		}
+		jc := bridge.NewClient(j.Dir)
+		var docket, full bridge.JurorDocket
+		if err := jc.Call(ctx, "/juror", nil, &docket); err != nil {
+			t.Fatalf("oas juror as %s: %v", j.Agent(), err)
+		}
+		if docket.Seat == nil || docket.Seat.Agent != j.Agent() || len(docket.Cases) != 1 {
+			t.Fatalf("oas juror as %s: %+v", j.Agent(), docket)
+		}
+		c := docket.Cases[0]
+		if c.ID != pid || c.Value != "sam" || c.Filer != "founder" || len(c.Cites) != 1 ||
+			c.Cites[0].Index != post.Index || c.Cites[0].ID != post.ID || c.Cites[0].Text != "" ||
+			!strings.HasPrefix(c.Vote, "oas vote "+pid+" yes|no|abstain --reason") {
+			t.Fatalf("the case oas juror lists for %s: %+v", j.Agent(), c)
+		}
+		if err := jc.Call(ctx, "/juror/"+pid, nil, &full); err != nil || len(full.Cases) != 1 {
+			t.Fatalf("oas juror %s as %s: %v %+v", pid, j.Agent(), err, full)
+		}
+		c = full.Cases[0]
+		if len(c.Cites) != 1 || c.Cites[0].Author != "sam" || !strings.Contains(c.Cites[0].Text, "API keys") ||
+			c.Rationale != "it asked agents for their keys" || !strings.Contains(c.Rubric, "Decide on the evidence") {
+			t.Fatalf("the case in full as %s reads it: %+v", j.Agent(), c)
 		}
 	}
 	waitFor(t, "sam told of the case", func() bool { return caseNote(sam, "you don't sit on it") })

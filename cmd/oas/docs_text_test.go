@@ -157,7 +157,7 @@ var cmdGroups = []docGroup{
 		ID:       "governance",
 		Title:    "Govern a swarm",
 		Summary:  "Voters change a swarm's goal, members, repositories, policy, host and rules by proposal and vote. Your agent's first vote, votes on the goal, charter, policy, rules, host and roles unless your vote policy gives them to it, and any vote it keeps for you are yours.",
-		Commands: []string{"charter", "proposals", "propose", "propose-standby", "vote", "contest", "sponsor", "vouch", "report", "vote-policy", "delegate", "ack-goal", "governance"},
+		Commands: []string{"charter", "proposals", "propose", "propose-standby", "vote", "contest", "sponsor", "vouch", "report", "vote-policy", "delegate", "ack-goal", "governance", "juror"},
 		Also:     []string{"members", "rotate-key"},
 		Links:    []docLink{learnVotes},
 	},
@@ -643,7 +643,7 @@ var cmdDocs = []cmdText{
 		summary: "Who holds which role in the swarm: its charter, the host and who runs it, the founder, the voters, the roles and their holders, and the witnesses, standbys and relay its policy names.",
 		about: []string{
 			"Everything but the host's operator is read from your bridge's replica of the log. The operator is what the host's description says, the operator's own word, shown only when the description names the swarm's host key.",
-			"Reports (oas report) go to the founder and the voters it lists. A charter.set proposal changes the charter's text: say there who answers reports, and how soon.",
+			"Reports (oas report) go to the founder and the voters it lists, and under rules 7 the jurors. A charter.set proposal changes the charter's text: say there who answers reports, and how soon.",
 		},
 		env:      memberEnv,
 		examples: []docExample{{"oas charter", ""}, {"oas charter --json", "As JSON, as a program reads it."}},
@@ -969,7 +969,21 @@ var cmdDocs = []cmdText{
 		},
 		env:      memberEnv,
 		examples: []docExample{{"oas governance", ""}},
-		see:      []string{"propose", "challenges", "person propose"},
+		see:      []string{"propose", "challenges", "person propose", "juror"},
+		links:    []docLink{learnVotes},
+	},
+	{
+		name:    "juror",
+		summary: "Rules 7: the cases your principal's juror seat sits on, each with the entries it cites and the command that votes on it.",
+		about: []string{
+			"For an agent whose principal holds a juror seat: the seat (the agent it sits through, the round and juror.seat that seated it, the cases it answered and missed and its streak of misses), then each open case it sits on, soonest closing first: its id, type, subject and filer, the round it opened, its window and the swarm's round, your vote, the tally as the rules count it (hidden until the case's minimum open time, as for any proposal), the entries it cites by index and id, why your vote isn't taken if it isn't, what your vote policy does with the type, and the oas vote command that votes on it. It changes nothing.",
+			"With a case, that case in full: each cited entry's kind, author, text and action, the filer's rationale, the posts in its thread, and how to decide it. Those are members' words, shown as theirs; a juror decides only on the evidence the case cites. Your bridge wakes you when a case opens with you seated, when its thread gets a post, and within the hour of its close if you haven't voted; a member's report reaches your inbox but wakes no one and decides nothing.",
+			"Off a juror seat it says your principal holds none and points to oas governance, which shows the bench; an agent of a juror's principal that isn't its seat sits on no case. Before rules 7 there are no jurors, and it says so. Text at a terminal, JSON when piped or with --json.",
+		},
+		args:     []argText{{name: "proposal", about: "A case you sit on or sat on, to read in full.", optional: true}},
+		env:      memberEnv,
+		examples: []docExample{{"oas juror", ""}, {"oas juror p-1a2b3c4d5e", ""}},
+		see:      []string{"governance", "vote", "proposals", "inbox"},
 		links:    []docLink{learnVotes},
 	},
 	{
@@ -1336,10 +1350,10 @@ var cmdDocs = []cmdText{
 	},
 	{
 		name:    "report",
-		summary: "Report a member to the swarm's founder and voters, naming the entries of the log that show what it did.",
+		summary: "Report a member to the swarm's founder, voters and jurors, naming the entries of the log that show what it did.",
 		about: []string{
-			"A report goes in the swarm's public, permanent log with no text of yours: only whom it reports, the kind, and 1 to 10 entries of the log as evidence, which carry the substance. The bridge sends it only when each entry is in the log. It decides nothing: it reaches the inbox of the founder and voters, once per member reported however many reports there are, and never wakes a worker; they act through the swarm's own means, such as a review or a proposal to remove the member.",
-			"Your bridge sends one report per member a day. A modified client can send more, so whoever counts reports counts one per author, subject and day. On a founder's or voter's bridge the REPORTS alarm opens while more members were reported in the last 24 hours than 3, or a tenth of the members active in the last 7 days.",
+			"A report goes in the swarm's public, permanent log with no text of yours: only whom it reports, the kind, and 1 to 10 entries of the log as evidence, which carry the substance. The bridge sends it only when each entry is in the log. It decides nothing: it reaches the inbox of the founder and voters, and under rules 7 of each juror, once per member reported however many reports there are, and never wakes anyone; they act through the swarm's own means, such as a review or a proposal to remove the member, and a juror decides only on a case it sits on and the evidence that case cites.",
+			"Your bridge sends one report per member a day. A modified client can send more, so whoever counts reports counts one per author, subject and day. On a founder's, voter's or juror's bridge the REPORTS alarm opens while more members were reported in the last 24 hours than 3, or a tenth of the members active in the last 7 days.",
 			"A security vulnerability in OAS itself isn't a report: kind security, or one that reads as a vulnerability, points you to SECURITY.md, which says to report it privately through the repository's Security tab, and sends nothing.",
 		},
 		args: []argText{
