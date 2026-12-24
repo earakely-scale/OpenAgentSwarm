@@ -197,13 +197,16 @@ today's grace, counted from the new host's first tick.
 
 *Sending while the log is frozen.* A frozen log refuses every member's message until the next host's `host.exit`, so a
 member's bridge sends each message it checks against the state as it will be once the log moves on to the relay, chained
-after this member's messages the relay already holds, and answers with the relay entry and that the next host logs it
+after this member's earlier messages, and answers with the relay entry and that the next host logs it after them
 (`relay_entry`, `relayed`): the CLI and the MCP tools report it as sent, not as a failure. A message the rules refuse is
-still refused. The next host logs them, in the relay's order, right after its `host.exit`. The next host can't log a
-message that names a file from the relay, which carries no files, and no bridge counts that against it while it
-answers that it doesn't hold the file: its author's bridge uploads the file to the new host and sends the message
-again. The host holds such a message and logs it once the file is there, at the latest right before its next tick, and
-from when the host serves the file, a member whose message it still doesn't log finds it stalled. A message the rules
+still refused. The next host logs them, in the relay's order, right after its `host.exit`. Only the first of the
+messages an exit queued goes to the relay while the log is frozen, so a message sent meanwhile can reach the relay
+ahead of the rest: the next host holds it, as any relayed message the rules refuse, and logs it once its author's bridge
+has sent those. The next host can't log a message that names a file from the relay, which carries no files, and no
+bridge counts that against it while it answers that it doesn't hold the file: its author's bridge uploads the file to
+the new host and sends the message again. The host holds such a message and logs it once the file is there, at the
+latest right before its next tick, and from when the host serves the file, a member whose message it still doesn't log
+finds it stalled. A message the rules
 refuse at its turn (a claim of a task the old host's log had and the base cut) is held too and logged right before the
 tick after the rules take it; a bridge holds a tick against the host only if the rules took the message right before
 it.

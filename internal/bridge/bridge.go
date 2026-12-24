@@ -2688,7 +2688,7 @@ func (b *Bridge) Status() map[string]any {
 		rs := map[string]any{"name": rp.Name, "url": rp.URL, "entries": len(b.relayed), "waiting": waiting,
 			"omissions": len(b.omissions)}
 		if b.pending != nil {
-			rs["your_pending_entry"] = b.pending.relayIndex
+			rs["your_pending_entry"] = b.pending.relayIndex // -1 while it isn't on the relay, as an exit's queue starts
 		}
 		if st.RulesIn() >= 4 {
 			rs["membership_proof"] = int64(-1) // the tick the proof the relay asks of a rules-4 member is against
