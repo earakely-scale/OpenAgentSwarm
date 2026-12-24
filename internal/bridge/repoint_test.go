@@ -429,7 +429,44 @@ func TestAMoveAnExitSupersededCarriesNothingBack(t *testing.T) {
 		t.Fatalf("after the exit's cut and a relay pass the replica holds %d entries, want %d; member-a's copy was "+
 			"asked for the frozen log past the base %d times", n, x.base, asked)
 	}
+	x.takesNext(t, b)
+}
 
+// TestARestartAfterAnExitsCutCarriesNothingBack is TestAMoveAnExitSupersededCarriesNothingBack with the bridge
+// restarted between the cut and the relay pass, as people restart bridges while the new host is down: the restarted
+// bridge must still know which exit it followed, or the pass carries the frozen log back from member-a's copy.
+func TestARestartAfterAnExitsCutCarriesNothingBack(t *testing.T) {
+	x := newFrozenExit(t)
+	b := x.membership(t, int64(len(x.frozen)))
+	ctx := context.Background()
+	x.down.Store(true)
+	x.follow(b)
+	b.Close()
+	b, err := Open(b.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Close() })
+	b.mu.Lock()
+	b.exitMsgs = x.notices
+	b.mu.Unlock()
+	if err := b.catchUp(ctx); err == nil {
+		t.Fatal("caught up with a new host that drops every connection")
+	}
+	b.progressExit(ctx)
+	if n, asked := b.EntryCount(), x.copyA.asked.Load(); n != x.base || asked != 0 || hasAlarm(b, "FORK") ||
+		hasAlarm(b, "breaks the rules") {
+		t.Fatalf("after the exit's cut, a restart and a relay pass the replica holds %d entries, want %d; member-a's "+
+			"copy was asked for the frozen log past the base %d times; alarms %v", n, x.base, asked, b.alarms)
+	}
+	x.takesNext(t, b)
+}
+
+// takesNext has member-b serve again and checks that the membership's replica takes member-b's log, with no FORK and
+// no entry against the rules.
+func (x *frozenExit) takesNext(t *testing.T, b *Bridge) {
+	t.Helper()
+	ctx := context.Background()
 	x.serveNext(t)
 	b.progressExit(ctx)
 	if err := b.catchUp(ctx); err != nil {

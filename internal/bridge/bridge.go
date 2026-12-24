@@ -108,6 +108,10 @@ type Config struct {
 	// ParentURL is a rules-6 child's parent's swarm URL, whose public record of this swarm the bridge reads
 	// (parent-anchor.json): it raises ANCHOR for an anchor its entries contradict, and signs no exit below the newest.
 	ParentURL string `json:"parent_url,omitempty"`
+	// Followed is the exit or move this membership last followed (followHostLocked): until the replica takes its
+	// tenure, the notices of that tenure and those before it are superseded (fetchCarried), a restart between the
+	// two included.
+	Followed *state.ExitStatement `json:"followed,omitempty"`
 }
 
 // Headless reports whether a headless worker takes this membership's turns: work autonomy, with a harness to wake.
@@ -480,9 +484,6 @@ type Bridge struct {
 	// cutGen counts the times the replica went back to a base (rebuildTo) or followed another host
 	// (followHostLocked): an event stream opened before either is the old replica's, and ends.
 	cutGen uint64
-	// followed is the exit or move this membership last followed (followHostLocked): until the replica takes its
-	// tenure, the notices of that tenure and those before it are superseded (fetchCarried).
-	followed state.ExitStatement
 	// relayChecked: a relay pass read the relay and progressed the exits and moves it holds since the bridge opened;
 	// relayBehind: the last read left entries no witnessed checkpoint covered yet (ReadRelay).
 	relayChecked atomic.Bool

@@ -1107,7 +1107,7 @@ func (b *Bridge) ExitCertificate() *ExitCert {
 func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
 	b.mu.Lock()
 	u, from, gen, tenure := b.cfg.SwarmURL, b.entries.len(), b.cutGen, b.st.Tenure
-	if f := b.followed; tenure < f.Tenure && x.Tenure <= f.Tenure && x != f {
+	if f := b.cfg.Followed; f != nil && tenure < f.Tenure && x.Tenure <= f.Tenure && x != *f {
 		b.mu.Unlock()
 		return
 	}
@@ -1585,7 +1585,7 @@ func (b *Bridge) followHostLocked(cert ExitCert, url, key, vkey, witnessVKey str
 	b.omissions, b.forkSeen, b.noticePosted, b.exitCert, b.exitSigned = nil, false, false, nil, nil
 	b.firstNotice, b.moveClaimed = nil, false
 	b.fraud, b.tenureBase = nil, cert.Statement.BaseSize // the new host answers only for what it logs
-	b.followed = cert.Statement
+	b.cfg.Followed = &cert.Statement
 	b.standbys, b.unwitSince, b.unwitWarned = nil, time.Time{}, false
 	WriteConfig(b.Dir, b.cfg) // under b.mu, so a person's vote or acknowledgement written meanwhile isn't lost
 }
