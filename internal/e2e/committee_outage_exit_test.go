@@ -1,18 +1,22 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/standby"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
@@ -87,10 +91,17 @@ func startOutageExit(t *testing.T, ctx context.Context, during func(o *outageExi
 	<-carolDone
 	carol.Close()
 	o.carol = carol
+	o.outage(during)
+	return o
+}
 
-	// Five seconds before a term ends, once the target's copy has cosigned the founder's post, the hosts lose the
-	// witness: what the founder logs next and the term's epoch.end stay unwitnessed, and that copy holds less than the
-	// frozen log.
+// outage runs the swarm from the next term up to a member's exit notice on the relay, the witness down for the hosts:
+// five seconds before that term ends, once the target's copy has cosigned the founder's post, the hosts lose the
+// witness, so what the founder logs next (during runs then) and the term's epoch.end stay unwitnessed, and that copy
+// holds less than the frozen log.
+func (o *outageExit) outage(during func(o *outageExit)) {
+	t, ctx := o.t, o.ctx
+	t.Helper()
 	t0 := o.fb.State().Tenure
 	o.until("a term to start", 90*time.Second, func() bool {
 		st := o.fb.State()
@@ -124,14 +135,13 @@ func startOutageExit(t *testing.T, ctx context.Context, during func(o *outageExi
 		t.Fatalf("tenure %d ended before the outage's entries were logged", o.frozen)
 	}
 	o.until("the term to end", 60*time.Second, func() bool { return o.fb.State().Moving != nil })
-	o.until("the founder's exit to "+o.name+" on the relay", 60*time.Second, func() bool {
+	o.until("a member's exit to "+o.name+" on the relay", 60*time.Second, func() bool {
 		o.base = exitNoticeBase(t, o.c, o.frozen+1, o.key)
 		return o.base > 0
 	})
 	if o.size = o.fb.EntryCount(); o.base >= o.size {
 		t.Fatalf("the exit's base %d isn't below the frozen log's %d entries", o.base, o.size)
 	}
-	return o
 }
 
 // drandNow is the round the fake drand at url is at.
@@ -162,7 +172,13 @@ func (o *outageExit) takeOver() {
 		o.t.Fatal(err)
 	}
 	o.carol = o.start(carol)
-	o.until(o.name+" serving every member from entry "+strconv.FormatInt(o.base, 10), 90*time.Second, func() bool {
+	o.tookOver(90 * time.Second)
+}
+
+// tookOver waits up to d until the exit's target serves both members from its base, with both their signatures.
+func (o *outageExit) tookOver(d time.Duration) {
+	o.t.Helper()
+	o.until(o.name+" serving every member from entry "+strconv.FormatInt(o.base, 10), d, func() bool {
 		for _, b := range []*bridge.Bridge{o.fb, o.carol} {
 			if st := b.State(); st.Tenure != o.frozen+1 || st.HostKey != o.key {
 				return false
@@ -466,6 +482,72 @@ func TestCommitteeHostThatFrozeTakesItsNextTurn(t *testing.T) {
 	clean()
 	t.Logf("tenure %d froze at %d entries; %s took tenure %d over from entry %d, and %s, whose term froze, followed "+
 		"it and took tenure %d", o.frozen, o.size, o.name, o.frozen+1, o.base, name, o.fb.State().Tenure)
+}
+
+// TestCommitteeExitSignatureTheRelayDidntTakeIsPostedAgain has the members exit below a frozen log twice. Both voters
+// sign the first exit, so the relay keeps a signature of each; at the second, the relay restarts for a second as
+// carol's signature reaches it, and she must post it again once it answers. Her bridge counted her signature of the
+// first exit as this one, never posted again, and with the founder alone short of two-thirds the target could never
+// take the swarm over, nor could the member the log froze for: the swarm stayed frozen for good. The target must serve
+// both members a few relay reads after carol's handoff_rounds run out, and every replica end on one log.
+func TestCommitteeExitSignatureTheRelayDidntTakeIsPostedAgain(t *testing.T) {
+	if raceEnabled {
+		t.Skip("too slow under the race detector; CI runs it without")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	during := func(o *outageExit) {
+		for i := 0; i < 2; i++ {
+			sendThrough(t, ctx, o.fb, map[string]any{"oas": "msg.post"}, "during the outage")
+		}
+	}
+	o := startOutageExit(t, ctx, during)
+	o.wr.logsDown[0].Store(false)
+	o.takeOver()
+	first := o.frozen + 1
+
+	var dropped atomic.Bool
+	watch := func(r *http.Request) {
+		if r.Method != http.MethodPost || r.Body == nil || dropped.Load() {
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var sub relay.Submission
+		var x struct {
+			Tenure int `json:"tenure"`
+		}
+		if json.Unmarshal(body, &sub) != nil {
+			return
+		}
+		meta, err := sub.Message.SwarmMeta()
+		a, ok := sub.Message.Action()
+		if err == nil && ok && meta.Author == "carol" && a.Kind == "exit.sign" && a.Decode(&x) == nil &&
+			x.Tenure > first && dropped.CompareAndSwap(false, true) {
+			o.c.relayGone.Store(true)
+			time.AfterFunc(time.Second, func() { o.c.relayGone.Store(false) })
+		}
+	}
+	o.c.relayWatch.Store(&watch)
+	defer o.c.relayWatch.Store(nil)
+	o.outage(during)
+	o.until("carol's signature to reach the restarting relay", 60*time.Second, dropped.Load)
+	o.tookOver(60 * time.Second)
+
+	o.wr.logsDown[0].Store(false)
+	at := sendThrough(t, ctx, o.carol, map[string]any{"oas": "msg.post"}, "on "+o.name).Index
+	if at < 0 {
+		t.Fatalf("%s didn't log carol's post", o.name)
+	}
+	o.until("both members on one log past carol's post", 60*time.Second, func() bool {
+		fr, fn := o.fb.Root()
+		cr, cn := o.carol.Root()
+		return int64(fn) > at && fn == cn && fr == cr
+	})
+	o.until("both members counting every copy past carol's post", 60*time.Second, func() bool { return o.counted(at) })
+	o.noFork()
+	t.Logf("tenure %d froze at %d entries; carol's signature of the exit to %s from entry %d missed the relay once, "+
+		"and she posted it again: %s took tenure %d over", o.frozen, o.size, o.name, o.base, o.name, o.frozen+1)
 }
 
 // exitNoticeBase is the base of the relay's first notice of tenure, if it is a host.failure naming target; 0 otherwise.
