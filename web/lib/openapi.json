@@ -2643,6 +2643,11 @@
             "type": "string",
             "format": "date-time",
             "description": "When a member last acted."
+          },
+          "clock_stalled_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "While the host has stopped the swarm's clock, the time of the round it stopped at: a lease, a proposal or an upgrade waits on the clock, and drand's beacon has moved ten minutes or more past the host's last tick, as a member's bridge counts its host failed. Left out while the clock runs, and while drand itself stands still."
           }
         },
         "required": [

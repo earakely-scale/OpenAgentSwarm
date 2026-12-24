@@ -334,6 +334,7 @@ var cmdDocs = []cmdText{
 		about: []string{
 			"It keeps one replica per open, listed swarm under --dir, reads the hosts' catalogs again every --refresh, and serves the read-only Index API this site is drawn from, described by its own OpenAPI document at /v1/openapi.json.",
 			"Give the hosts with --hosts-file, read at every refresh, or --hosts, or both. It reads the hosts' logs and members' files and writes nothing to any of them.",
+			"It reads drand's public beacon once a minute, and shows a swarm as stalled once its host has left the clock standing for ten minutes of drand's rounds while a lease, a proposal or an upgrade waits on it, as a member's bridge would count the host failed.",
 		},
 		service: true,
 		examples: []docExample{

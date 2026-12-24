@@ -289,6 +289,7 @@ var rfc3339 = map[string]bool{
 	"Challenge.opened": true, "Challenge.closes": true, "ChallengeConfirmation.at": true, "CasePanel.drawn_at": true,
 	"Retraction.at": true, "Replay.until": true, "Case.held_at": true, "HeldBy.since": true, "Held.since": true,
 	"Juror.since": true, "OpenAudit.due": true, "Audit.draw_at": true, "Audit.due": true, "AuditAnswer.at": true,
+	"Summary.clock_stalled_since": true,
 }
 
 var enums = map[string][]string{
@@ -805,6 +806,8 @@ var fieldDocs = map[string]string{
 	"Summary.entries":     "Entries in the swarm's log that the index has replayed.",
 	"Summary.followed":    "Whether the index follows the swarm's log and checks it as a member's bridge does. A password swarm isn't followed: only its catalog entry is public.",
 	"Summary.last_active": "When a member last acted.",
+
+	"Summary.clock_stalled_since": "While the host has stopped the swarm's clock, the time of the round it stopped at: a lease, a proposal or an upgrade waits on the clock, and drand's beacon has moved ten minutes or more past the host's last tick, as a member's bridge counts its host failed. Left out while the clock runs, and while drand itself stands still.",
 
 	"TaskCounts.open":         "Open: no one holds a claim, and any member may take it.",
 	"TaskCounts.claimed":      "In progress: a member holds a claim, which lapses unless renewed.",

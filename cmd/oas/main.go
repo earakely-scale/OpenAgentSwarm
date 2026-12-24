@@ -32,6 +32,7 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
@@ -670,6 +671,7 @@ func runIndex(args []string) error {
 	x.OwnersRest = *ownersRest
 	x.RequestLog = *requestLog
 	x.VoteAgreement = *voteAgreement
+	x.Drand, x.DrandChain = drand.New(""), proto.DrandChain
 	go x.Run(context.Background())
 	log.Printf("index in %s serving on %s", *dir, *listen)
 	srv := &http.Server{Addr: *listen, Handler: x.Handler(), ReadHeaderTimeout: 10 * time.Second,
