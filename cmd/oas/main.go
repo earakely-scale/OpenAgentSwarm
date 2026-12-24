@@ -2660,8 +2660,8 @@ func runMember(cmd string, args []string) error {
 	logFlag := fs.String("log", "", "challenge, audit fail: a file in the workspace holding your run's output")
 	headFlag := fs.String("head", "", "challenge, audit fail: the step's head commit, if the task has several steps")
 	var evidence multi
-	fs.Var(&evidence, "evidence", "challenge, audit, propose member.remove: under rules 7, a log entry it cites, by "+
-		"index or id (repeatable)")
+	fs.Var(&evidence, "evidence", "challenge, audit, propose member.remove or repo.reset: under rules 7, a log entry it "+
+		"cites, by index or id (repeatable)")
 	// Flags may come before or after positional arguments.
 	var pos []string
 	fs.Usage = func() { memberUsage(fs, cmd, pos) }

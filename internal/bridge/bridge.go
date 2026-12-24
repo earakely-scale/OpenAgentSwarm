@@ -3190,7 +3190,7 @@ func (b *Bridge) Proposals() []ProposalView {
 	for _, p := range b.st.Proposals {
 		v := ProposalView{Proposal: deepCopy(p), Next: b.proposalNextLocked(p)}
 		v.CanVote = p.TakesVotes() && slices.Contains(p.Electorate, b.cfg.Agent)
-		if p.Type == "member.remove" && len(p.Evidence) > 0 && b.st.RulesIn() >= 7 {
+		if (p.Type == "member.remove" || p.Type == "repo.reset") && len(p.Evidence) > 0 && b.st.RulesIn() >= 7 {
 			if rd == nil {
 				rd = b.entries.reader(&b.tree)
 			}

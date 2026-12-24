@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
@@ -284,7 +286,7 @@ func TestRules7GovernanceAndEvidenceThroughTheAPI(t *testing.T) {
 		{7, "member.remove", nil, "under rules 7 a member.remove names 1 to 10 entries of the log it is about"},
 		{7, "member.remove", strings.Fields("1 2 3 4 5 6 7 8 9 10 11"), "names 1 to 10 entries"},
 		{7, "member.remove", []string{"oops"}, `evidence "oops" is neither an entry's index nor its id`},
-		{7, "goal.set", []string{"1"}, "only a member.remove names evidence"},
+		{7, "goal.set", []string{"1"}, "only a member.remove or a repo.reset names evidence"},
 	} {
 		st.Rules = c.rules
 		code, msg := apiCall(t, b, "POST", "/propose", map[string]any{"type": c.typ, "value": "mallory",
@@ -299,6 +301,68 @@ func TestRules7GovernanceAndEvidenceThroughTheAPI(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "rules 7 brings governance; this swarm runs rules 6") {
 		t.Fatalf("the governance before rules 7: %s", rec.Body.Bytes())
 	}
+}
+
+// TestAResetCitesItsEvidence checks a rules-7 repo.reset's evidence through the bridge's own proposal path: up to 10
+// entries the replica holds, in the order named, or none, and refused as the rules refuse it (one not logged, one
+// twice, 11) and before rules 7; the proposal shows each entry it cites, as a removal's does.
+func TestAResetCitesItsEvidence(t *testing.T) {
+	st, r := reversalState()
+	b := reversalMember(st, r, "carol")
+	for i, text := range []string{"step 1 doesn't build", "nor on mine", "the same error"} {
+		m, err := proto.NewMessage("", map[string]any{"oas": "msg.post"}, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := proto.Sign(&m, proto.Meta{Author: "bob"}, proto.NewKey()); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(m)
+		b.entries.add(host.Entry{Index: int64(i), Message: raw}, 0)
+	}
+	st.Entries = 3
+	b.mu.Lock()
+	ev, err := b.proposalEvidenceLocked("repo.reset", []string{"2", "0"})
+	none, noneErr := b.proposalEvidenceLocked("repo.reset", nil)
+	b.mu.Unlock()
+	if err != nil || len(ev) != 2 || ev[0] != 2 || ev[1] != 0 {
+		t.Fatalf("a reset citing entries 2 and 0: %v %v", ev, err)
+	}
+	if none != nil || noneErr != nil {
+		t.Fatalf("a reset citing none: %v %v", none, noneErr)
+	}
+	for _, c := range []struct {
+		rules    int
+		evidence []string
+		want     string
+	}{
+		{7, []string{"3"}, "the log has entries 0 to 2"},
+		{7, []string{"1", "1"}, "evidence names entry 1 twice"},
+		{7, strings.Fields("0 1 2 3 4 5 6 7 8 9 10"), "a repo.reset names 0 to 10 entries"},
+		{6, []string{"1"}, "a repo.reset names evidence under rules 7, and this swarm runs rules 6"},
+	} {
+		st.Rules = c.rules
+		b.mu.Lock()
+		_, err := b.proposalEvidenceLocked("repo.reset", c.evidence)
+		b.mu.Unlock()
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("rules %d, a reset citing %v: %v, want %q", c.rules, c.evidence, err, c.want)
+		}
+	}
+	st.Rules = 7
+	st.Proposals["p-9"] = &state.Proposal{ID: "p-9", Type: "repo.reset", Value: "lib@0", Status: "open",
+		OpenedAt: 4990, Evidence: []int64{2, 0}}
+	for _, p := range b.Proposals() {
+		if p.ID != "p-9" {
+			continue
+		}
+		if len(p.EvidenceEntries) != 2 || p.EvidenceEntries[0].Index != 2 || p.EvidenceEntries[0].Author != "bob" ||
+			!strings.Contains(p.EvidenceEntries[1].Text, "step 1 doesn't build") {
+			t.Fatalf("the reset's evidence as the proposal shows it: %+v", p.EvidenceEntries)
+		}
+		return
+	}
+	t.Fatal("the reset isn't among the proposals")
 }
 
 // TestAReturnedStepNamesItsReplay checks the item a fair reset's returned step files for its worker: the bridge

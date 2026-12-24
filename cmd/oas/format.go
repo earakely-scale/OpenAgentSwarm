@@ -1261,7 +1261,7 @@ type proposalView struct {
 	Rule   string            `json:"rule"`
 	Next   string            `json:"next"`
 	// Under rules 7: why the rules wouldn't take this member's vote, its panel seat and the round it votes by, and a
-	// member.remove's evidence, members' words shown as data.
+	// case's evidence, members' words shown as data.
 	Refusal   string `json:"vote_refusal"`
 	PanelSeat int    `json:"panel_seat"`
 	VoteBy    uint64 `json:"vote_by_round"`

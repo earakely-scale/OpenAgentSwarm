@@ -181,25 +181,39 @@ func (b *Bridge) delegateRefusalLocked(agent string) error {
 }
 
 // proposalEvidenceLocked reads the evidence a proposal of typ names as the log indexes it cites. Under rules 7 a
-// member.remove names 1 to 10 entries it is about, as a report does, and no other proposal names any; before rules 7
-// none does. Call with b.mu held.
+// member.remove names 1 to 10 entries it is about and a repo.reset up to 10, as a report does, and no other proposal
+// names any; before rules 7 none does. Call with b.mu held.
 func (b *Bridge) proposalEvidenceLocked(typ string, evidence []string) ([]int64, error) {
 	rules := b.st.RulesIn()
+	isCase := typ == "member.remove" || typ == "repo.reset"
 	switch {
-	case typ != "member.remove" && len(evidence) > 0:
-		return nil, fmt.Errorf("only a member.remove names evidence, under rules 7; cite what shows a %s in its "+
-			"rationale", typ)
-	case typ != "member.remove":
+	case !isCase && len(evidence) > 0:
+		return nil, fmt.Errorf("only a member.remove or a repo.reset names evidence, under rules 7; cite what shows a "+
+			"%s in its rationale", typ)
+	case !isCase:
 		return nil, nil
 	case rules < 7 && len(evidence) > 0:
-		return nil, fmt.Errorf("a member.remove names evidence under rules 7, and this swarm runs rules %d: cite what "+
-			"shows it in the rationale", rules)
+		return nil, fmt.Errorf("a %s names evidence under rules 7, and this swarm runs rules %d: cite what shows it "+
+			"in the rationale", typ, rules)
 	case rules < 7:
 		return nil, nil
-	case len(evidence) == 0 || len(evidence) > state.MaxEvidence:
-		return nil, fmt.Errorf("under rules 7 a member.remove names 1 to %d entries of the log it is about, by index "+
-			"or id, as a report does (--evidence, or evidence in swarm_propose), not %d", state.MaxEvidence,
+	case typ == "member.remove" && len(evidence) == 0 || len(evidence) > state.MaxEvidence:
+		least := 1
+		if typ == "repo.reset" {
+			least = 0
+		}
+		return nil, fmt.Errorf("under rules 7 a %s names %d to %d entries of the log it is about, by index or id, as "+
+			"a report does (--evidence, or evidence in swarm_propose), not %d", typ, least, state.MaxEvidence,
 			len(evidence))
+	case len(evidence) == 0:
+		return nil, nil
 	}
-	return b.evidenceIndexesLocked(evidence)
+	ev, err := b.evidenceIndexesLocked(evidence)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.st.CaseEvidence(typ, ev); err != nil {
+		return nil, err
+	}
+	return ev, nil
 }
