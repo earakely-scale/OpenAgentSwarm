@@ -23,6 +23,7 @@ a late winner, a hand-back to the outgoing host, and the alarm.
 | A member's exit notice ahead of a handoff, and the alarm it raises | **Broke**: the stalled-handoff alarm blamed the incoming member and told voters to drop it, for another member's notice | The alarm names the notice's author when an exit notice came first | `TestAnExitAheadOfAHandoffIsNotTheIncomingMembers` |
 | A relay that answers reads and refuses every post, and the alarm it raises | **Broke**: every bridge blamed the incoming member and told voters to drop it, while the relay refused its `host.move` and every exit | A relay that refused a bridge's last three posts in the tenure for their proofs (401, 409), none taken since, holds the handoff up: the alarm names it and its refusal; outside a handoff a `RELAY` alarm does | `TestARelayThatRefusesPostsHoldsAHandoffUp`, `TestCommitteeBlamesARelayThatRefusesPosts` |
 | A skip past a late winner whose target logs no tick | **Broke**: the relay, following the late winner, refused every proof of the skip's log | A tick of the host before the winner, before the frozen log, passes for that skip | `TestRelayFollowsASkipPastALateWinnerWithoutATick` |
+| The same skip once the relay verified the late winner's ticks | **Broke**: the winner's ticks, which the skip drops, left every proof of the skip's log more than `max_proof_lag` behind; the relay refused them as stale, the members' next exit moved past them, and the swarm froze for good | A proof of the skip's log is fresh against the newest tick the relay verified before it followed the winner (`Prior`) | `TestRelayFollowsASkipPastALateWinnersTermWithoutATick` |
 | A member's `host.failure` posted before the incoming member's `host.move` | Held, at a cost: the handoff becomes an exit | First notice decides; members sign once the handoff stalls | analysis below |
 | A leader that reorders or censors within its epoch | Held, as designed | It orders what it logs, as any host does; what it leaves out the next leader logs first, in the relay's order, and one that doesn't is caught at once | the committee's forced-inclusion tests |
 | A hand-back to the outgoing host with no quorum | Held | The rules take a hand-back only with the exit quorum | `handoff/the outgoing host needs signatures` |
@@ -214,6 +215,14 @@ the relay refused (`TestRelayFollowsASkipPastALateWinnerWithoutATick`): it would
 
 **Fix** (relay). For a decision whose base is the one the followed tenure began at, which only such a skip has, a tick
 before it signed by the host before the winner (the relay's `Prior`) passes.
+
+**Then.** The relay had verified the winner's ticks before the members moved on, and those ticks, which the skip drops,
+were newer than the frozen log's last by more than a proof may trail. Every proof of the skip's log was stale; the
+members, ending on no tick of the skip's, exited it to the next standby, whose proofs the relay refused as a tenure it
+didn't follow (`TestRelayFollowsASkipPastALateWinnersTermWithoutATick`). Nothing could move it after that.
+
+**Fix** (relay). `Prior` keeps the newest tick the relay verified before it followed the winner, and a proof of the
+skip's log is fresh against that tick rather than the winner's.
 
 ## What held, and at what cost
 

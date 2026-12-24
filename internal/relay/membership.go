@@ -332,10 +332,13 @@ func (t *trust) decidedUpTo() int {
 }
 
 // prior is the host before a handoff's winner the relay followed, and its log's origin: an exit that skips the
-// winner's tenure starts from the frozen log that host signed.
+// winner's tenure starts from the frozen log that host signed. Newest is the newest tick the relay verified before it
+// followed the winner, the freshness of a proof of that skip's log (check): the winner's ticks, which the skip drops,
+// may be newer than the skip's log's own by more than a proof may trail.
 type prior struct {
-	Key    string `json:"key"`
-	Origin string `json:"origin"`
+	Key    string  `json:"key"`
+	Origin string  `json:"origin"`
+	Newest *Anchor `json:"newest,omitempty"`
 }
 
 // lostExit is the decision of the next tenure that the relay took the swarm up with as the replacement of a lost relay,
@@ -531,10 +534,18 @@ func (r *Relay) check(t trust, cached *seenKey, swarm string, meta proto.Meta, k
 	if err != nil {
 		return nil, err
 	}
-	if !fresh(v.anchor.Round) {
+	since := t.Newest
+	if d := v.succeeds; d != nil && t.Prior != nil && t.Prior.Newest != nil && t.Base != nil &&
+		d.Base.Size <= t.Base.Size && t.Newest != nil && t.Newest.Tick >= d.Base.Size {
+		// A proof of the log of a skip of the handoff's winner the relay follows, once it verified a tick of the
+		// winner's: the skip starts from the frozen log and drops the winner's ticks, so the proof trails the newest
+		// tick the relay verified before it followed the winner.
+		since = t.Prior.Newest
+	}
+	if since != nil && v.anchor.Round+lag < since.Round {
 		return nil, fmt.Errorf("%w: the proof is against a tick at round %d, and the relay has verified the swarm "+
 			"up to round %d; send one against a tick at round %d or later", ErrNeedProof, v.anchor.Round,
-			t.Newest.Round, t.Newest.Round-lag)
+			since.Round, since.Round-lag)
 	}
 	return v, nil
 }
@@ -1270,7 +1281,7 @@ func (t *trust) follow(d *decision, swarm string, relays policyRelays, me string
 	var after *decision
 	var before *prior
 	if d.same(t.Decided) && d.Handoff {
-		before, after = &prior{Key: t.hostKey, Origin: t.Origin}, t.Skip
+		before, after = &prior{Key: t.hostKey, Origin: t.Origin, Newest: t.Newest}, t.Skip
 	}
 	// The relay the takeover leaves the swarm on is the replacement's, else by the policy at the decision's base, when
 	// its notice's post proved it: the proof's tick may be from before an earlier takeover that made this relay the
