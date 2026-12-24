@@ -218,7 +218,7 @@ func (x *exitRig) exitAt(base int64, root [32]byte) ExitCert {
 			}
 		}
 	})
-	if _, err := x.next.Import(x.handle, seq, exit); err != nil {
+	if _, err := x.next.Import(context.Background(), x.handle, seq, exit); err != nil {
 		t.Fatalf("the standby's import: %v", err)
 	}
 	return ExitCert{Statement: st, Signatures: []proto.Message{sig}}
