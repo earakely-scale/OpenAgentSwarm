@@ -592,7 +592,7 @@ func (s *Standby) promote(ctx context.Context, c *copyOf) error {
 			return nil
 		}
 		_, _, _, handoff, _ := c.b.Hosting()
-		if err := s.importSwarm(c, *cert, handle); err != nil {
+		if err := s.importSwarm(ctx, c, *cert, handle); err != nil {
 			return err
 		}
 		tenure = int64(cert.Statement.Tenure)
@@ -634,7 +634,7 @@ func (s *Standby) promote(ctx context.Context, c *copyOf) error {
 // importSwarm carries the copy up to the exit's base, checked against the base's root, into the standby's host, with
 // the certificate as the first entry of the new tenure under the standby's own key. The copy streams from the
 // bridge's entries.jsonl into the host's folder, so a long log is never in memory whole.
-func (s *Standby) importSwarm(c *copyOf, cert bridge.ExitCert, handle string) error {
+func (s *Standby) importSwarm(ctx context.Context, c *copyOf, cert bridge.ExitCert, handle string) error {
 	x := cert.Statement
 	sigs := make([]json.RawMessage, 0, len(cert.Signatures))
 	for _, m := range cert.Signatures {
@@ -650,7 +650,7 @@ func (s *Standby) importSwarm(c *copyOf, cert bridge.ExitCert, handle string) er
 	// at, which starts the new host's term.
 	if _, _, committee, handoff, moving := c.b.Hosting(); committee &&
 		!(handoff != nil && moving != nil && *moving == x.Target && len(cert.Signatures) == 0) {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		b, err := s.Host.Beacon(ctx)
 		cancel()
 		if err != nil {
@@ -665,7 +665,7 @@ func (s *Standby) importSwarm(c *copyOf, cert bridge.ExitCert, handle string) er
 	if err := proto.Sign(&m, proto.Meta{Swarm: x.Swarm, Author: s.Name, N: 1}, s.key); err != nil {
 		return err
 	}
-	_, err = s.Host.Import(handle, c.b.EntriesUpTo(x.BaseSize), m)
+	_, err = s.Host.Import(ctx, handle, c.b.EntriesUpTo(x.BaseSize), m)
 	return err
 }
 

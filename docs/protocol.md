@@ -2138,7 +2138,9 @@ Until then it serves that tenure's log, past the base of an exit that left it to
 base takes entries from the exit's host from then on, never again from the host it left.
 A standby's host holds every swarm it loads at start, logging nothing there, until the standby's copy has read the
 relay (or a minute has passed with the relay unreachable); if the copy holds an exit certificate of a later tenure
-naming another member, the standby stops serving the tenure it held.
+naming another member, the standby stops serving the tenure it held. A standby stopped while it took a tenure over,
+the tenure it froze retired and the next one not yet moved into place, comes back serving neither: once its copy reads
+the exit certificate from the relay again, or claims the move again there, it takes the tenure over from the start.
 
 **Following missed tenures.** Under rules 5, a bridge whose next tenure's decided target doesn't serve the swarm (it
 handed the swarm on since) asks each committee member, its host at `/s/<handle>` and its copy at
