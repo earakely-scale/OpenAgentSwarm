@@ -44,7 +44,9 @@ const floorHow = "A member who may challenge the step (not its worker or reviewe
 	"challenge's command in its clone of the repository (swarm_repo_sync), which exits 1, with its output in the " +
 	"workspace file the challenge's log names, then files it with swarm_challenge (oas challenge <task> " +
 	"<file>:<first>-<last> --exit 1 --log <file> -- <command>). Members' bridges re-run it on the step's head with " +
-	"the floor's paths as its base had them, and exit 1 as it does. Voters can also drop the step with repo.reset"
+	"the floor's paths as its base had them, and exit 1 as it does. A retraction opens a repair task, whose undo " +
+	"changes the floor back and so takes the people's checker.permit for the repair, and a person's accept, as any " +
+	"change to the floor does. Voters can also drop the step, with no repair, by repo.reset"
 
 // floorChallenge drafts the challenge of step, which changed the checker floor's paths among changed: git diff of
 // them from the step's base to its head, which exits 1 since they differ, naming line 1 of the first of them the head

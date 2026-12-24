@@ -150,6 +150,57 @@ func TestFloor7RefusesTheFloorWithoutAPermit(t *testing.T) {
 	}
 }
 
+// TestFloor7ARepairOfTheFloorTakesAPermit checks the refusal of a repair task's submission that changes the floor, as
+// the undo of a retracted step that changed it does: the floor's refusal, to the agent and the person alike, in words
+// of its own that name the retracted task and the person's command and don't ask the reviewer to send it back; and with
+// the people's permit for the repair, the person's accept goes through.
+func TestFloor7ARepairOfTheFloorTakesAPermit(t *testing.T) {
+	floorSlow(t)
+	noSandbox(t)
+	repo := newCodeRepo(t, floorFiles())
+	b := repo.reviewer()
+	onFloor(b, "docs")
+	ctx := context.Background()
+	b.submitForTest("t-r", repo.change(map[string]*string{"docs/RULES.md": ptr("# rules\n")}, "undo"))
+	b.mu.Lock()
+	b.st.Tasks["t-r"].Repairs, b.st.Tasks["t-r"].Title = "t-1", "Repair: undo t-1"
+	b.mu.Unlock()
+	repair, _ := b.Task("t-r")
+	rev, tr := verified(t, b, repair)
+	if got := protectedOf(tr); got != "docs/RULES.md:modified:floor" {
+		t.Fatalf("the repair's report: %q", got)
+	}
+	for _, person := range []bool{false, true} {
+		err := b.trustRefusal(ctx, repair, rev, person)
+		if err == nil {
+			t.Fatalf("the repair's floor change accepted with no permit (person %v)", person)
+		}
+		for _, want := range []string{"won't accept t-r yet", "no checker.permit for t-r has applied",
+			"t-r is the repair of t-1", "don't send it back", "oas review t-r accept --accept-protected",
+			`oas propose checker.permit '{"repo":"lib","task":"t-r"}' --rationale`} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("person %v: the refusal doesn't say %q: %v", person, want, err)
+			}
+		}
+		for _, peer := range []string{"docs/", "RULES", "undo t-1"} {
+			if strings.Contains(err.Error(), peer) {
+				t.Errorf("person %v: the refusal quotes the submission or its title (%q): %v", person, peer, err)
+			}
+		}
+	}
+	b.mu.Lock()
+	b.st.Repos["lib"].Permits = []state.Permit{{Task: "t-r", Proposal: "p-undo"}}
+	b.mu.Unlock()
+	repair, _ = b.Task("t-r")
+	rev, _ = verified(t, b, repair)
+	if err := b.trustRefusal(ctx, repair, rev, false); err == nil || !strings.Contains(err.Error(), "p-undo") {
+		t.Fatalf("an agent's accept of the permitted repair: %v", err)
+	}
+	if err := b.trustRefusal(ctx, repair, rev, true); err != nil {
+		t.Fatalf("the person's accept of the permitted repair: %v", err)
+	}
+}
+
 // TestFloor7WithoutADeclaration checks a repository that declares no check but whose floor the people keep: a
 // submission outside the floor reviews as before, with no report and nothing run, and one that changes the floor is
 // reported, with no check run, and refused.

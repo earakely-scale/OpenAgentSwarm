@@ -615,8 +615,10 @@ func (b *Bridge) passEvidence(ctx context.Context, in AuditIn, thread string,
 		return nil, "", err
 	}
 	if ev.Index < 0 {
-		return nil, "", fmt.Errorf("your bridge's re-run of the check went to the relay (%s): pass once the next "+
-			"host has logged it, citing entry %s with evidence", ev.Relayed, ev.ID)
+		return nil, "", fmt.Errorf("your bridge's re-run of the check went to the relay (%s), and a pass cites it "+
+			"by log index, so it can't go until a host logs it: pass again, the same way, once the swarm has a host "+
+			"(oas status, swarm_status). Your bridge posts its re-run again and cites that one; the relayed one, "+
+			"entry %s, if a host logs it too, is cited by nothing, which the rules allow", ev.Relayed, ev.ID)
 	}
 	said = fmt.Sprintf("citing your bridge's re-run of the step's check (entry %d: it exited 0)", ev.Index)
 	if len(more) > 0 {
