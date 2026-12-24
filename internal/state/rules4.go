@@ -1166,7 +1166,7 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 			return "", err
 		}
 	}
-	proposerSigned, err := s.openOK7(mem, typ, value, rationale, ps)
+	proposerSigned, err := s.openOK7(mem, typ, value, rationale, ev, ps)
 	if err != nil {
 		return "", err
 	}

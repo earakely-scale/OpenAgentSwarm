@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+
+	sumtlog "golang.org/x/mod/sumdb/tlog"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/fed"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -27,10 +30,11 @@ const PersonMinRules = 4
 // own reading of the swarm, not its agent's (docs/governance/constitutional.md, "The signing flow"): the checkpoint
 // they prove against, the anchor leaves that name the swarm's keys, the leaves PersonLeaves names, for a proposal
 // proposals/<id> and the proposal.create entry that opened it, and the leaves its change writes (PersonContext), the
-// genesis, and the handovers after the request's since, so the device follows the swarm's keys from its genesis as a
-// child's bridge follows its parent. It holds the swarm's state and an entry's bytes, so it is served as the state and
-// the entries are: to anyone for an open swarm, and only to a signed-in member for one that takes a password, which a
-// device, holding no member key, can't read.
+// genesis, the handovers after the request's since, so the device follows the swarm's keys from its genesis as a
+// child's bridge follows its parent, and the entries a proposal about to be signed cites as its evidence, each with the
+// proof that the checkpoint's log holds it. It holds the swarm's state and an entry's bytes, so it is served as the
+// state and the entries are: to anyone for an open swarm, and only to a signed-in member for one that takes a
+// password, which a device, holding no member key, can't read.
 type PersonRecord struct {
 	Checkpoint string        `json:"checkpoint"`
 	Leaves     []fed.Leaf    `json:"leaves"`
@@ -38,6 +42,34 @@ type PersonRecord struct {
 	Entry      *Entry        `json:"entry,omitempty"`
 	Genesis    proto.Message `json:"genesis"`
 	Handovers  []Handover    `json:"handovers,omitempty"`
+	Evidence   []ProvedEntry `json:"evidence,omitempty"`
+}
+
+// ProvedEntry is a log entry with the RFC 6962 proof that the log of the record's checkpoint holds it at its index.
+type ProvedEntry struct {
+	Entry
+	Inclusion sumtlog.RecordProof `json:"inclusion"`
+}
+
+// personEvidence reads a person record's evidence query: log indexes, comma-separated, at most state.MaxEvidence,
+// each below size, the checkpoint's.
+func personEvidence(q string, size int64) ([]int64, error) {
+	if q == "" {
+		return nil, nil
+	}
+	parts := strings.Split(q, ",")
+	if len(parts) > state.MaxEvidence {
+		return nil, fmt.Errorf("evidence names at most %d entries here, not %d", state.MaxEvidence, len(parts))
+	}
+	out := make([]int64, 0, len(parts))
+	for _, p := range parts {
+		i, err := strconv.ParseInt(p, 10, 64)
+		if err != nil || i < 0 || i >= size || strconv.FormatInt(i, 10) != p {
+			return nil, fmt.Errorf("evidence %q isn't an entry of the log the checkpoint covers, 0 to %d", p, size-1)
+		}
+		out = append(out, i)
+	}
+	return out, nil
 }
 
 // PersonContext are the leaves a change of typ to value writes, beyond PersonLeaves and the anchor leaves, for a
@@ -142,9 +174,9 @@ func GenesisKeys(g proto.Message, swarm string) (fed.Keys, error) {
 }
 
 // person serves PersonRecord for the proposal the query names, or for a change it names by type and value, which
-// oas person propose shows before the proposal exists. It has the host sign a checkpoint first, as GET checkpoint
-// does, so a proposal opened a moment ago is in the map it proves against; a swarm the host handed on (Retire) is
-// served as it stood.
+// oas person propose shows before the proposal exists, with the entries it cites (evidence). It has the host sign a
+// checkpoint first, as GET checkpoint does, so a proposal opened a moment ago is in the map it proves against; a swarm
+// the host handed on (Retire) is served as it stood.
 func (h *Host) person(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	q := r.URL.Query()
 	id, typ, value := q.Get("proposal"), q.Get("type"), q.Get("value")
@@ -159,7 +191,25 @@ func (h *Host) person(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	if !ok {
 		return
 	}
+	ev, err := personEvidence(q.Get("evidence"), k.m.Size)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	out := PersonRecord{Checkpoint: string(k.note), Handovers: hos}
+	for _, i := range ev {
+		e, err := s.entry(i)
+		if err == nil {
+			var proof sumtlog.RecordProof
+			if proof, err = s.log.InclusionProof(k.m.Size, i); err == nil {
+				out.Evidence = append(out.Evidence, ProvedEntry{Entry: e, Inclusion: proof})
+			}
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
 	for _, key := range fed.AnchorLeaves {
 		out.Leaves = append(out.Leaves, leafOf(k.m.Prove(key)))
 	}

@@ -3474,7 +3474,7 @@ class State:
             self.case_filing(m, typ, reconfirms, ev or [], index)
         if self.constitutional_type(typ):
             self.can_open7(m, reconfirms)
-        proposer_signed = self.open_ok7(m, typ, value, rationale, ps)
+        proposer_signed = self.open_ok7(m, typ, value, rationale, ev, ps)
         self.no_identical(typ, value)
         pid = "p-" + eid[7:17]
         p = self.new_proposal(pid, typ, value, rationale, m, eid)
@@ -4836,9 +4836,12 @@ class State:
                 "proposal": p["id"], "entry": p["thread"], "type": p["type"], "value": p["value"], "choice": choice,
                 "round": rnd}
 
-    def proposal_statement(self, principal, typ, value, rationale, rnd):
+    def proposal_statement(self, principal, typ, value, rationale, ev, rnd):
+        """A proposal.create's statement: its evidence the log indexes the action cites, in its order, left out when
+        it cites none."""
         return {"kind": "proposal.create", "swarm": self.swarm, "rules": person.STATEMENT_RULES,
-                "principal": principal, "type": typ, "value": value, "rationale": rationale, "round": rnd}
+                "principal": principal, "type": typ, "value": value, "rationale": rationale, "evidence": ev or [],
+                "round": rnd}
 
     def person_signed(self, m, stmt, ps):
         """Checks ps over stmt against the key bound to m's principal now; returns the key's fingerprint."""
@@ -4951,14 +4954,14 @@ class State:
             if t["draw"] is not None:
                 t["draw"]["withheld"] = withheld
 
-    def open_ok7(self, m, typ, value, rationale, ps):
+    def open_ok7(self, m, typ, value, rationale, ev, ps):
         if self.rules_in() < 7:
             return False
         if ps is None:
             if self.constitutional_type(typ):
                 raise rule("a constitutional proposal opens only with its proposer's person signature (person_sig)")
             return False
-        self.person_signed(m, self.proposal_statement(m["principal"], typ, value, rationale, ps["round"]), ps)
+        self.person_signed(m, self.proposal_statement(m["principal"], typ, value, rationale, ev, ps["round"]), ps)
         return True
 
     def vote_ok7(self, m, p, choice, ps):

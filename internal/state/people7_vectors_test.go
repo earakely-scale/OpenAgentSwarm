@@ -513,7 +513,7 @@ func (w *pw) proposeErr(a *actor, typ, value string, extra ...map[string]any) er
 // proposeSigned is proposeErr with a person_sig by the key bound to a's principal, over the statement of the change at
 // the swarm's round.
 func (w *pw) proposeSigned(a *actor, typ, value string) error {
-	st := person.ProposalStatement(w.st.SwarmID, w.principal(a), typ, value, "because", w.st.Round)
+	st := person.ProposalStatement(w.st.SwarmID, w.principal(a), typ, value, "because", nil, w.st.Round)
 	return w.proposeErr(a, typ, value, map[string]any{"person_sig": personSig(w.keys[w.principal(a)], st)})
 }
 

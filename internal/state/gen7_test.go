@@ -322,7 +322,7 @@ func (g *gen) signedProposal(a *gActor, typ, value, rationale string) bool {
 		"rationale": rationale}
 	if m := g.st.Members[a.id]; m != nil {
 		if ps := g.personSig(m.Principal, g.st.ProposalSigStatement(m.Principal, typ, value, rationale,
-			g.st.Round)); ps != nil {
+			nil, g.st.Round)); ps != nil {
 			act["person_sig"] = ps
 		}
 	}
@@ -357,6 +357,15 @@ func (g *gen) randomRemoval7(a *gActor) {
 // personSig is the person_sig of principal's statement st, mostly by the key bound to principal now; else by a key
 // the generator minted, missing, or naming another round than the one signed. It returns nil for none.
 func (g *gen) personSig(principal string, st person.Statement) any {
+	k, ok := g.personSigner(principal)
+	if !ok {
+		return nil
+	}
+	return signedAs(k, st, g.chance(0.03))
+}
+
+// personSigner is the key personSig signs principal's statement with, or false for none.
+func (g *gen) personSigner(principal string) (persontest.Signer, bool) {
 	k := persontest.Signer{}
 	if b := g.st.People[principal]; b != nil && b.Key != "" {
 		k = g.signerOf(b.Key)
@@ -365,13 +374,15 @@ func (g *gen) personSig(principal string, st person.Statement) any {
 	case g.chance(0.04) && g.people != nil && len(g.people.minted) > 0:
 		k = pick(g, g.people.minted)
 	case g.chance(0.04):
-		return nil
+		return persontest.Signer{}, false
 	}
-	if k.Priv == nil {
-		return nil
-	}
+	return k, k.Priv != nil
+}
+
+// signedAs is k's person_sig of st, naming the round after the one signed when late.
+func signedAs(k persontest.Signer, st person.Statement, late bool) map[string]any {
 	ps := asAction(person.PersonSig{Round: st.Round, Sig: k.SignStatement(st)})
-	if g.chance(0.03) {
+	if late {
 		ps["round"] = st.Round + 1
 	}
 	return ps
@@ -556,7 +567,7 @@ func (g *gen) randomUnbind(a *gActor) {
 	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "person.unbind",
 		"value": q}, "rationale": "their keys are lost"}
 	if m := g.st.Members[a.id]; m != nil {
-		st := g.st.ProposalSigStatement(m.Principal, "person.unbind", q, "their keys are lost", g.st.Round)
+		st := g.st.ProposalSigStatement(m.Principal, "person.unbind", q, "their keys are lost", nil, g.st.Round)
 		if ps := g.personSig(m.Principal, st); ps != nil {
 			act["person_sig"] = ps
 		}
@@ -653,7 +664,7 @@ func (g *gen) randomGovernance(a *gActor) {
 	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "governance.set",
 		"value": value}, "rationale": "our governance"}
 	if m := g.st.Members[a.id]; m != nil {
-		st := g.st.ProposalSigStatement(m.Principal, "governance.set", value, "our governance", g.st.Round)
+		st := g.st.ProposalSigStatement(m.Principal, "governance.set", value, "our governance", nil, g.st.Round)
 		if ps := g.personSig(m.Principal, st); ps != nil {
 			act["person_sig"] = ps
 		}
@@ -834,16 +845,19 @@ func (g *gen) randomSignedProposal(a *gActor) {
 	if g.chance(0.1) && round > PersonSigRounds {
 		round -= PersonSigRounds + 1
 	}
-	st := g.st.ProposalSigStatement(m.Principal, typ, value, "signed", round)
-	ps := g.personSig(m.Principal, st)
-	if ps == nil {
+	k, ok := g.personSigner(m.Principal)
+	if !ok {
 		return
 	}
+	late := g.chance(0.03)
 	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": value},
-		"rationale": "signed", "person_sig": ps}
-	if typ == "member.remove" {
-		act["evidence"] = []int64{int64(g.r.IntN(len(g.log)))}
+		"rationale": "signed"}
+	var ev []int64
+	if typ == "member.remove" { // drawn after the signer, as the generator always drew it, and signed with the rest
+		ev = []int64{int64(g.r.IntN(len(g.log)))}
+		act["evidence"] = ev
 	}
+	act["person_sig"] = signedAs(k, g.st.ProposalSigStatement(m.Principal, typ, value, "signed", ev, round), late)
 	if g.send(a, act, "") == nil {
 		g.reached["person_sig: a signed proposal of another type"] = true
 	}

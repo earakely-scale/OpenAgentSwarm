@@ -117,7 +117,7 @@ func TestAnAuditorThroughTheHost(t *testing.T) {
 	r0 := fb.State().Round
 	open := person.SigLine{Kind: person.KindProposal, Swarm: id, Principal: fp, Type: "governance.set", Value: value,
 		Rationale: why, Round: r0}
-	open.Sig = root.SignStatement(person.ProposalStatement(id, fp, "governance.set", value, why, r0))
+	open.Sig = root.SignStatement(person.ProposalStatement(id, fp, "governance.set", value, why, nil, r0))
 	var opened struct {
 		Proposal string `json:"proposal"`
 	}

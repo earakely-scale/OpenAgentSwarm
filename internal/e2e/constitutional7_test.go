@@ -82,7 +82,7 @@ func TestConstitutionalVoteThroughTheHost(t *testing.T) {
 	const why = "carol's person has lost the key's device"
 	open := person.SigLine{Kind: person.KindProposal, Swarm: id, Principal: fp, Type: "person.unbind", Value: cp,
 		Rationale: why, Round: r0}
-	open.Sig = root.SignStatement(person.ProposalStatement(id, fp, "person.unbind", cp, why, r0))
+	open.Sig = root.SignStatement(person.ProposalStatement(id, fp, "person.unbind", cp, why, nil, r0))
 	var opened struct {
 		ID       string `json:"id"`
 		Proposal string `json:"proposal"`

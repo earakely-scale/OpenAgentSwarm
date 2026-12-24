@@ -69,7 +69,7 @@ func TestChaosSendRawPastTheBridge(t *testing.T) {
 	r0 := fb.State().Round
 	open := person.SigLine{Kind: person.KindProposal, Swarm: id, Principal: fp, Type: "juror.seat", Value: seat,
 		Rationale: why, Round: r0}
-	open.Sig = root.SignStatement(person.ProposalStatement(id, fp, "juror.seat", seat, why, r0))
+	open.Sig = root.SignStatement(person.ProposalStatement(id, fp, "juror.seat", seat, why, nil, r0))
 	var opened struct {
 		Proposal string `json:"proposal"`
 	}

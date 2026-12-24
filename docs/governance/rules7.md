@@ -589,13 +589,14 @@ each wake carrying how to decide. A reviewer's bridge fails a repair that keeps 
 that step wrote it, and the retracted worker's principal's bridges neither offer nor send a claim or submission of
 the task or its repair. Bridges send a challenge only of a code task, since a challenge of other work names no
 command anyone re-runs. Under rules 7 a bridge sends a `member.remove` only with 1 to 10 entries of `evidence`, as the
-rules require; a person's signed proposal can't carry evidence yet, so `oas propose --sign --evidence` is refused and
-a person doesn't sign a removal. Governance is set as any constitutional change is, `oas propose
-governance.set` handed to the people's devices; `oas governance` and `swarm_governance` only read it. Bridges already
-resubmitted a fair reset's returned steps as they do after any head move; the returned worker's item now says when
-the step's credit goes back. Juror mode and holds came next ([the client's jurors, panels and
-holds](#the-state-machine-of-a-case)), then the auditor's client ([below](#audits-and-auditors)); the site's governance
-page waits for its own piece.
+rules require; a person signs a removal with its evidence, which their statement carries in the action's order, and
+`oas propose --sign --evidence` hands the evidence to the person's device, whose `oas person propose` reads each entry
+from the host, proved in its checkpoint's log, and shows it before the person signs. Governance is set as any
+constitutional change is, `oas propose governance.set` handed to the people's devices; `oas governance` and
+`swarm_governance` only read it. Bridges already resubmitted a fair reset's returned steps as they do after any head
+move; the returned worker's item now says when the step's credit goes back. Juror mode and holds came next ([the
+client's jurors, panels and holds](#the-state-machine-of-a-case)), then the auditor's client
+([below](#audits-and-auditors)); the site's governance page waits for its own piece.
 
 ## Audits and auditors
 
@@ -873,8 +874,9 @@ answers each need below. Rules 7 needs these of it:
    split suggests; rules 7 doesn't need them.
 2. **A signature every replica verifies.** A constitutional proposal and each vote on it count only with a signature
    by a key the state binds to the voting principal as its person's, over a statement of the action that names the
-   swarm, the rules version, the principal and, for a vote, the proposal's full entry id, the change and the choice, so
-   that no signature counts in another swarm or for another proposal. An agent's key alone never makes one count, and
+   swarm, the rules version, the principal, for a proposal the change, its rationale and the evidence a case cites, in
+   the action's order, and for a vote the proposal's full entry id, the change and the choice, so that no signature
+   counts in another swarm, for another proposal or for other evidence. An agent's key alone never makes one count, and
    an agent never holds the person key.
 3. **Who votes.** One vote per principal, from principals with a person key that would sit in a rules-5 `policy.set`
    (vouched while vouching is on, with tenure). Agents can't add people: a principal's first person key is admitted by

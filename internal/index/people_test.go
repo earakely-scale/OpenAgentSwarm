@@ -307,7 +307,7 @@ func TestPeopleSignaturesCountOverTheirStatement(t *testing.T) {
 		act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": p.Type, "value": value},
 			"rationale": p.Rationale}
 		if proposerSig {
-			stmt := person.ProposalStatement(st.SwarmID, pr("founder"), p.Type, value, p.Rationale, st.Round)
+			stmt := person.ProposalStatement(st.SwarmID, pr("founder"), p.Type, value, p.Rationale, nil, st.Round)
 			act["person_sig"] = map[string]any{"round": st.Round, "sig": keys["founder"].SignStatement(stmt)}
 		}
 		raw, _ := json.Marshal(act)
@@ -506,7 +506,7 @@ func TestPeopleFromALog(t *testing.T) {
 			"rationale": "The people decide."}
 		if signed {
 			round := bs["founder"].Shared().Round
-			stmt := person.ProposalStatement(r.id, pr("founder"), "goal.set", value, "The people decide.", round)
+			stmt := person.ProposalStatement(r.id, pr("founder"), "goal.set", value, "The people decide.", nil, round)
 			act["person_sig"] = map[string]any{"round": round, "sig": keys["founder"].SignStatement(stmt)}
 		}
 		res := send("founder", act)
@@ -721,14 +721,19 @@ func TestPeopleTallyFollowsTheRulesUnderRules7(t *testing.T) {
 	fp := func(id string) string { return keys[id].Key.Fingerprint() }
 	now := st.Round
 	electorate := []string{"alice", "bob", "carol", "dave", "erin", "founder"}
-	open := func(thread, typ, rule string) *state.Proposal {
+	open := func(thread, typ, rule string, ev ...int64) *state.Proposal {
 		n++
 		p := &state.Proposal{ID: state.ShortID("p-", thread), Type: typ, Rule: rule, Value: "v", Rationale: "Why not.",
-			Thread: thread, Proposer: "founder", Electorate: electorate, Votes: map[string]string{}, Status: "open"}
+			Thread: thread, Proposer: "founder", Electorate: electorate, Votes: map[string]string{}, Status: "open",
+			Evidence: ev}
 		st.Proposals[p.ID] = p
-		stmt := person.ProposalStatement(st.SwarmID, pr("founder"), p.Type, p.Value, p.Rationale, now)
-		raw, _ := json.Marshal(map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": "v"},
-			"rationale": p.Rationale, "person_sig": map[string]any{"round": now, "sig": keys["founder"].SignStatement(stmt)}})
+		stmt := person.ProposalStatement(st.SwarmID, pr("founder"), p.Type, p.Value, p.Rationale, p.Evidence, now)
+		act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": "v"},
+			"rationale": p.Rationale, "person_sig": map[string]any{"round": now, "sig": keys["founder"].SignStatement(stmt)}}
+		if len(ev) > 0 {
+			act["evidence"] = ev
+		}
+		raw, _ := json.Marshal(act)
 		a.opened(st, n, thread, "founder", raw)
 		return p
 	}
@@ -834,6 +839,19 @@ func TestPeopleTallyFollowsTheRulesUnderRules7(t *testing.T) {
 	}
 	if got := logged(goal); slices.Contains(got, "proposal.create founder") {
 		t.Fatalf("a proposer signature its state doesn't hold is logged: %v", got)
+	}
+
+	// A rules-7 removal's proposer signs the evidence it cites with its change: the index counts the signature over
+	// the statement with the proposal's evidence, in its order, and logs that statement.
+	removal := open("sha256:"+strings.Repeat("9", 64), "member.remove", "", 12, 3)
+	removal.ProposerSigned = true
+	if got := logged(removal); !slices.Contains(got, "proposal.create founder") {
+		t.Fatalf("a removal signed with its evidence isn't logged: %v", got)
+	}
+	for _, s := range g.peopleLog("big").Signatures {
+		if s.Proposal == removal.ID && !strings.Contains(s.Statement, `"evidence":[12,3]`) {
+			t.Fatalf("the removal's statement leaves out its evidence: %s", s.Statement)
+		}
 	}
 
 	if after := *a.tally(st, old); after != before {

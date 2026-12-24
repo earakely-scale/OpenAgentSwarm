@@ -214,7 +214,7 @@ def text(s):
 def _omit_empty(v):
     if isinstance(v, dict):
         out = {k: _omit_empty(x) for k, x in v.items()}
-        return {k: x for k, x in out.items() if x not in ("", False, 0, None, {})}
+        return {k: x for k, x in out.items() if x not in ("", False, 0, None, {}, [])}
     return v
 
 
@@ -223,9 +223,9 @@ _STATEMENT_STRINGS = ("kind", "swarm", "principal", "key", "recovery", "admitted
 
 
 def statement_bytes(fields):
-    """What a person signs: the line oas-person, then the JCS form of the fields that aren't empty, false, zero or an
-    object with none; kind, swarm, rules and principal always. A field of the wrong type is refused, as Go's typed
-    statement can't hold it."""
+    """What a person signs: the line oas-person, then the JCS form of the fields that aren't empty, false, zero, an
+    object with none or an empty list; kind, swarm, rules and principal always. A proposal's evidence is the log
+    indexes it cites, in its order. A field of the wrong type is refused, as Go's typed statement can't hold it."""
     fields = dict(fields)
     for k in _STATEMENT_STRINGS:
         v = fields.get(k, "")
@@ -238,6 +238,12 @@ def statement_bytes(fields):
             raise Refused("the statement's %s isn't a whole number" % k)
     if type(fields.get("strike", False)) is not bool:
         raise Refused("the statement's strike isn't true or false")
+    ev = fields.get("evidence")
+    if ev is None:
+        ev = []
+    if not isinstance(ev, list) or not all(type(e) is int and -(1 << 63) <= e < 1 << 63 for e in ev):
+        raise Refused("the statement's evidence isn't a list of log indexes")
+    fields["evidence"] = list(ev)
     prev = fields.get("previous") or {}
     if not isinstance(prev, dict) or not all(isinstance(prev.get(k, ""), str) for k in ("key", "recovery")):
         raise Refused("the statement's previous isn't a binding")

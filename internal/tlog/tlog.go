@@ -173,6 +173,16 @@ func (l *Log) ConsistencyProof(n, m int64) (sumtlog.TreeProof, error) {
 	return sumtlog.ProveTree(n, m, l.reader())
 }
 
+// InclusionProof is the RFC 6962 proof that entry i is in the tree of the log's first n entries.
+func (l *Log) InclusionProof(n, i int64) (sumtlog.RecordProof, error) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if size := int64(len(l.leaves) / 32); n < 0 || n > size {
+		return nil, fmt.Errorf("the log holds %d entries, not %d", size, n)
+	}
+	return sumtlog.ProveRecord(n, i, l.reader())
+}
+
 // Tile returns the bytes of a C2SP hash tile ("<L>/<N>[.p/<W>]") or entry bundle ("entries/<N>[.p/<W>]").
 func (l *Log) Tile(path string) ([]byte, error) {
 	l.mu.RLock()

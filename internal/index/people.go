@@ -377,7 +377,7 @@ func (a *peopleAcc) opened(st *state.State, index int64, id, author string, raw 
 		}
 	}
 	if s := a.signed(st, index, author, m.Principal, raw, func(round uint64) person.Statement {
-		return person.ProposalStatement(st.SwarmID, m.Principal, p.Type, p.Value, p.Rationale, round)
+		return person.ProposalStatement(st.SwarmID, m.Principal, p.Type, p.Value, p.Rationale, p.Evidence, round)
 	}); s != nil {
 		a.proposed[p.ID] = s
 	}
@@ -694,7 +694,7 @@ func (g *govReplay) peopleLog(swarm string) PeopleLog {
 	for pid, s := range a.proposed {
 		if p := st.Proposals[pid]; p != nil && (!a.ruled[pid] || p.ProposerSigned) {
 			add("proposal.create", p, s,
-				person.ProposalStatement(st.SwarmID, s.principal, p.Type, p.Value, p.Rationale, s.round))
+				person.ProposalStatement(st.SwarmID, s.principal, p.Type, p.Value, p.Rationale, p.Evidence, s.round))
 		}
 	}
 	for pid, byMember := range a.votes {

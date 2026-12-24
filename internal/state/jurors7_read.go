@@ -69,6 +69,21 @@ func (s *State) SendRefusal(member, kind string) error {
 	return nil
 }
 
+// CaseEvidence says why the state wouldn't take the evidence ev a proposal.create of typ cites, were it logged next:
+// under rules 7 a member.remove cites 1 to MaxEvidence entries and a repo.reset 0 to MaxEvidence, each logged already
+// and none twice; a proposal of another type, or before rules 7, cites none, since the rules read none from it (and a
+// person's signature over evidence there checks over a statement without it, so it fails).
+func (s *State) CaseEvidence(typ string, ev []int64) error {
+	if s.RulesIn() < 7 || typ != "member.remove" && typ != "repo.reset" {
+		if len(ev) > 0 {
+			return fmt.Errorf("only a member.remove or a repo.reset cites evidence, and only under rules 7: this is "+
+				"a %s on rules %d", typ, s.RulesIn())
+		}
+		return nil
+	}
+	return caseEvidence(typ, ev, s.Entries)
+}
+
 // CanVote says why the state wouldn't take a vote.cast on proposal pid that member sends now, or nil, leaving out its
 // choice and its person's signature: a held principal's vote, a proposal closed or lazy, and a seat member doesn't
 // hold, a panel seat it was passed over for among them.

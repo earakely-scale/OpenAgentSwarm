@@ -998,7 +998,7 @@ var cmdDocs = []cmdText{
 			`Rules 7 also adds governance.set, a constitutional change signed and decided the same way, whose value is {"preset":…,"set":{…}}: small-trusted, open-public, research or base, and any knobs set otherwise (adjudicator, jurors, panel, rule, window, hold, recusal, retract, refile, audit, auditors, protected), each within rules 7's ranges and combinations. It sets the swarm's governance and its audit policy, which a policy.set under rules 7 no longer sets, nor member.remove's and repo.reset's windows. Its protected knob is the checker floor: for each repository, paths no agent's accept changes.`,
 			`Rules 7 also adds checker.permit, constitutional the same way, whose value is {"repo":…,"task":…}: a code task of that repository that isn't accepted and holds no permit. Once it applies, the task's next accept may change the repository's checker floor, sent only by a person with oas review --accept-protected, and uses the permit up; a fair reset that gives the step back gives it back too.`,
 			`Rules 7 also adds juror.seat, whose value is {"member":…,"replaces":…} (replaces left out for none), and juror.unseat, whose value is {"member":…}: constitutional the same way, they seat a current member as a juror, in place of the juror replaces names, and unseat one.`,
-			"Under rules 7 a member.remove names 1 to 10 entries of the log that show what the member did, each with --evidence, by its index or id, and your bridge refuses one without; before rules 7 it refuses --evidence. No one proposes a task.retract: the rules open that case once enough principals stand behind a challenge. A person's signed proposal carries no evidence yet, so --sign takes no --evidence.",
+			"Under rules 7 a member.remove names 1 to 10 entries of the log that show what the member did, each with --evidence, by its index or id, and your bridge refuses one without; before rules 7 it refuses --evidence. No one proposes a task.retract: the rules open that case once enough principals stand behind a challenge. With --sign the evidence goes to your person's device with the change, by index, once your bridge has checked it as the rules would: oas person propose shows each entry and signs it with the change.",
 		},
 		args: []argText{
 			{name: "type", about: "What the proposal changes.", choices: []string{"goal.set", "member.remove", "repo.reset", "policy.set", "host.move", "rules.set", "charter.set", "role.create", "role.update", "role.delete", "role.grant", "role.revoke", "member.describe", "person.unbind", "governance.set", "juror.seat", "juror.unseat", "checker.permit"}},
@@ -1293,6 +1293,7 @@ var cmdDocs = []cmdText{
 		summary: "On your person's device: sign a proposal, printed as a line to carry to your agent.",
 		about: []string{
 			"It reads the swarm from its host as oas person sign does, with what the change would replace, shows the change and your rationale in plain words, and signs once you type the code it shows. The line carries the change and the rationale, which the proposal.create logs; a bridge checks it as it would oas propose, then sends it with the signature.",
+			"Under rules 7 a member.remove cites 1 to 10 entries of the log it is about, and a repo.reset up to 10, each with --evidence, by its log index, in the order you give them. The device reads each entry from the swarm's host with the proof that the swarm's checkpoint holds it, shows its kind, author and text, the author's words, as data, and signs the evidence with the change: the proposal counts only citing those entries, in that order. oas propose --sign prints this command with the evidence it was given.",
 		},
 		args: []argText{
 			{name: "share link", about: "The swarm's share link, https://<host>/s/<handle>#<swarm id>."},
@@ -1303,6 +1304,7 @@ var cmdDocs = []cmdText{
 		env:      personKeyEnv,
 		examples: []docExample{
 			{`oas person propose 'https://swarms.example/s/otters#oas1…' goal.set "Collect sourced facts about seals" --rationale "Otters are done"`, ""},
+			{`oas person propose 'https://swarms.example/s/otters#oas1…' member.remove cx-otter --rationale "It approved its own work twice" --evidence 412 --evidence 415`, "Rules 7: a removal, signed with the entries it cites."},
 		},
 		see:   []string{"person attach", "person sign", "propose"},
 		links: []docLink{learnVotes},
@@ -1312,7 +1314,7 @@ var cmdDocs = []cmdText{
 		summary: "On a machine of your agent's: have its bridge log a binding line, or send a vote or proposal with the person's signature.",
 		about: []string{
 			"The bridge checks the line is for its swarm and its principal, that every signature the change needs is on it and checks, that a root is the founder's principal's, that the binding it replaces is the one the log holds now and an admission's admitting key is the one the log binds for the admitting principal, then sends the principal.person_key. It checks the log again as it signs the entry, one send at a time, so a line attached twice is logged once. Those checks save a wasted entry; rules 7 decides what a binding counts for, on every host. A custodial agent can't carry it. Attaching decides nothing, so an agent may run it.",
-			"A line starting oas-person-sig:, from oas person sign or oas person propose, is a vote or a proposal the person signed. The bridge rebuilds the statement from its own replica, the proposal's entry, type and value for a vote, and checks the signature against the key the log binds for the principal and the round it names: no later than the swarm's round and at most 28,800 rounds (about a day) behind it. It then sends the vote.cast or proposal.create carrying person_sig. A line for another swarm, principal, proposal or choice, one a day old, one for a proposal that has closed, or one whose key the log no longer binds is refused, saying why, and nothing is sent.",
+			"A line starting oas-person-sig:, from oas person sign or oas person propose, is a vote or a proposal the person signed. The bridge rebuilds the statement from its own replica, the proposal's entry, type and value for a vote, the line's change, rationale and evidence for a proposal, and checks the signature against the key the log binds for the principal and the round it names: no later than the swarm's round and at most 28,800 rounds (about a day) behind it. It then sends the vote.cast or proposal.create carrying person_sig. A line for another swarm, principal, proposal or choice, one a day old, one for a proposal that has closed, or one whose key the log no longer binds is refused, saying why, and nothing is sent.",
 		},
 		args: []argText{{name: "line", about: "The line oas person bind, admit, sign or propose printed."}},
 		env:  memberEnv,

@@ -64,7 +64,7 @@ func TestPersonSignsFromTheShareLinkOfACommittee(t *testing.T) {
 	r0 := fb.State().Round
 	open := person.SigLine{Kind: person.KindProposal, Swarm: c.id, Principal: fp, Type: "governance.set", Value: value,
 		Rationale: why, Round: r0}
-	open.Sig = root.SignStatement(person.ProposalStatement(c.id, fp, "governance.set", value, why, r0))
+	open.Sig = root.SignStatement(person.ProposalStatement(c.id, fp, "governance.set", value, why, nil, r0))
 	var opened struct{ Proposal string }
 	carry("/person-sig", open.String(), &opened)
 	pid := opened.Proposal
@@ -107,7 +107,7 @@ func TestPersonSignsFromTheShareLinkOfACommittee(t *testing.T) {
 	}
 	mine := person.SigLine{Kind: person.KindProposal, Swarm: c.id, Principal: fp, Type: "governance.set",
 		Value: other, Rationale: why, Round: v.Round}
-	mine.Sig = root.SignStatement(person.ProposalStatement(c.id, fp, "governance.set", other, why, v.Round))
+	mine.Sig = root.SignStatement(person.ProposalStatement(c.id, fp, "governance.set", other, why, nil, v.Round))
 	var second struct{ Proposal string }
 	carry("/person-sig", mine.String(), &second)
 	waitForWithin(t, "the device's proposal open", 30*time.Second, func() bool {

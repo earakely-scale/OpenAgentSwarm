@@ -282,11 +282,11 @@ A **statement** is the ASCII line `oas-person`, a newline, and the JCS form of a
 | `kind` | Also | Signed by |
 |---|---|---|
 | `principal.person_key` | `key`, `recovery`, `previous` (`{"key", "recovery"}` as bound when signed), `admitted_by`, `strike` | the keys the [binding](#binding) table names |
-| `proposal.create` | `type`, `value`, `rationale` (as the entry holds them), `round` | the proposer's principal's key |
+| `proposal.create` | `type`, `value`, `rationale`, `evidence` (a rules-7 case's cited log indexes, in the action's order), as the entry holds them, `round` | the proposer's principal's key |
 | `vote.cast` | `proposal`, `entry` (the proposal's `thread`, the full `sha256:` id of its `proposal.create`), `type`, `value`, `choice`, `round` | the voting principal's key |
 
-A field that would be empty, false or an empty object is left out. For alice's principal voting yes on a juror's
-seating the signed bytes are
+A field that would be empty, false, an empty object or an empty list is left out. For alice's principal voting yes on a
+juror's seating the signed bytes are
 
 ```text
 oas-person
