@@ -1097,11 +1097,21 @@ func (b *Bridge) ExitCertificate() *ExitCert {
 // and sign it. Under rules 5 it then asks every committee member's host and copy, since a member that handed the
 // swarm on may serve neither now (the committee model's catchup-fetch-prefix). Every entry is checked as any entry is;
 // the base's checkpoint then decides.
+//
+// A carry is for the replica it was fetched for: one cut back or pointed at another host since (cutGen), or that took
+// the notice's tenure meanwhile from the host it follows, takes none of it. Until the replica takes the tenure of the
+// exit or move its membership followed, it carries nothing for another notice of that tenure or an earlier one: that
+// exit superseded them, and what they carry is the log it cut, which the host it left and the standbys' copies still
+// serve, as they serve a log frozen for a member the exit passed over. Carried back past the exit's base, that log
+// found the new host's entries against the rules and its checkpoints a FORK, for good.
 func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
-	u := b.swarmURL()
-	handle := u[strings.LastIndex(u, "/s/")+3:]
-	from := b.EntryCount()
 	b.mu.Lock()
+	u, from, gen, tenure := b.cfg.SwarmURL, b.entries.len(), b.cutGen, b.st.Tenure
+	if f := b.cfg.Followed; f != nil && tenure < f.Tenure && x.Tenure <= f.Tenure && x != *f {
+		b.mu.Unlock()
+		return
+	}
+	handle := u[strings.LastIndex(u, "/s/")+3:]
 	sources := []state.Standby{x.Target}
 	if b.st.RulesIn() >= 5 {
 		sources = append(sources, b.st.Policy.Standbys...)
@@ -1127,6 +1137,12 @@ func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
 	}
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
+	b.mu.Lock()
+	moved := b.cutGen != gen || b.st.Tenure > tenure && b.st.Tenure >= x.Tenure
+	b.mu.Unlock()
+	if moved {
+		return
+	}
 	b.setSecondhand(true)
 	defer b.setSecondhand(false)
 	for _, e := range batch {
@@ -1569,6 +1585,7 @@ func (b *Bridge) followHostLocked(cert ExitCert, url, key, vkey, witnessVKey str
 	b.omissions, b.forkSeen, b.noticePosted, b.exitCert, b.exitSigned = nil, false, false, nil, nil
 	b.firstNotice, b.moveClaimed = nil, false
 	b.fraud, b.tenureBase = nil, cert.Statement.BaseSize // the new host answers only for what it logs
+	b.cfg.Followed = &cert.Statement
 	b.standbys, b.unwitSince, b.unwitWarned = nil, time.Time{}, false
 	WriteConfig(b.Dir, b.cfg) // under b.mu, so a person's vote or acknowledgement written meanwhile isn't lost
 }
@@ -1583,7 +1600,9 @@ const maxCarrySources = 16
 // notice decided (and its certificate carries); the rules then check it as any entry. The replica goes back to the
 // base, takes that one entry, and follows the tenure's host as tryRepoint does; it fetches nothing more from a host
 // (carryCap) until it follows one that serves the swarm. The rest of the tenure comes as it does for any notice past
-// the replica: up to the next notice's base, from its target, checked against that notice's witnessed base note.
+// the replica: up to the next notice's base, from its target, checked against that notice's witnessed base note. An
+// entry fetched before the replica was cut back or pointed at another host (cutGen) is carried nowhere: its cut and
+// switch would undo the later one's.
 func (b *Bridge) carryTenure(ctx context.Context, cert ExitCert, handle string) {
 	x := cert.Statement
 	b.mu.Lock()
@@ -1591,6 +1610,7 @@ func (b *Bridge) carryTenure(ctx context.Context, cert ExitCert, handle string) 
 		b.mu.Unlock()
 		return
 	}
+	gen := b.cutGen
 	var urls []string
 	seen := map[string]bool{}
 	add := func(sb state.Standby) {
@@ -1623,6 +1643,12 @@ func (b *Bridge) carryTenure(ctx context.Context, cert ExitCert, handle string) 
 	}
 	b.sendMu.Lock()
 	defer b.sendMu.Unlock()
+	b.mu.Lock()
+	moved := b.cutGen != gen // nothing else cuts the replica or switches hosts while this holds sendMu
+	b.mu.Unlock()
+	if moved {
+		return
+	}
 	followed := false
 	// The host.exit and the switch go in before a catch-up waiting on the rebuild runs, as in repointTo.
 	mine := b.truncate(x.BaseSize, func() {
