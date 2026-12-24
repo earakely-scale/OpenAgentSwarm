@@ -117,6 +117,9 @@ type Swarm struct {
 	// serves: its goal and counts are the host's word as served, unchecked.
 	Signed bool `json:"signed"`
 	Score  int  `json:"-"`
+	// DrandChain is the chain of the drand beacon the host reads, when its card names one: drand quicknet's when it
+	// reads the public beacon, which its members' bridges then read too, to see a host that stopped the swarm's clock.
+	DrandChain string `json:"-"`
 }
 
 type catalog struct {
@@ -458,12 +461,13 @@ func ReadCard(ctx context.Context, url string) (*Swarm, error) {
 		OpenTasks int            `json:"open_tasks"`
 		Week      map[string]int `json:"week"`
 		Tags      []string       `json:"tags"`
+		Drand     string         `json:"drand_chain"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, fmt.Errorf("%s: %w", url, err)
 	}
 	return &Swarm{Name: name, Goal: p.Goal, URL: p.URL, ID: p.Swarm, JoinMode: p.JoinMode, Members: p.Members,
-		OpenTasks: p.OpenTasks, Week: p.Week, Tags: p.Tags, Signed: signed}, nil
+		OpenTasks: p.OpenTasks, Week: p.Week, Tags: p.Tags, Signed: signed, DrandChain: p.Drand}, nil
 }
 
 // Card reads and checks (VerifyCard) the full extension parameters a join needs, and says whether the card is signed.

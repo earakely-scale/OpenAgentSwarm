@@ -27,6 +27,7 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/standby"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -74,6 +75,14 @@ type Index struct {
 	// VoteAgreement adds pairwise vote agreement and voting blocs to each swarm's governance view. Off, the view
 	// leaves them out: they say who votes with whom, which an operator may not want to publish.
 	VoteAgreement bool
+	// Drand is the beacon followed swarms' clocks are measured against, read every ClockEvery (default a minute); nil
+	// measures none. DrandChain is its chain: only a swarm whose card names that chain is measured, as only then do its
+	// members' bridges measure it. One whose host hasn't ticked for StallAfter of the beacon's rounds (default
+	// bridge.DefaultStallAfter) while something waits on its clock is shown stalled.
+	Drand      *drand.Client
+	DrandChain string
+	ClockEvery time.Duration
+	StallAfter time.Duration
 
 	mu      sync.Mutex
 	swarms  map[string]*tracked
@@ -124,6 +133,8 @@ type tracked struct {
 	gen uint64
 	// gov is the log replayed for the governance view, while it is read (governance.go).
 	gov *govReplay
+	// stalled is the round the host stopped the swarm's clock at, by the last drand reading, or 0 (clocks.go).
+	stalled uint64
 }
 
 type repoCommits struct {
@@ -159,6 +170,7 @@ func (x *Index) Loading() int {
 
 // Run reads the hosts' catalogs, follows their swarms and refreshes repository histories until ctx ends.
 func (x *Index) Run(ctx context.Context) {
+	go x.watchClocks(ctx)
 	every := x.Refresh
 	if every <= 0 {
 		every = time.Minute
@@ -493,6 +505,8 @@ type Summary struct {
 	Entries    int64          `json:"entries"`
 	Followed   bool           `json:"followed"`
 	LastActive string         `json:"last_active,omitempty"`
+	// ClockStalledSince is the time of the round the host stopped the swarm's clock at, while it has.
+	ClockStalledSince string `json:"clock_stalled_since,omitempty"`
 }
 
 // TaskCounts counts a swarm's tasks by status.
@@ -866,10 +880,11 @@ type snap struct {
 	b       *bridge.Bridge
 	commits map[string][]Commit
 	log     *threadLog // a copy of the timing and counts detail reads, not of the posts
+	stalled uint64
 }
 
 func (t *tracked) snapshot() snap {
-	s := snap{cat: t.cat, host: t.host, handle: t.handle, b: t.b, commits: map[string][]Commit{}}
+	s := snap{cat: t.cat, host: t.host, handle: t.handle, b: t.b, commits: map[string][]Commit{}, stalled: t.stalled}
 	for name, rc := range t.commits {
 		s.commits[name] = append([]Commit{}, rc.commits...)
 	}
@@ -969,6 +984,7 @@ func (t snap) summary(now uint64) Summary {
 	}
 	s.Week.Contributors = len(contributors)
 	s.Repos, s.Entries, s.LastActive = len(st.Repos), st.Entries, roundTime(last)
+	s.ClockStalledSince = roundTime(t.stalled)
 	return s
 }
 

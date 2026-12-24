@@ -306,6 +306,11 @@
   color: var(--text-3);
 }
 
+.stalled {
+  color: var(--bad);
+  font-weight: 600;
+}
+
 .nums {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

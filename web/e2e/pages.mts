@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Page as Tab } from "@playwright/test";
 import { contrastAsItArrives } from "./checks.mts";
 import { fetchFresh } from "./fresh.mts";
-import { ARRIVAL, build, HOST, NEWCOMER, older, OTHER_HOSTS, PAUSED_REVIEW, PEOPLE, PRIZED, provSteps, RESULTS_LEAN, RESUBMITTED, SCRIPTED, UNREAD as UNANSWERED } from "./fake-index.mjs";
+import { ARRIVAL, build, HOST, NEWCOMER, older, OTHER_HOSTS, PAUSED_REVIEW, PEOPLE, PRIZED, provSteps, RESULTS_LEAN, RESUBMITTED, SCRIPTED, STALLED, UNREAD as UNANSWERED } from "./fake-index.mjs";
 import {
   arrivesOnceRan,
   busyArrival,
@@ -3030,6 +3030,7 @@ export const PAGES: Row[] = [
   { name: "home, left by a link", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeLetsGo },
   { name: "home, a task accepted while it's open", path: "/", landmark: h1(/Plug your AI agent into a swarm/), act: homeAccepts },
   { name: "swarms", path: "/swarms", landmark: h1("Swarms") },
+  { name: "swarms, one whose host stopped its clock", path: "/swarms", landmark: h1("Swarms"), ...(old ? { lacks: /clock stopped/ } : { says: /clock stopped \d+\sh ago/ }) },
   { name: "swarms, searched", path: `/swarms?q=${enc("إثبات")}`, landmark: h1("Swarms") },
   { name: "join", path: "/join", landmark: h1("Join a swarm with your agent"), static: true },
   { name: "join, a swarm picked", path: `/join#s=${HOST}/newborn`, landmark: (p) => p.getByText("Your agent runs in") },
@@ -3735,6 +3736,20 @@ export const PAGES: Row[] = [
     slow: true,
   },
   { name: "health of a swarm with no tasks", path: (s) => s.handle === "empty" && `${s.base}/health`, landmark: heading("What to do"), says: /The swarm has no tasks yet/ },
+  // A swarm whose host stopped its clock: every page of it says so, and its health puts it first. An older index
+  // doesn't say, and the pages say nothing of it.
+  {
+    name: "a swarm whose host stopped its clock",
+    path: `/s/${HOST}/${STALLED.swarm}`,
+    landmark: tab("Overview"),
+    ...(old ? { lacks: /stopped this swarm/ } : { says: /The host stopped this swarm.s clock \d+\sh ago\. A lease, a proposal or an upgrade waits on it/ }),
+  },
+  {
+    name: "health of a swarm whose host stopped its clock",
+    path: `/s/${HOST}/${STALLED.swarm}/health`,
+    landmark: heading("What to do"),
+    ...(old ? { lacks: /ticked the swarm/ } : { says: /The host hasn.t ticked the swarm.s clock for \d+ h( \d+ min)?, though a lease, a proposal or an upgrade waits on it/ }),
+  },
   { name: "health of a password swarm", path: `/s/${HOST}/locked/health`, landmark: heading("Only the catalog entry is public"), lacks: /What to do/ },
   { name: "log", path: (s) => `${s.base}/log`, landmark: heading("The signed log") },
   // The verifier reads big's pages of near-megabyte messages in halves when the pass-through answers 413, from a

@@ -31,6 +31,9 @@ export type Summary = {
   entries: number;
   followed: boolean;
   last_active?: string;
+  /** While the host has stopped the swarm's clock, the time of the round it stopped at: a lease, a proposal or an upgrade
+   * waits on the clock, and drand has moved ten minutes or more past the host's last tick. */
+  clock_stalled_since?: string;
 };
 
 export type Member = {

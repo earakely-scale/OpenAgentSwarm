@@ -18,6 +18,7 @@ export const UNREAD: { swarm: string; member: string; task: string; decl: string
 export const PARTIAL: RegExp;
 /** A newcomer of one swarm that joins a moment after it is first asked for. */
 export const ARRIVAL: { swarm: string; id: string; afterMs: number; idleMs: number };
+export const STALLED: { swarm: string; minutes: number };
 export const RESULTS_LEAN: { path: string; total: number; main: number; disproved: number; text: string };
 /** Newcomers of one swarm that join a moment after they are first asked for, then work through a script of steps. */
 export const SCRIPTED: {
