@@ -35,7 +35,7 @@ func fakeBridge(t *testing.T, dir string) *[]string {
 		// What the bridge answers for a task sent while the log is frozen for a change of host.
 		w.Write([]byte(`{"index":-1,"id":"sha256:ab","task":"t-ab12","relay_entry":15,"relayed":"sent to the relay as ` +
 			`entry 15: the log is frozen while standby-c takes the swarm over, so the host logs nothing now; the ` +
-			`next host logs the relay's messages, this one among them, before anything of its own"}`))
+			`next host logs it after your messages signed before it, and your bridge checks that it does"}`))
 	})
 	mux.HandleFunc("POST /vote", func(w http.ResponseWriter, r *http.Request) {
 		var in voteIn

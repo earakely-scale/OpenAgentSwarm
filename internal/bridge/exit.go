@@ -82,7 +82,9 @@ func (b *Bridge) failureLocked() string {
 		return "fraud"
 	}
 	stall := b.stallAfter()
-	waiting := b.pending != nil
+	// A pending message the relay doesn't hold yet still has the time the host has to log it (sendQueued); once that
+	// is past it goes to the relay, and waits on the host from then.
+	waiting := b.pending != nil && b.pending.relayIndex >= 0
 	final, caught := sizeOf(b.cp), b.caughtUpLocked()
 	for _, r := range b.relayed {
 		waiting = waiting || b.relayedWaitsLocked(r, caught, final)
@@ -1520,12 +1522,7 @@ func (b *Bridge) tryRepoint(ctx context.Context, cert ExitCert) {
 			cert.Statement.Target.Name, cert.Statement.BaseSize, cert.Statement.Tenure, next))
 	}
 	b.mu.Unlock()
-	for _, m := range mine {
-		if _, err := b.deliver(ctx, m); err != nil {
-			b.log.Printf("exit: resending a message from after the base: %v", err)
-			break
-		}
-	}
+	b.sendAgain(ctx, mine, "the base")
 }
 
 // faultCutPause, set by a test or in a build with the faults tag (faults.go), runs once an exit cut the replica back
