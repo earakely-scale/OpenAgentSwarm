@@ -1139,6 +1139,18 @@ func (b *Bridge) api() http.Handler {
 	mux.HandleFunc("GET /governance", func(w http.ResponseWriter, r *http.Request) {
 		j(w, b.Governance())
 	})
+	juror := func(w http.ResponseWriter, pid string) {
+		d, err := b.Juror(pid)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		j(w, d)
+	}
+	mux.HandleFunc("GET /juror", func(w http.ResponseWriter, r *http.Request) { juror(w, "") })
+	mux.HandleFunc("GET /juror/{proposal}", func(w http.ResponseWriter, r *http.Request) {
+		juror(w, r.PathValue("proposal"))
+	})
 	mux.HandleFunc("POST /challenge-verdict", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Challenge string `json:"challenge"`

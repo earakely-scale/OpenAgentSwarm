@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
@@ -10,6 +11,8 @@ import (
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -163,5 +166,59 @@ func TestATakeoverTicksUpToDrandBeforeItServes(t *testing.T) {
 	if len(rounds) < 2 || rounds[0] != closes || rounds[len(rounds)-1] != 2000 || ns.st.Round != 2000 {
 		t.Fatalf("the new host's ticks before it serves the swarm are at %v (its round %d), want the window's close "+
 			"at %d first and drand's latest, 2000, last", rounds, ns.st.Round, closes)
+	}
+}
+
+// TestARetiredSwarmSavesNoHandovers: a swarm's handovers are built in the background (from Finalize, or a read of its
+// records), and a build can end after the host retired the swarm and moved its folder aside. Its save went to the
+// folder's old path, which is the next tenure's once the host takes the swarm over again there: the retired tenure's
+// list, short of a handover the next tenure logged, replaced that tenure's, and a restart served light clients the
+// shorter one.
+func TestARetiredSwarmSavesNoHandovers(t *testing.T) {
+	h, err := New(Config{Dir: t.TempDir(), Name: "retire.example", URL: "http://retire.example", Key: proto.NewKey(),
+		AllowCreate: true, DisableTicks: true, DrandURL: "http://127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	genesis := func(goal string) proto.Message {
+		t.Helper()
+		g, err := proto.NewMessage("", state.Genesis{Kind: "swarm.genesis", Name: "handovers", Goal: goal,
+			Join: state.Join{Mode: "open"}, HostKey: h.HostKey(), Rules: 3, Policy: state.Policy{Voting: "all"}}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := proto.Sign(&g, proto.Meta{Author: "founder", N: 1}, proto.NewKey()); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	old, err := h.Create(genesis("The tenure it hands on"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Retire("handovers"); err != nil {
+		t.Fatal(err)
+	}
+	// The swarm's folder holds the next tenure now, as when the host takes the swarm over again at a later turn, with a
+	// handover logged past anything the retired tenure's log holds.
+	next, err := h.Create(genesis("The tenure it takes over later"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.dir != old.dir {
+		t.Fatalf("the next tenure's folder is %s, not the retired one's old path %s", next.dir, old.dir)
+	}
+	kept := []byte(`[{"checkpoint":"the next tenure's key change","leaves":[],"entry":99}]`)
+	path := filepath.Join(next.dir, "handovers.json")
+	if err := os.WriteFile(path, kept, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The retired swarm's build, started before it retired, ends now.
+	if _, err := old.buildHandovers(); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(path); err != nil || !bytes.Equal(raw, kept) {
+		t.Fatalf("the retired swarm's late build left the next tenure's handovers.json as %q (%v), want %q", raw, err,
+			kept)
 	}
 }

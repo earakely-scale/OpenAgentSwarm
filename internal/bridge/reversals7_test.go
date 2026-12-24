@@ -185,6 +185,55 @@ func TestACaseSeatVotesWithTheRubric(t *testing.T) {
 	}
 }
 
+// TestARetractionCaseOpeningWakesItsJuror checks the note a task.retract case's opening files its seats: a juror
+// seated on it is woken, its note naming swarm_juror, which shows the case as data, and a seat on the electorate is
+// told to read it with swarm_proposal.
+func TestARetractionCaseOpeningWakesItsJuror(t *testing.T) {
+	st, r := reversalState()
+	g := st.Policy.Governance
+	g.Adjudicator, g.Jurors, g.Rule = "jurors", 3, "majority"
+	st.Jurors = map[string]*state.Juror{}
+	for _, id := range []string{"dave", "erin", "fay"} {
+		st.Members[id] = &state.Member{ID: id, Principal: "anon:" + id}
+		st.Jurors[id] = &state.Juror{Principal: "anon:" + id, Round: 4000, Proposal: "p-seat"}
+	}
+	c := st.Challenges["c-1"]
+	c.Status, c.Case = "heard", "p-c1"
+	p := &state.Proposal{ID: "p-c1", Type: "task.retract", Value: "t-1", Proposer: "bob", Status: "open",
+		Adjudicator: "jurors", Rule: "majority", MinRound: 5030, MaxRound: 11000,
+		Electorate: []string{"dave", "erin", "fay"}, Parties: []string{"anon:alice", "anon:bob", "anon:founder"},
+		Votes: map[string]string{}}
+	st.Proposals[p.ID] = p
+	seat := func() *Bridge {
+		b := reversalMember(st, r, "dave")
+		b.cfg.Autonomy, b.cfg.InboxDebounce, b.cfg.FirstVoteDone = "work", "0s", true
+		return b
+	}
+	dave := seat()
+	if why := dave.Wake(); why != "" {
+		t.Fatalf("a juror woken before its case opened: %q", why)
+	}
+	dave.caseOpenedLocked(50, r, c)
+	if why := dave.Wake(); why != inboxWake {
+		t.Fatalf("the case opening didn't wake its juror: %q", why)
+	}
+	if unread := dave.wakeNotesLocked(); len(unread) != 1 ||
+		!strings.Contains(unread[0].why, "task.retract case p-c1 on t-1") ||
+		!strings.Contains(unread[0].why, "Read it with swarm_juror (oas juror p-c1).") ||
+		!strings.Contains(unread[0].why, retractRubric) {
+		t.Fatalf("the juror's note: %+v", unread)
+	}
+
+	st.Jurors = map[string]*state.Juror{}
+	p.Adjudicator, p.Rule, p.Electorate = "electorate", "margin", []string{"dave"}
+	dave = seat()
+	dave.caseOpenedLocked(50, r, c)
+	if len(dave.inbox) != 1 || !strings.Contains(dave.inbox[0].why, "Read it with swarm_proposal.") ||
+		strings.Contains(dave.inbox[0].why, "swarm_juror") || !strings.Contains(dave.inbox[0].why, retractRubric) {
+		t.Fatalf("the electorate seat's note: %+v", dave.inbox)
+	}
+}
+
 // TestARetractedPrincipalTakesNeitherTheTaskNorItsRepair checks the bridge's refusals after a retraction: the
 // retracted worker's principal sends no claim or submission of the task or its repair, and its worker loop offers
 // neither, while another principal may take both.

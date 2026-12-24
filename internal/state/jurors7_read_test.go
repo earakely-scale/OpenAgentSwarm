@@ -51,6 +51,14 @@ func TestJurors7ReadsSayWhatTheRulesRefuse(t *testing.T) {
 	sameRefusal(t, w.st.CanVote(m4.id, goal), w.vote(m4, goal, "yes"))
 	sameRefusal(t, w.st.CanVote(m3.id, goal), nil)
 	mustOK(t, w.vote(m3, goal, "yes"))
+	yes, no, abstain, out := w.st.CountedTally(goal)
+	_, _, _, all := w.st.Proposals[goal].Tally()
+	if yes != 1 || no != 0 || abstain != 0 || out != all-1 {
+		t.Fatalf("CountedTally of the goal with m04 held: %d %d %d %d, want 1 0 0 %d", yes, no, abstain, out, all-1)
+	}
+	if y, n, a, o := w.st.CountedTally("p-none"); y+n+a+o != 0 {
+		t.Fatalf("CountedTally of no proposal: %d %d %d %d", y, n, a, o)
+	}
 	w.dismissCase(pid)
 	sameRefusal(t, w.st.CanVote(j.id, pid), w.vote(j, pid, "no"))
 	if err := w.st.SendRefusal(m4.id, "task.claim"); err != nil {

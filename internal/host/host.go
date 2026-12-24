@@ -895,15 +895,20 @@ func (h *Host) Retire(handle string) error {
 	swarms := filepath.Join(h.cfg.Dir, "swarms")
 	aside := filepath.Join(swarms, ".retired-"+handle)
 	os.RemoveAll(aside)
-	if err := os.Rename(s.dir, aside); err != nil {
-		return err
+	// Under the swarm's lock, so a write into its folder that holds it, a background build's handovers.json, lands
+	// before the move or finds the swarm retired: the folder's old path is the next tenure's once the host takes the
+	// swarm over again.
+	s.mu.Lock()
+	err := os.Rename(s.dir, aside)
+	if err == nil {
+		err = durable.SyncDir(swarms)
 	}
-	if err := durable.SyncDir(swarms); err != nil {
+	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	delete(h.swarms, handle)
 	s.retired.Store(true)
-	s.mu.Lock()
 	committee := s.st.CommitteeOn() != nil
 	s.mu.Unlock()
 	if committee {

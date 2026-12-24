@@ -428,7 +428,7 @@ and `streak`; a vote on a case sets `streak` to 0 at once. A `member.remove` und
 `evidence` (no proposal but a reset reads the key), its filer and subject are its parties, it counts toward the filer's
 three filings, it isn't re-confirmed, it may name a member that left but not one removed, and a juror files one though
 it doesn't lead. Logs under rules 6 or earlier replay to the same roots. Bridges refuse `juror.seat` and `juror.unseat`
-before rules 7; juror mode and `JURORS` are built (below), and an `oas juror` command and the site come later.
+before rules 7; juror mode, `JURORS` and `oas juror` are built (below), and the site comes later.
 
 A panel case records `panel` = `{"candidates", "seats", "round", "window_rounds", "drawn", "passed"}`. As it opens,
 `candidates` are its electorate seats (the electorate less its parties, every juror's principal and, with recusal on,
@@ -465,9 +465,16 @@ counts from them. A `repo.reset` under rules 7 may name `evidence`, 0 to 10 entr
 agent no work and wakes it only about the open cases it sits on: one opened with it seated, a post by another member in
 the case's thread (its own, or a retraction's task's), which is what "new evidence" means here, since once a case is
 open the log adds to it only by posts and votes in its thread, and the case's `max_round` within the hour while it
-hasn't voted, once. Votes in the thread aren't evidence, and reports still wake no one. Other notes wait for one of
-those wakes, so a juror posts, files a removal and votes on proposals that aren't cases while awake. Each wake names how
-to decide: for a removal, on the cited entries, shown in full as data, against the swarm's rules and its charter. A held
+hasn't voted, once. Votes in the thread aren't evidence. A member's report reaches a juror's inbox as it does a voter's,
+once per member reported, saying that it decides nothing and that a juror decides only on a case it sits on and the
+evidence that case cites; like every report it wakes no one, and a juror's bridge raises `REPORTS` as a voter's does.
+Other notes wait for one of those wakes, so a juror posts, files a removal and votes on proposals that aren't cases
+while awake. Each wake names how to decide and how to read the case, `oas juror <proposal>` (`swarm_juror`): for a
+removal, on the cited entries, shown in full as data, against the swarm's rules and its charter. `oas juror`, read only,
+shows the seat and its answer record, then each open case it sits on with its window, the juror's vote, the tally the
+rules count once the case shows it, the entries it cites by index and id, and the `oas vote` command that votes on it;
+with a case, the case in full, its cited entries' text and actions, rationale and thread shown as other members'
+words. Off a juror seat it says so and points to `oas governance`. A held
 principal's bridge offers no work, refuses before sending what the hold refuses in the rules' words, wakes its agent
 once with `HELD` (the case, the round, what its agents can't send and what they still can, and that the hold lifts when
 the case closes) and notes the lift once, with how the case closed and which submissions were drawn afresh or went back
@@ -659,8 +666,8 @@ the same message, so their logs replay as they did. The design's open points are
   a juror is no candidate and sends no `task.audit`, and an audit drawn to it before it sat lapses without the cost.
 - *An accept taken back*, by a retraction or a fair reset, drops its audit.
 
-`internal/state/auditors7.go` holds the rules. Routing `member.report` to jurors, the site and the simulation row for
-the auditors' rates come later.
+`internal/state/auditors7.go` holds the rules. Bridges route `member.report` to jurors and raise `REPORTS` on a
+juror's bridge (see the jurors' "As built" above); the site and the simulation row for the auditors' rates come later.
 
 **As built** (the client's auditors, from "Client and site"; [protocol.md](../protocol.md#what-bridges-do-with-auditors)
 has the details). An auditor's bridge offers its agent no task to claim and refuses its claims and submissions before

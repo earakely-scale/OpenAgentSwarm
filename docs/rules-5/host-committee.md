@@ -165,7 +165,8 @@ serve it. A standby stopped while it took a tenure over (a hand-back, or its tur
 next one built but not yet moved into place, comes back serving neither, since its host loads no swarm from either
 folder: once its copy reads the exit certificate from the relay again, or claims the move again there, it builds the
 tenure again from its cosigned copy. The import's waits on the relay and drand end when the standby stops, so a
-standby restarted on its folder never finds the one before it still holding its copies.
+standby restarted on its folder never finds the one before it still holding its copies; a copy it does find held, by
+another process on the folder, it opens on a later pass once that one lets go.
 
 *Why reuse the move.* A passed move already freezes the log at an entry every replica agrees on, needs no signatures
 because the log says who comes next, carries the log over at a witnessed checkpoint the incoming standby cosigned, is

@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -120,7 +121,8 @@ func TestAReportReachesTheVotersOnceAndWakesNoOne(t *testing.T) {
 		}
 	}
 	b.mu.Unlock()
-	if !strings.Contains(it.Why, "2 reports by 2 members about m3 in the last 24 hours") {
+	if !strings.Contains(it.Why, "2 reports by 2 members about m3 in the last 24 hours") ||
+		!strings.HasSuffix(it.Why, reportDecides) {
 		t.Fatalf("why: %q", it.Why)
 	}
 	b.mu.Lock()
@@ -141,6 +143,80 @@ func TestAReportReachesTheVotersOnceAndWakesNoOne(t *testing.T) {
 	last := msgs[len(msgs)-1]
 	if last.Kind != MemberReport || last.Report == nil || last.Report.Subject != "m4" {
 		t.Fatalf("the messages show the last report as %+v", last)
+	}
+}
+
+// TestAReportReachesAJurorAndWakesItNot: under rules 7 a report reaches a juror's inbox as a voter's, one item per
+// subject, in a juror's words: it decides nothing, and a juror decides only on a case it sits on and its evidence. It
+// never wakes the juror, and reaches it neither as the report's author or subject nor when its evidence names no entry
+// of the log. A juror's bridge raises REPORTS as a voter's does, and stops once the seat is gone.
+func TestAReportReachesAJurorAndWakesItNot(t *testing.T) {
+	path, g := reportLog(t)
+	read := g.n - 1
+	e1, e2 := g.byID["m1"].last, g.byID["m2"].last
+	type sent struct {
+		by, subject, kind string
+		evidence          []string
+	}
+	sends := []sent{{"m1", "m3", "spam", []string{e2}}, {"m2", "m3", "abuse", []string{e1, e2}},
+		{"m1", "m2", "injection", []string{e1}}, {"m2", "m0", "spam", []string{e1}}, {"m0", "m4", "spam", []string{e1}},
+		{"m4", "m5", "spam", []string{"sha256:" + strings.Repeat("ab", 32)}}}
+	at := make([]int64, len(sends))
+	for i, r := range sends {
+		at[i] = g.report(t, r.by, r.subject, r.kind, r.evidence...)
+	}
+	b := openAs(t, path, g, "m0", g.n-1)
+	alarms := func() []string {
+		b.checkReportsLocked()
+		return slices.DeleteFunc(b.openAlarmsLocked(), func(a string) bool { return !strings.Contains(a, "REPORTS:") })
+	}
+	b.mu.Lock()
+	if b.st.IsVoter("m0") || len(b.inbox) != 0 || len(alarms()) != 0 {
+		b.mu.Unlock()
+		t.Fatal("m0 votes, or has a report or the alarm before its seat")
+	}
+	b.st.Rules = 7
+	b.st.Jurors = map[string]*state.Juror{"m0": {Principal: b.principalLocked("m0"), Round: b.st.Round}}
+	b.readIdx, b.reports = read, nil
+	for i, r := range sends {
+		raw, err := json.Marshal(map[string]any{"oas": MemberReport, "subject": r.subject, "kind": r.kind,
+			"evidence": r.evidence})
+		if err != nil {
+			b.mu.Unlock()
+			t.Fatal(err)
+		}
+		b.noteReportLocked(at[i], r.by, raw)
+	}
+	waking, open := b.wakeNotesLocked(), alarms()
+	b.mu.Unlock()
+	if len(waking) != 0 {
+		t.Fatalf("reports wake the juror: %+v", waking)
+	}
+	if ok, why, _ := b.actionable(); ok {
+		t.Fatalf("the juror woken: %q", why)
+	}
+	if len(open) != 1 || !strings.Contains(open[0], "4 members were reported in the last 24 hours") {
+		t.Fatalf("the juror's REPORTS alarm: %v", open)
+	}
+	items := b.Inbox(false)
+	if len(items) != 2 || items[0].Index != at[1] || items[1].Index != at[2] {
+		t.Fatalf("the juror's inbox holds %+v, want the newest report of m3 and the one of m2", items)
+	}
+	for _, it := range items {
+		if it.Kind != MemberReport || !strings.HasSuffix(it.Why, reportDecidesJuror) ||
+			strings.Contains(it.Why, "act through the swarm's own means") {
+			t.Fatalf("the juror's item: %+v", it)
+		}
+	}
+	if !strings.Contains(items[0].Why, "2 reports by 2 members about m3 in the last 24 hours") {
+		t.Fatalf("why: %q", items[0].Why)
+	}
+	b.mu.Lock()
+	delete(b.st.Jurors, "m0")
+	open = alarms()
+	b.mu.Unlock()
+	if len(open) != 0 {
+		t.Fatalf("unseated, the alarm stays: %v", open)
 	}
 }
 

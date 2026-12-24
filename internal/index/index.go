@@ -96,6 +96,9 @@ type Index struct {
 	ready   atomic.Bool
 	loading map[string]loadingSwarm
 	began   time.Time
+	// live counts what follow starts for each swarm, and Run's clock watch: Run returns once they have all ended, so
+	// nothing it started still writes to the index's folder.
+	live sync.WaitGroup
 
 	codeOnce sync.Once
 	codeR    *codeReader
@@ -168,9 +171,15 @@ func (x *Index) Loading() int {
 	return len(x.loading)
 }
 
-// Run reads the hosts' catalogs, follows their swarms and refreshes repository histories until ctx ends.
+// Run reads the hosts' catalogs, follows their swarms and refreshes repository histories until ctx ends, and returns
+// once every swarm it follows has stopped and closed its replica.
 func (x *Index) Run(ctx context.Context) {
-	go x.watchClocks(ctx)
+	defer x.live.Wait()
+	x.live.Add(1)
+	go func() {
+		defer x.live.Done()
+		x.watchClocks(ctx)
+	}()
 	every := x.Refresh
 	if every <= 0 {
 		every = time.Minute
@@ -390,11 +399,16 @@ func (x *Index) follow(ctx context.Context, t *tracked) bool {
 	t.scan()
 	fctx, cancel := context.WithCancel(ctx)
 	t.cancel, t.done = cancel, fctx.Done()
+	x.live.Add(2)
 	go func() {
+		defer x.live.Done()
 		t.b.Follow(fctx)
 		t.b.Close() // the folder is free for the bridge a later follow opens
 	}()
-	go x.pump(fctx, t)
+	go func() {
+		defer x.live.Done()
+		x.pump(fctx, t)
+	}()
 	return true
 }
 
