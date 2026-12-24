@@ -55,7 +55,7 @@ func TestAJurorWakesOnlyForTheCasesItSitsOn(t *testing.T) {
 	seat := st.Jurors["jay"]
 	delete(st.Jurors, "jay")
 	if ok, why, _ := jay.actionable(); !ok || !strings.Contains(why, "vote on "+pid+", the member.remove case on sam") ||
-		!strings.Contains(why, removeRubric) {
+		!strings.Contains(why, removeRubric("swarm_proposal")) {
 		t.Fatalf("the seat out of juror mode: %v %q", ok, why)
 	}
 	st.Jurors["jay"] = seat
@@ -73,7 +73,7 @@ func TestAJurorWakesOnlyForTheCasesItSitsOn(t *testing.T) {
 	}
 	if len(jay.inbox) != 1 || !jay.inbox[0].bench || !strings.Contains(jay.inbox[0].why, "member.remove case "+pid+
 		", of sam, citing entries 12, needs your vote; it closes between rounds 5030 and 11000") ||
-		!strings.Contains(jay.inbox[0].why, removeRubric) {
+		!strings.Contains(jay.inbox[0].why, removeRubric("swarm_juror (oas juror "+pid+")")) {
 		t.Fatalf("the juror's note: %+v", jay.inbox)
 	}
 	if ok, why, _ := jay.actionable(); !ok || why != inboxWake {
@@ -102,7 +102,8 @@ func TestAJurorWakesOnlyForTheCasesItSitsOn(t *testing.T) {
 	st.Round = p.MaxRound - closingRounds()
 	ok, why, offer := jay.actionable()
 	if !ok || offer != "closing:"+pid+"@11000" || !strings.Contains(why, "closes by round 11000, within the hour") ||
-		!strings.Contains(why, "you haven't voted") || !strings.Contains(why, removeRubric) {
+		!strings.Contains(why, "you haven't voted") ||
+		!strings.Contains(why, removeRubric("swarm_juror (oas juror "+pid+")")) {
 		t.Fatalf("the case closing: %v %q %q", ok, why, offer)
 	}
 	jay.offeredClosing = map[string]bool{pid + "@11000": true}
@@ -276,12 +277,12 @@ func TestAPanelSeatIsToldTheRoundItVotesBy(t *testing.T) {
 		!strings.Contains(ann.inbox[0].why, "member.remove case p-panel (on sam), whose panel drew you to seat 1, "+
 			"needs your vote") ||
 		!strings.Contains(ann.inbox[0].why, "vote by round 5200 (the swarm is at round 5050)") ||
-		!strings.Contains(ann.inbox[0].why, removeRubric) {
+		!strings.Contains(ann.inbox[0].why, removeRubric("swarm_proposal")) {
 		t.Fatalf("the drawn seat's note: %+v", ann.inbox)
 	}
 	if why := ann.voteWakeLocked(p); !strings.Contains(why, "vote on p-panel, the member.remove case on sam, which "+
 		"you sit on") || !strings.Contains(why, "You hold seat 1 of its panel: vote by round 5200") ||
-		!strings.Contains(why, removeRubric) {
+		!strings.Contains(why, removeRubric("swarm_proposal")) {
 		t.Fatalf("the drawn seat's vote wake: %q", why)
 	}
 	if err := ann.refuseSendLocked("vote.cast", map[string]any{"proposal": "p-panel"}); err != nil {
@@ -362,5 +363,80 @@ func TestTheBenchThroughTheAPI(t *testing.T) {
 			!strings.Contains(ps[0].VoteRefusal, c.refusal) {
 			t.Fatalf("the case as %s sees it: %+v", c.agent, ps)
 		}
+	}
+}
+
+// TestAJurorReadsItsCasesThroughTheAPI reads GET /juror and /juror/{proposal}: a juror sees its seat and each open case
+// it sits on, with the round it opened, its own vote, the tally once the case shows it, the entries it cites and the
+// command that votes on it, and with the case named, the case in full with how to decide it; a member off the bench, an
+// agent of a juror's principal that isn't its seat and a rules-6 swarm are told why there is nothing, and a case the
+// juror doesn't sit on is refused.
+func TestAJurorReadsItsCasesThroughTheAPI(t *testing.T) {
+	st, pid := benchState()
+	p := st.Proposals[pid]
+	p.OpenedAt = 4990
+	get := func(b *Bridge, path string) (JurorDocket, string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		b.api().ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		var d JurorDocket
+		if rec.Code != 200 {
+			return d, rec.Body.String()
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+			t.Fatalf("%s: %v %s", path, err, rec.Body.Bytes())
+		}
+		return d, ""
+	}
+	jay := benchMember(t, st, "jay")
+	d, _ := get(jay, "/juror")
+	vote := "oas vote " + pid + ` yes|no|abstain --reason "<why, citing the entries it cites>"`
+	if d.Rules != 7 || d.Round != 5000 || d.Seat == nil || d.Seat.Agent != "jay" || d.Seat.Round != 4000 ||
+		d.Why != "" || len(d.Cases) != 1 {
+		t.Fatalf("the juror's docket: %+v", d)
+	}
+	c := d.Cases[0]
+	if c.ID != pid || c.Type != "member.remove" || c.Value != "sam" || c.Filer != "founder" || c.OpenedRound != 4990 ||
+		c.MaxRound != 11000 || c.YourVote != "" || c.Tally != nil || c.TallyHiddenUntil != 5030 ||
+		len(c.Cites) != 1 || c.Cites[0].Index != 12 || c.Rubric != "" || c.Vote != vote || c.VoteRefusal != "" {
+		t.Fatalf("the case listed: %+v", c)
+	}
+	st.Round, p.Votes["kim"] = 5100, "yes"
+	jay.cfg.VotePolicy = map[string]string{"member.remove": "abstain"}
+	d, _ = get(jay, "/juror/"+pid)
+	if len(d.Cases) != 1 {
+		t.Fatalf("the case in full: %+v", d)
+	}
+	c = d.Cases[0]
+	if c.Tally == nil || *c.Tally != (TallyView{Yes: 1, Outstanding: 2}) || c.TallyHiddenUntil != 0 ||
+		c.Rubric != removeRubric("swarm_juror (oas juror "+pid+")") || len(c.Cites) != 1 || c.Cites[0].Index != 12 ||
+		c.VotePolicy != "your vote policy sits member.remove votes out" || c.Vote != vote {
+		t.Fatalf("the case in full: %+v", c)
+	}
+	if _, err := get(jay, "/juror/p-none"); !strings.Contains(err, "p-none isn't a case you sit on") {
+		t.Fatalf("a case the juror doesn't sit on: %q", err)
+	}
+	p.Status = "applied"
+	if d, _ := get(jay, "/juror"); len(d.Cases) != 0 || !strings.Contains(d.Why, "you sit on no open case") {
+		t.Fatalf("no case open: %+v", d)
+	}
+	if d, _ := get(jay, "/juror/"+pid); len(d.Cases) != 1 || d.Cases[0].Vote != "" {
+		t.Fatalf("a closed case the juror sat on: %+v", d)
+	}
+
+	ann := benchMember(t, st, "ann")
+	if d, _ := get(ann, "/juror"); d.Seat != nil || len(d.Cases) != 0 ||
+		!strings.Contains(d.Why, "your principal holds no juror seat") || !strings.Contains(d.Why, "oas governance") {
+		t.Fatalf("a member off the bench: %+v", d)
+	}
+	st.Members["jay2"] = &state.Member{ID: "jay2", Principal: "anon:jay"}
+	if d, _ := get(benchMember(t, st, "jay2"), "/juror"); d.Seat == nil || d.Seat.Agent != "jay" ||
+		len(d.Cases) != 0 || !strings.Contains(d.Why, "holds its juror seat through jay") {
+		t.Fatalf("another agent of the juror's principal: %+v", d)
+	}
+	st.Rules = 6
+	if d, _ := get(jay, "/juror"); d.Seat != nil || len(d.Cases) != 0 ||
+		!strings.Contains(d.Why, "jurors come with rules 7, and this swarm runs rules 6") {
+		t.Fatalf("under rules 6: %+v", d)
 	}
 }

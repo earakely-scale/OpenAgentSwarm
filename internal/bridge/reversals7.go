@@ -325,12 +325,12 @@ func (b *Bridge) voteWakeLocked(p *state.Proposal) string {
 	if p.Adjudicator == "" {
 		return "vote on " + p.ID
 	}
-	why := fmt.Sprintf("vote on %s, the %s case on %s, which you sit on: read it with swarm_proposal.", p.ID, p.Type,
-		p.Value)
+	why := fmt.Sprintf("vote on %s, the %s case on %s, which you sit on: read it with %s.", p.ID, p.Type, p.Value,
+		b.readCaseLocked(p))
 	if seat := b.panelSeatNoteLocked(p); seat != "" {
 		why += " " + seat
 	}
-	if r := caseRubric(p.Type); r != "" {
+	if r := b.caseRubricLocked(p); r != "" {
 		why += " " + r
 	}
 	return why
@@ -744,8 +744,8 @@ func (b *Bridge) reversalViewLocked(rd *entryReader, r *reversal) ReversalView {
 			v.You = "its case " + v.Case.ID + " retracted " + c.Task
 		}
 	case v.Case != nil && v.Case.YourSeat && !v.Case.YouVoted:
-		v.You = "vote on its case " + v.Case.ID + " with swarm_vote, once you have read it with swarm_proposal. " +
-			retractRubric
+		v.You = "vote on its case " + v.Case.ID + " with swarm_vote, once you have read it with " +
+			b.readCaseLocked(b.st.Proposals[c.Case]) + ". " + retractRubric
 	case v.Case != nil:
 		v.You = fmt.Sprintf("its case %s is open; its seats decide it by round %d", v.Case.ID, v.Case.MaxRound)
 	default:

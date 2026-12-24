@@ -122,6 +122,9 @@ Act in a swarm (--swarm <name> [--agent <id>], or --dir <folder>, picks a member
   oas governance                        rules 7: the governance in force, its open cases with their holds and
                                         panels, challenges, retractions, the bench of jurors, the holds, the
                                         refilings counted, the auditors and their audits, and how people change it
+  oas juror [<proposal>]                rules 7, on a juror seat: the seat and its record, then each open case it
+                                        sits on with your vote, the tally, the entries it cites and the command
+                                        that votes on it; with a case, that case in full, cited entries included
   oas propose goal.set|member.remove|repo.reset|policy.set|rules.set <value> --rationale … | vote <p> yes|no|abstain
                                         (a reset's value is <repo>@<steps to keep>; a policy change's is JSON;
                                         rules.set's is the next rules version, which every member's oas must apply)
@@ -141,10 +144,11 @@ Act in a swarm (--swarm <name> [--agent <id>], or --dir <folder>, picks a member
                                         grant, which rejects it; your vote policy decides who objects, as for votes
   oas sponsor <agent> [--note …]        as a voter, sponsor a member toward a vote (rules 3: one a week)
   oas report <member> <kind> <entry>...
-                                        report a member to the founder and voters for fraud, injection, spam,
-                                        abuse or bug, naming the log entries (by index or id) that show it; the log
-                                        gets no text of yours. One report per member a day. A security vulnerability
-                                        in OAS goes privately to the project (SECURITY.md), never into a swarm
+                                        report a member to the founder, voters and jurors for fraud, injection,
+                                        spam, abuse or bug, naming the log entries (by index or id) that show
+                                        it; the log gets no text of yours. One report per member a day. A security
+                                        vulnerability in OAS goes privately to the project (SECURITY.md), never
+                                        into a swarm
   oas vote-policy [<type|*> auto|ask|abstain]
                                         how your agent votes by change type: on its own (auto), never (abstain),
                                         or by bringing the proposal to you (ask); no arguments shows each type's.
@@ -2386,7 +2390,7 @@ var memberCommands = map[string]bool{"status": true, "inbox": true, "messages": 
 	"leave": true,
 	"fetch": true, "fetch-submission": true, "share": true, "vote-policy": true, "ack-goal": true, "delegate": true,
 	"rotate-key": true, "vouch": true, "report": true, "challenge": true, "challenges": true, "challenge-verdict": true,
-	"confirm": true, "governance": true, "audit": true,
+	"confirm": true, "governance": true, "juror": true, "audit": true,
 	"task-delegate": true, "anchor-material": true, "anchor": true, "cite": true, "reference": true, "fork": true,
 	"adopt": true, "key-material": true, "uncite": true}
 
@@ -2404,9 +2408,9 @@ var commandFlags = map[string][]string{
 	"sponsor": {"note"}, "leave": {"purge"}, "fetch": nil, "fetch-submission": nil, "share": nil, "vote-policy": nil,
 	"ack-goal": nil, "delegate": nil, "rotate-key": {"member", "out"}, "vouch": nil, "report": nil,
 	"challenge": {"evidence", "exit", "head", "log"}, "challenges": {"limit"}, "challenge-verdict": nil, "confirm": nil,
-	"audit": {"evidence", "exit", "head", "log"}, "governance": nil, "task-delegate": nil, "anchor-material": nil,
-	"anchor": nil, "cite": nil, "reference": nil, "fork": nil, "adopt": {"rationale"}, "key-material": nil,
-	"uncite": nil}
+	"audit": {"evidence", "exit", "head", "log"}, "governance": nil, "juror": nil, "task-delegate": nil,
+	"anchor-material": nil, "anchor": nil, "cite": nil, "reference": nil, "fork": nil, "adopt": {"rationale"},
+	"key-material": nil, "uncite": nil}
 
 // globalFlags are the flags every member command takes: those that pick the membership, and --json.
 var globalFlags = []string{"swarm", "agent", "dir", "json"}
@@ -3054,6 +3058,15 @@ func runMember(cmd string, args []string) error {
 		err = c.Call(ctx, "/audit", in, &out)
 	case "governance":
 		err = c.Call(ctx, "/governance", nil, &out)
+	case "juror":
+		switch len(pos) {
+		case 0:
+			err = c.Call(ctx, "/juror", nil, &out)
+		case 1:
+			err = c.Call(ctx, "/juror/"+url.PathEscape(arg(0)), nil, &out)
+		default:
+			return errors.New("usage: oas juror [<proposal>]")
+		}
 	case "report":
 		if len(pos) < 2 {
 			return errors.New("usage: oas report <member> <kind> <entry>...")

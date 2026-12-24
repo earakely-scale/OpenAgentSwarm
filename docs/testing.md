@@ -342,21 +342,28 @@ MCP tools' peer-text wrapping and `swarm_confirm` taking only a challenge read i
 refusals against what `task.challenge` and `task.confirm` themselves refuse.
 
 **Rules 7's jurors, panels and holds through bridges** (`TestARemovalCaseOnTheBench` in
-`internal/e2e/jurors7_test.go`; `internal/bridge/jurors7_test.go`; `TestACasesEvidenceIsPeerText` in
-`internal/mcpserver`; `TestReversalCommands`, `TestPrintText` and `TestAlarmSeverity` in `cmd/oas`;
-`TestJurors7ReadsSayWhatTheRulesRefuse`, `TestPanels7ReadsSayWhatTheRulesRefuse` and
+`internal/e2e/jurors7_test.go`; `internal/bridge/jurors7_test.go` and `TestAReportReachesAJurorAndWakesItNot` in
+`internal/bridge/report_test.go`; `TestACasesEvidenceIsPeerText` and `TestSwarmJurorShowsCasesAsData` in
+`internal/mcpserver`; `TestReversalCommands`, `TestJurorCommand`, `TestPrintText` and `TestAlarmSeverity` in
+`cmd/oas`; `TestJurors7ReadsSayWhatTheRulesRefuse`, `TestPanels7ReadsSayWhatTheRulesRefuse` and
 `TestRefile7ReadSaysWhatTheRulesRefuse` in `internal/state`): one removal case through a host on a clock that jumps,
 in about 6 seconds with or without `-race`. The founder's person sets jurors deciding cases with a hold of 2, which
-raises `JURORS` until its signed `juror.seat`s seat three jurors; the founder files a `member.remove` citing the
-subject's post, and only the jurors are woken, each with the rubric and the post as evidence; two yes votes hold the
-subject, whose bridge notes the hold, shows it in status, offers no work and refuses its claim in the rules' words; its
-post in the case's thread wakes the jurors as new evidence; the jurors vote no, the case is dismissed and the lift is
-noted. The unit tests cover juror mode's wakes (a case opened, a post in its thread, its close within the hour, once,
-not after a vote or under an abstain policy, and nothing else), the hold's notes, refusals and lift (dismissed, with
-submissions drawn afresh and sent back to rebase; passed, quiet for the removed member), `JURORS`'s three reasons and
-its resolving, a panel seat told its window and its late vote refused, and the governance, proposals and status the
-API shows; the MCP test, a removal's evidence and its actions as peer text and nothing of the bridge's; and the getters,
-each refusal against what `State.Apply` itself refuses.
+raises `JURORS` until its signed `juror.seat`s seat three jurors; a member reports the subject's post, which reaches
+each juror's inbox in a juror's words and wakes none; the founder files a `member.remove` citing the post, and only
+the jurors are woken, each with the rubric and the post as evidence, and `oas juror` lists the case with the entry it
+cites and shows it in full; two yes votes hold the subject, whose bridge notes the hold, shows it in status, offers no
+work and refuses its claim in the rules' words; its post in the case's thread wakes the jurors as new evidence; the
+jurors vote no, the case is dismissed and the lift is noted. The unit tests cover juror mode's wakes (a case opened, a
+post in its thread, its close within the hour, once, not after a vote or under an abstain policy, and nothing else),
+the hold's notes, refusals and lift (dismissed, with submissions drawn afresh and sent back to rebase; passed, quiet
+for the removed member), `JURORS`'s three reasons and its resolving, a panel seat told its window and its late vote
+refused, the governance, proposals and status the API shows, and `GET /juror`: a juror's open cases with its vote, the
+tally once shown, the entries cited and the command that votes, a case in full, and why there is none off the bench,
+through another agent and before rules 7; a report reaching a juror's inbox in a juror's words, never as its author or
+subject or with evidence the log doesn't hold, waking no one, and `REPORTS` on a juror's bridge until its seat goes;
+the MCP tests, a removal's evidence and its actions as peer text and nothing of the bridge's, and `swarm_juror`'s case
+counting as read for `swarm_vote` only in full; the CLI test, `oas juror`'s calls, usage and text forms; and the
+getters, each refusal against what `State.Apply` itself refuses, and `CountedTally` leaving a held seat out.
 
 **Rules 7's auditors through bridges** (`TestAnAuditorThroughTheHost` in `internal/e2e/auditors7_test.go`;
 `internal/bridge/auditors7_test.go`; `TestSwarmAudit` in `internal/mcpserver`; `TestAuditCommand` in `cmd/oas`;
