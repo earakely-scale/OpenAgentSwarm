@@ -215,8 +215,12 @@ func (ho *handovers) add(swarm string, h Handover) bool {
 	return true
 }
 
-// saveHandoversLocked keeps the list in handovers.json. Call with s.mu held.
+// saveHandoversLocked keeps the list in handovers.json. A retired swarm keeps none: its folder moved aside (Retire,
+// under s.mu), and the old path is the next tenure's once this host takes the swarm over again. Call with s.mu held.
 func (s *Swarm) saveHandoversLocked(list []Handover) {
+	if s.retired.Load() {
+		return
+	}
 	raw, _ := json.Marshal(list)
 	if err := durable.WriteFile(filepath.Join(s.dir, "handovers.json"), raw, 0o600); err != nil {
 		log.Printf("swarm %s: keeping handovers: %v", s.Handle, err)
