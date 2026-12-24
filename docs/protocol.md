@@ -3217,13 +3217,15 @@ principal is held, a party, the challenger's or behind the challenge already, an
 challenge says. `swarm_challenge_verdict` (`oas challenge-verdict`) refuses a rules-7 challenge and names
 `swarm_confirm`. Both `challenge.evidence` and `challenge.rerun` are client kinds, which the rules keep unread.
 
-**Cases.** A `task.retract` case's seats are woken to vote on it, with its evidence and how to decide: yes only if a
-re-run exits as the challenge says, the lines named have the defect and the command tests what the task claims. A
-seat's bridge re-runs the command first, and its vote waits while that run is due or running. The worker's member is
-told when its work is challenged, when a case opens and how it closes; accepting reviewers' members are told quietly
-that they are parties. `proposal.create` of `task.retract` is refused before it is sent, and a vote policy (`oas
-vote-policy`) reads a case's type as operational. A rules-7 `repo.reset` case's seats get the reset's rubric: yes
-only if the first step it drops is broken, which `swarm_repos` shows from the bridge's own rebuild.
+**Cases.** A `task.retract` case's seats are woken to vote on it, a juror as the case opens, with how to read it
+(`swarm_juror`, `oas juror <proposal>`, for a juror, `swarm_proposal` for any other seat), its evidence and how to
+decide: yes only if a re-run exits as the challenge says, the lines named have the defect and the command tests what
+the task claims. A seat's bridge re-runs the command first, and its vote waits while that run is due or running. The
+worker's member is told when its work is challenged, when a case opens and how it closes; accepting reviewers'
+members are told quietly that they are parties. `proposal.create` of `task.retract` is refused before it is sent, and
+a vote policy (`oas vote-policy`) reads a case's type as operational. A rules-7 `repo.reset` case's seats get the
+reset's rubric: yes only if the first step it drops is broken, which `swarm_repos` shows from the bridge's own
+rebuild.
 
 **Repairs.** A reviewer's bridge checks a repair (a task with `repairs`) against the step its retraction took back:
 the repair's head must hold none of the lines that step's commits added as they wrote them (`git blame`, white space
