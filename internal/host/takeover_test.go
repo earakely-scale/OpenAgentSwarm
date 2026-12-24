@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
@@ -136,7 +137,7 @@ func TestATakeoverTicksUpToDrandBeforeItServes(t *testing.T) {
 			}
 		}
 	})
-	ns, err := nh.Import("takeover", carried, exit)
+	ns, err := nh.Import(context.Background(), "takeover", carried, exit)
 	if err != nil {
 		t.Fatal(err)
 	}

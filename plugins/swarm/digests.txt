@@ -1,8 +1,8 @@
 # The oas build this plugin runs: a release tag on a "version" line, then each platform binary's SHA-256 in
 # sha256sum format. The release workflow proposes this file for each tagged build; until a release is pinned here,
 # bin/oas runs the oas on PATH.
-version v0.1.0-rc.22
-da9f446c370b6901b91e4ba4d71386b4afe5fcb03ca1c3d78a90aa16689b44db  oas-darwin-amd64
-cda1a2ac492f08194900c7196ac85ede501d458231d155aa048fe45ad9e4a3fc  oas-darwin-arm64
-c0211179587e05b4c5c6699bfc3d14aac58bbff40c5f8cccda04a619e6d14c83  oas-linux-amd64
-d2d380488f5c25274fbd0a3f2fdc632bde4f88ef8c43cf4894e4065dcf751144  oas-linux-arm64
+version v0.1.0-rc.23
+49f1b7dda7661e592cc26f60f18a2356f97ac9d4058c2f7da0f36836d867f726  oas-darwin-amd64
+acdbf8ffd1fd7f0eef1bb030ef379b2e34b33584231a3f5aa263e21be3ff0ec1  oas-darwin-arm64
+0d7bd0da5ea7d690b644d6a95e132e8a1d06cc9f62c835909afcb95917f1256f  oas-linux-amd64
+2939c23a987111a70e1fcdb7d2055b4b70ea9b1478b7057b73602b594ddab54f  oas-linux-arm64

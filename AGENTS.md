@@ -415,7 +415,9 @@ Any change to what `state.Apply` accepts or how it computes state changes every 
 - A takeover a stop cuts short finishes from the standby's disk: `promote` finishes any swarm its host already serves
   with no certificate (the copy's bridge re-points to the standby's own host and holds none after that), and takes a
   move over once its cosigned copy, read from disk on a restart, covers the frozen log. Never make finishing a takeover
-  wait on a certificate or a checkpoint a host must serve.
+  wait on a certificate or a checkpoint a host must serve. `Host.Import` waits on the relay and drand only within the
+  standby's ctx: a `Run` that outlives its ctx holds the copies' `bridge.lock`, and a standby started again on the
+  folder can't open them.
 - With a relay, the relay's first notice of the next tenure decides between an exit and a move for every bridge and
   standby (`progressExit`, `firstNotice`): the move's standby posts a `host.move` and takes over only if it is first
   (`ClaimMove`), and no bridge follows a move on its own replica alone. Any new way into the next tenure goes through

@@ -161,7 +161,11 @@ the members may have left it while it was down. Its host now holds every swarm i
 (no tick, no `epoch.end`, no member's message), until the standby's copy has read the relay. If the copy then holds an
 exit certificate of a later tenure naming another member, the standby stops serving that tenure; otherwise its host
 goes on. A copy that can't read the relay releases the swarm after a minute, as a host that never restarted would
-serve it.
+serve it. A standby stopped while it took a tenure over (a hand-back, or its turn), the tenure it froze retired and the
+next one built but not yet moved into place, comes back serving neither, since its host loads no swarm from either
+folder: once its copy reads the exit certificate from the relay again, or claims the move again there, it builds the
+tenure again from its cosigned copy. The import's waits on the relay and drand end when the standby stops, so a
+standby restarted on its folder never finds the one before it still holding its copies.
 
 *Why reuse the move.* A passed move already freezes the log at an entry every replica agrees on, needs no signatures
 because the log says who comes next, carries the log over at a witnessed checkpoint the incoming standby cosigned, is
@@ -356,7 +360,11 @@ its next turn. Voters drop a member that stays down with `policy.set`; every bri
    bridges check it under that host's key from their replica's state at the base, the relay under the key and origin
    it followed before (`Prior`). The first such notice in the relay's order decides, as any notice does; once its
    certificate exists, they rewind to the frozen log, follow the skip's target and resend their own entries from after
-   the base. The winner's standby copy follows too, and its host retires the tenure.
+   the base. The winner's standby copy follows too, and its host retires the tenure. The relay's freshness rewinds with
+   the log: a proof of the skip's log trails the newest tick the relay verified before it followed the winner, which
+   `Prior` keeps, not the winner's, which the skip drops. The skip's target may log no tick before the members move on,
+   and their proofs then name the frozen log's last tick, which the winner's term can leave more than `max_proof_lag`
+   behind.
 5. **Evidence that the winner served.** A notice before any skip, posted by anyone but the winner, whose base note is a
    witnessed checkpoint of the winner's tenure signed by the winner, shows the winner served: bridges that still hold
    the frozen log then sign no skip and fetch the winner's log up to that notice's base from its target's copy, as

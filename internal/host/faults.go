@@ -4,6 +4,7 @@ package host
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"os"
 	"strings"
@@ -22,9 +23,13 @@ var faults = struct {
 	hostRefused      map[*Host]map[string]bool
 	stalled, rewrite map[*Swarm]bool
 	noTick, asSent   map[*Host]bool
+	stopImport       map[*Host]bool
+	importStopped    map[*Host]bool
+	unwitnessed      map[*Host]bool
 	noHandover       map[*Swarm]bool
 }{refused: map[*Swarm]map[string]bool{}, hostRefused: map[*Host]map[string]bool{}, stalled: map[*Swarm]bool{},
-	rewrite: map[*Swarm]bool{}, noTick: map[*Host]bool{}, asSent: map[*Host]bool{}, noHandover: map[*Swarm]bool{}}
+	rewrite: map[*Swarm]bool{}, noTick: map[*Host]bool{}, asSent: map[*Host]bool{}, stopImport: map[*Host]bool{},
+	importStopped: map[*Host]bool{}, unwitnessed: map[*Host]bool{}, noHandover: map[*Swarm]bool{}}
 
 func init() {
 	faultRefuse = func(s *Swarm, author string) bool {
@@ -64,6 +69,21 @@ func init() {
 		faults.Lock()
 		defer faults.Unlock()
 		return faults.asSent[s.h]
+	}
+	faultStopImport = func(ctx context.Context, h *Host) bool {
+		faults.Lock()
+		on := faults.stopImport[h]
+		faults.importStopped[h] = faults.importStopped[h] || on
+		faults.Unlock()
+		if on {
+			<-ctx.Done()
+		}
+		return on
+	}
+	faultUnwitnessed = func(h *Host) bool {
+		faults.Lock()
+		defer faults.Unlock()
+		return faults.unwitnessed[h]
 	}
 	faultServe = func(s *Swarm, out []Entry) []Entry {
 		faults.Lock()
@@ -117,6 +137,29 @@ func (h *Host) LogAsSent(on bool) {
 	faults.Lock()
 	defer faults.Unlock()
 	faults.asSent[h] = on
+}
+
+// StopImports makes the host's imports stop once the swarm is built, before it is moved into place, until the import's
+// context ends: the folder it was built in stays as a host killed there leaves it, a takeover a crash cut short.
+func (h *Host) StopImports(on bool) {
+	faults.Lock()
+	defer faults.Unlock()
+	faults.stopImport[h] = on
+}
+
+// ImportStopped says whether an import of the host's has stopped where StopImports stops it.
+func (h *Host) ImportStopped() bool {
+	faults.Lock()
+	defer faults.Unlock()
+	return faults.importStopped[h]
+}
+
+// Unwitnessed makes the host's takeovers find the relay's mailbox unwitnessed past messages they owe, as while the
+// swarm's witnesses are down: an import waits for the witnesses until its time runs out, and takes nothing over.
+func (h *Host) Unwitnessed(on bool) {
+	faults.Lock()
+	defer faults.Unlock()
+	faults.unwitnessed[h] = on
 }
 
 // FaultSwarm is a swarm this host serves, for setting its faults.
