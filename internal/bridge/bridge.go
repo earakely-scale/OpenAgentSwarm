@@ -480,6 +480,9 @@ type Bridge struct {
 	// cutGen counts the times the replica went back to a base (rebuildTo) or followed another host
 	// (followHostLocked): an event stream opened before either is the old replica's, and ends.
 	cutGen uint64
+	// followed is the exit or move this membership last followed (followHostLocked): until the replica takes its
+	// tenure, the notices of that tenure and those before it are superseded (fetchCarried).
+	followed state.ExitStatement
 	// relayChecked: a relay pass read the relay and progressed the exits and moves it holds since the bridge opened;
 	// relayBehind: the last read left entries no witnessed checkpoint covered yet (ReadRelay).
 	relayChecked atomic.Bool
