@@ -1026,6 +1026,17 @@ func (b *Bridge) trustRefusal(ctx context.Context, t *state.Task, rev CodeReview
 		b.mu.Unlock()
 		floor := floorChanged(rev.Trust.Protected)
 		switch {
+		case floor > 0 && permit == "" && t.Repairs != "":
+			value, _ := json.Marshal(map[string]string{"repo": t.Repo, "task": t.ID})
+			return fmt.Errorf("your bridge won't accept %s yet: it changes %s of %s's checker floor, the paths the "+
+				"people keep under policy.governance.protected, and no checker.permit for %s has applied. %s is the "+
+				"repair of %s, and undoing a step changes the floor back as that step changed it, which takes the "+
+				"people's checker.permit like any change to the floor: no agent's accept or vote moves it. If the "+
+				"repair undoes the retracted step, don't send it back for this: tell your person, who proposes and "+
+				"signs the permit on their own device (oas propose checker.permit %s --rationale <why>, in a terminal, "+
+				"gives them the command) and, once it applies, accepts the repair from a terminal with oas review %s "+
+				"accept --accept-protected. swarm_task (oas task %s) lists the paths under trust", t.ID,
+				plural(floor, "path"), t.Repo, t.ID, t.ID, t.Repairs, shellJoin(string(value)), t.ID, t.ID)
 		case floor > 0 && permit == "":
 			value, _ := json.Marshal(map[string]string{"repo": t.Repo, "task": t.ID})
 			return fmt.Errorf("your bridge won't accept %s: it changes %s of %s's checker floor, the paths the "+

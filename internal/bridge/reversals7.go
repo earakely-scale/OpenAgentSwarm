@@ -494,8 +494,11 @@ func (b *Bridge) claim7(ctx context.Context, in ChallengeIn, what string, refusa
 		return nil, "", err
 	}
 	if ev.Index < 0 {
-		return nil, "", fmt.Errorf("the claim went to the relay (%s): send %s once the next host has logged it, "+
-			"citing entry %s", ev.Relayed, what, ev.ID)
+		return nil, "", fmt.Errorf("the claim went to the relay (%s), and %s cites its claim by log index, so it "+
+			"can't go until a host logs the claim: file it again, the same way, once the swarm has a host (oas "+
+			"status, swarm_status). Your bridge posts the claim again and sends %s citing that one; the relayed "+
+			"claim, entry %s, if a host logs it too, is cited by nothing, which the rules allow", ev.Relayed, what,
+			what, ev.ID)
 	}
 	return append([]int64{ev.Index}, more...), thread, nil
 }

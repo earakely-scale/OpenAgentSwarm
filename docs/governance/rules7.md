@@ -726,8 +726,11 @@ so:
 - *What ends a permit.* Only that accept. A send-back, a release, a lapsed lease, a rebase or a resubmission keeps it,
   since the permit is for the task's next accept, not for one submission: the person who accepts reads what changed. A
   fair reset that gives the step back gives the permit back with it, as the replay is the same work rebased; a
-  retraction or a reset that reopens the task doesn't, and its next accept needs a new permit. There is no retraction
-  of a permit by itself: a permit no one wants is left unused, and its task's accept still needs a person.
+  retraction or a reset that reopens the task doesn't, and its next accept needs a new permit. The repair a retraction
+  opens of a step that changed the floor changes it back, so its accept takes a permit for the repair and a person's
+  accept, as any change to the floor does; the repair's reviewer's bridge says so, and `CHECKER`'s draft names the
+  `repo.reset` that drops the step with no repair. There is no retraction of a permit by itself: a permit no one wants
+  is left unused, and its task's accept still needs a person.
 - *The refusals.* A reviewer's bridge refuses any accept of a submission that changes a floor path while no permit
   for its task has applied, the person's `--accept-protected` too, saying how the people decide one; with the permit,
   it refuses the agent's accept and sends the person's. A change to the declaration's paths alone is refused as before.

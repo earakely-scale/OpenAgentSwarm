@@ -3383,7 +3383,10 @@ run.
 paths of <repo>'s checker floor, ...`, saying that no agent's accept or vote moves the floor, to send it back or tell
 the person, who proposes the permit on their own device (`oas propose checker.permit '{"repo":"<repo>","task":"<task>"}'
 --rationale <why>`) and accepts from a terminal once it applies. With the permit it refuses the agent's accept, naming
-the permit and the person's `oas review <task> accept --accept-protected`, and sends the person's. A change to the
+the permit and the person's `oas review <task> accept --accept-protected`, and sends the person's. A repair task's
+submission that changes the floor (the undo of a retracted step that changed it) is refused the same way, with words of
+its own: `your bridge won't accept <task> yet: ...`, saying the undo changes the floor back and so takes a permit for
+the repair, and, if the repair undoes the step, not to send it back but to tell the person. A change to the
 declaration's paths alone is refused as before. The refusals name no path: the paths are the worker's words, which
 `oas task` and `swarm_task` show under `trust`, as data.
 
