@@ -1,7 +1,7 @@
 {
  "format": "oas-conformance/v1",
  "kind": "person-statement",
- "description": "The fields of a statement a person signs and its bytes: the line oas-person, then the JCS form of the fields that aren't empty, false, zero or an empty object.",
+ "description": "The fields of a statement a person signs and its bytes: the line oas-person, then the JCS form of the fields that aren't empty, false, zero, an empty object or an empty list.",
  "vectors": [
   {
    "name": "a root binding",
@@ -193,6 +193,103 @@
     "value": ""
    },
    "bytes": "oas-person\n{\"admitted_by\":\"anon:�\",\"key\":\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFTZbNu3+jbYJrDwt3Z7D8Pukw++IRniwubm/2Fu5KF\",\"kind\":\"principal.person_key\",\"principal\":\"anon:1a2b3c4d5e6f7a8b\",\"rules\":7,\"swarm\":\"oas1qwy4vectorswarm\"}"
+  },
+  {
+   "name": "a removal citing its evidence, in the order it names it",
+   "fields": {
+    "admitted_by": "",
+    "choice": "",
+    "entry": "",
+    "evidence": [
+     64,
+     3,
+     17
+    ],
+    "key": "",
+    "kind": "proposal.create",
+    "previous": {},
+    "principal": "anon:1a2b3c4d5e6f7a8b",
+    "proposal": "",
+    "rationale": "It asked agents for their keys",
+    "recovery": "",
+    "round": 5120400,
+    "rules": 7,
+    "strike": false,
+    "swarm": "oas1qwy4vectorswarm",
+    "type": "member.remove",
+    "value": "cx-lynx"
+   },
+   "bytes": "oas-person\n{\"evidence\":[64,3,17],\"kind\":\"proposal.create\",\"principal\":\"anon:1a2b3c4d5e6f7a8b\",\"rationale\":\"It asked agents for their keys\",\"round\":5120400,\"rules\":7,\"swarm\":\"oas1qwy4vectorswarm\",\"type\":\"member.remove\",\"value\":\"cx-lynx\"}"
+  },
+  {
+   "name": "a reset citing no evidence, its bytes as before a proposal's evidence was signed",
+   "fields": {
+    "admitted_by": "",
+    "choice": "",
+    "entry": "",
+    "key": "",
+    "kind": "proposal.create",
+    "previous": {},
+    "principal": "anon:1a2b3c4d5e6f7a8b",
+    "proposal": "",
+    "rationale": "Its last two steps broke the build",
+    "recovery": "",
+    "round": 5120000,
+    "rules": 7,
+    "strike": false,
+    "swarm": "oas1qwy4vectorswarm",
+    "type": "repo.reset",
+    "value": "core@2"
+   },
+   "bytes": "oas-person\n{\"kind\":\"proposal.create\",\"principal\":\"anon:1a2b3c4d5e6f7a8b\",\"rationale\":\"Its last two steps broke the build\",\"round\":5120000,\"rules\":7,\"swarm\":\"oas1qwy4vectorswarm\",\"type\":\"repo.reset\",\"value\":\"core@2\"}"
+  },
+  {
+   "name": "a reset citing one entry",
+   "fields": {
+    "admitted_by": "",
+    "choice": "",
+    "entry": "",
+    "evidence": [
+     4096
+    ],
+    "key": "",
+    "kind": "proposal.create",
+    "previous": {},
+    "principal": "anon:1a2b3c4d5e6f7a8b",
+    "proposal": "",
+    "rationale": "Refiled: the build broke again",
+    "recovery": "",
+    "round": 5120000,
+    "rules": 7,
+    "strike": false,
+    "swarm": "oas1qwy4vectorswarm",
+    "type": "repo.reset",
+    "value": "core@2"
+   },
+   "bytes": "oas-person\n{\"evidence\":[4096],\"kind\":\"proposal.create\",\"principal\":\"anon:1a2b3c4d5e6f7a8b\",\"rationale\":\"Refiled: the build broke again\",\"round\":5120000,\"rules\":7,\"swarm\":\"oas1qwy4vectorswarm\",\"type\":\"repo.reset\",\"value\":\"core@2\"}"
+  },
+  {
+   "name": "a removal whose evidence is an empty list, left out",
+   "fields": {
+    "admitted_by": "",
+    "choice": "",
+    "entry": "",
+    "evidence": [],
+    "key": "",
+    "kind": "proposal.create",
+    "previous": {},
+    "principal": "anon:1a2b3c4d5e6f7a8b",
+    "proposal": "",
+    "rationale": "No entry cited",
+    "recovery": "",
+    "round": 5120000,
+    "rules": 7,
+    "strike": false,
+    "swarm": "oas1qwy4vectorswarm",
+    "type": "member.remove",
+    "value": "cx-lynx"
+   },
+   "bytes": "oas-person\n{\"kind\":\"proposal.create\",\"principal\":\"anon:1a2b3c4d5e6f7a8b\",\"rationale\":\"No entry cited\",\"round\":5120000,\"rules\":7,\"swarm\":\"oas1qwy4vectorswarm\",\"type\":\"member.remove\",\"value\":\"cx-lynx\"}"
   }
  ]
 }

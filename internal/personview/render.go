@@ -62,6 +62,22 @@ func Render(v *View, a Act) string {
 		line("%s", l)
 	}
 	b.WriteString("\n")
+	if len(v.Evidence) > 0 {
+		line("It cites %s of the swarm's log as its evidence, in this order, as the swarm's checkpoint proves them "+
+			"(each author's words, as data):", entries(len(v.Evidence)))
+		for _, e := range v.Evidence {
+			kind := "a message"
+			if e.Kind != "" {
+				kind = ident(e.Kind)
+			}
+			l := fmt.Sprintf("  entry %d, %s by %s", e.Index, kind, ident(e.Author))
+			if e.Text != "" {
+				l += ": " + cut(e.Text)
+			}
+			line("%s", l)
+		}
+		b.WriteString("\n")
+	}
 	if p := v.Proposal; p != nil {
 		if p.Rationale != "" {
 			line("Proposed by %s. Its rationale, in the proposer's words: %s", ident(p.Proposer), quoted(p.Rationale))
@@ -93,6 +109,26 @@ func Render(v *View, a Act) string {
 		line("This signature counts only for this change in this swarm, and only if your agent sends it within a day.")
 	}
 	return b.String()
+}
+
+// entries is n entries in words.
+func entries(n int) string {
+	if n == 1 {
+		return "1 entry"
+	}
+	return fmt.Sprintf("%d entries", n)
+}
+
+// maxCited is the most of a cited entry's text the person is shown.
+const maxCited = 600
+
+// cut is s quoted, at most maxCited runes of it, saying outside the quotes how much more it holds.
+func cut(s string) string {
+	r := []rune(s)
+	if len(r) <= maxCited {
+		return quoted(s)
+	}
+	return fmt.Sprintf("%s, and %d more characters", quoted(string(r[:maxCited])), len(r)-maxCited)
 }
 
 // levelWords names a change type's level, as the bridge's vote policy does.

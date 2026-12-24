@@ -400,6 +400,18 @@ func (s *State) caseFiling(mem *Member, typ, reconfirms string, ev []int64, inde
 	if reconfirms != "" {
 		return fmt.Errorf("under rules 7 a %s is a case, which isn't re-confirmed: propose it again", typ)
 	}
+	if err := caseEvidence(typ, ev, index); err != nil {
+		return err
+	}
+	if n := s.openFilings(mem.ID); n >= maxFilings {
+		return fmt.Errorf("you have %d challenges and cases open, the most a member has at a time", n)
+	}
+	return nil
+}
+
+// caseEvidence checks the evidence a member.remove or repo.reset logged at index cites: for a removal 1 to 10 entries
+// logged before it, for a reset 0 to 10.
+func caseEvidence(typ string, ev []int64, index int64) error {
 	least := 0
 	if typ == "member.remove" {
 		if len(ev) == 0 {
@@ -408,13 +420,7 @@ func (s *State) caseFiling(mem *Member, typ, reconfirms string, ev []int64, inde
 		}
 		least = 1
 	}
-	if err := checkEvidence(ev, index, least); err != nil {
-		return err
-	}
-	if n := s.openFilings(mem.ID); n >= maxFilings {
-		return fmt.Errorf("you have %d challenges and cases open, the most a member has at a time", n)
-	}
-	return nil
+	return checkEvidence(ev, index, least)
 }
 
 // caseParties are the parties to a member.remove or repo.reset case filed by filer, and the principal it is about:

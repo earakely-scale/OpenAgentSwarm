@@ -29,15 +29,17 @@ import (
 )
 
 // Query is what the device asks the host for: a proposal by its id, or, for a proposal the person is about to sign,
-// the change by its type and value.
+// the change by its type and value and the entries it cites as its evidence, by log index.
 type Query struct {
 	Proposal string
 	Type     string
 	Value    string
+	Evidence []int64
 }
 
 // View is a swarm as its host's record proves it: the checkpoint, the keys its state names, the leaves the record
-// proved (an absent leaf's value nil), and for a proposal the proposal and the proposal.create that opened it.
+// proved (an absent leaf's value nil), for a proposal the proposal and the proposal.create that opened it, and the
+// entries the query cites, in its order.
 type View struct {
 	Swarm      string
 	Name       string
@@ -50,6 +52,17 @@ type View struct {
 	Leaves     map[string]json.RawMessage
 	Proposal   *state.Proposal
 	Opened     *proto.Message
+	Evidence   []Evidence
+}
+
+// Evidence is an entry of the swarm's log that the checkpoint proves, as the person reads it: its kind (its action's,
+// empty for a message that carries none), its author and its text, the author's words.
+type Evidence struct {
+	Index  int64
+	ID     string
+	Kind   string
+	Author string
+	Text   string
 }
 
 // Leaf reads a proved leaf into dst, and says whether the state holds it.
@@ -243,6 +256,13 @@ func fetch(ctx context.Context, c *http.Client, swarmURL string, q Query) (*host
 		v.Set("type", q.Type)
 		v.Set("value", q.Value)
 	}
+	if len(q.Evidence) > 0 {
+		ev := make([]string, len(q.Evidence))
+		for i, e := range q.Evidence {
+			ev[i] = strconv.FormatInt(e, 10)
+		}
+		v.Set("evidence", strings.Join(ev, ","))
+	}
 	var resp *http.Response
 	for try := 1; ; try++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, swarmURL+"/person?"+v.Encode(), nil)
@@ -277,8 +297,9 @@ func fetch(ctx context.Context, c *http.Client, swarmURL string, q Query) (*host
 
 // Check checks a person record of swarm for q: the genesis is the swarm's, each handover checks under the keys before
 // it, the checkpoint under the newest (cosigned by the witness quorum where the swarm has witnesses, signed by its
-// host where it has none), every leaf against the checkpoint's state root, and a proposal's proposal.create is the
-// entry whose id is the proposal's thread, signed by its proposer, proposing its change.
+// host where it has none), every leaf against the checkpoint's state root, a proposal's proposal.create is the entry
+// whose id is the proposal's thread, signed by its proposer, proposing its change, and each entry the query cites is
+// in the checkpoint's log at its index.
 func Check(rec host.PersonRecord, swarm string, q Query) (*View, error) {
 	got, err := checkKeys(rec, swarm)
 	if err != nil {
@@ -346,7 +367,44 @@ func Check(rec host.PersonRecord, swarm string, q Query) (*View, error) {
 	if err := proved(host.PersonContext(typ, value)...); err != nil {
 		return nil, err
 	}
+	if v.Evidence, err = cited(rec.Evidence, got.Checkpoint, q.Evidence); err != nil {
+		return nil, err
+	}
 	return v, nil
+}
+
+// cited checks the entries a record serves for the evidence want: each at the index want names, in its order, in the
+// log of the checkpoint cp by its inclusion proof, and a message, read as data.
+func cited(es []host.ProvedEntry, cp *tlog.Checkpoint, want []int64) ([]Evidence, error) {
+	if len(es) != len(want) {
+		return nil, fmt.Errorf("the host served %d entries for the %d the proposal cites", len(es), len(want))
+	}
+	var out []Evidence
+	for k, i := range want {
+		e := es[k]
+		if i >= cp.Size {
+			return nil, fmt.Errorf("entry %d isn't in the log the swarm's checkpoint covers, entries 0 to %d: an entry "+
+				"logged in the last minute shows once a checkpoint covers it, so try again in a minute", i, cp.Size-1)
+		}
+		c, err := jcs.Transform(e.Message)
+		if err != nil {
+			return nil, fmt.Errorf("entry %d the host served: %w", i, err)
+		}
+		leaf := tlog.LeafFor(c)
+		if e.Index != i || len(e.Inclusion) > 63 || tlog.CheckInclusion(e.Inclusion, cp.Size, cp.Root, i, leaf) != nil {
+			return nil, fmt.Errorf("the host served, for entry %d, an entry the swarm's checkpoint doesn't prove is "+
+				"its log's entry %d", i, i)
+		}
+		var m proto.Message
+		if err := json.Unmarshal(c, &m); err != nil {
+			return nil, fmt.Errorf("entry %d: %w", i, err)
+		}
+		meta, _ := m.SwarmMeta()
+		a, _ := m.Action()
+		out = append(out, Evidence{Index: i, ID: "sha256:" + hex.EncodeToString(leaf), Kind: a.Kind,
+			Author: meta.Author, Text: m.Text()})
+	}
+	return out, nil
 }
 
 // checkKeys checks a person record's keys and checkpoint from the swarm id: the genesis is the swarm's, each handover

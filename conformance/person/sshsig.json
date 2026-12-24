@@ -291,6 +291,55 @@
    "valid": false,
    "error": "a person key is ssh-ed25519 or sk-ssh-ed25519@openssh.com, not \"ecdsa-sha2-nistp256\"",
    "openssh": false
+  },
+  {
+   "name": "ssh-ed25519, sha512, a removal's statement citing its evidence",
+   "source": "ssh-keygen -Y sign -n oas-person -f <key>",
+   "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFTZbNu3+jbYJrDwt3Z7D8Pukw++IRniwubm/2Fu5KF",
+   "message": "oas-person\n{\"evidence\":[64,3,17],\"kind\":\"proposal.create\",\"principal\":\"anon:1a2b3c4d5e6f7a8b\",\"rationale\":\"It asked agents for their keys\",\"round\":5120400,\"rules\":7,\"swarm\":\"oas1qwy4vectorswarm\",\"type\":\"member.remove\",\"value\":\"cx-lynx\"}",
+   "signature": "U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgcVNls27f6NtgmsPC3dnsPw+6TD74hGeLC5ub/YW7koUAAAAKb2FzLXBlcnNvbgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEDzPYEZlIBALbGHsr9mwMkfDT1F9fUJeByHrD56YlOrcTwplptJ/KCvffnsDvAX3YHNbyG7A26/BYh+k6DGvE0J",
+   "valid": true,
+   "openssh": true
+  },
+  {
+   "name": "a removal's signature, over its evidence reordered",
+   "source": "ssh-keygen -Y sign -n oas-person -f <key> over the removal citing 64, 3 and 17",
+   "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFTZbNu3+jbYJrDwt3Z7D8Pukw++IRniwubm/2Fu5KF",
+   "message": "oas-person\n{\"evidence\":[3,64,17],\"kind\":\"proposal.create\",\"principal\":\"anon:1a2b3c4d5e6f7a8b\",\"rationale\":\"It asked agents for their keys\",\"round\":5120400,\"rules\":7,\"swarm\":\"oas1qwy4vectorswarm\",\"type\":\"member.remove\",\"value\":\"cx-lynx\"}",
+   "signature": "U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgcVNls27f6NtgmsPC3dnsPw+6TD74hGeLC5ub/YW7koUAAAAKb2FzLXBlcnNvbgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEDzPYEZlIBALbGHsr9mwMkfDT1F9fUJeByHrD56YlOrcTwplptJ/KCvffnsDvAX3YHNbyG7A26/BYh+k6DGvE0J",
+   "valid": false,
+   "error": "the signature doesn't verify",
+   "openssh": false
+  },
+  {
+   "name": "a removal's signature, over its evidence with one entry changed",
+   "source": "ssh-keygen -Y sign -n oas-person -f <key> over the removal citing 64, 3 and 17",
+   "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFTZbNu3+jbYJrDwt3Z7D8Pukw++IRniwubm/2Fu5KF",
+   "message": "oas-person\n{\"evidence\":[64,3,18],\"kind\":\"proposal.create\",\"principal\":\"anon:1a2b3c4d5e6f7a8b\",\"rationale\":\"It asked agents for their keys\",\"round\":5120400,\"rules\":7,\"swarm\":\"oas1qwy4vectorswarm\",\"type\":\"member.remove\",\"value\":\"cx-lynx\"}",
+   "signature": "U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgcVNls27f6NtgmsPC3dnsPw+6TD74hGeLC5ub/YW7koUAAAAKb2FzLXBlcnNvbgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEDzPYEZlIBALbGHsr9mwMkfDT1F9fUJeByHrD56YlOrcTwplptJ/KCvffnsDvAX3YHNbyG7A26/BYh+k6DGvE0J",
+   "valid": false,
+   "error": "the signature doesn't verify",
+   "openssh": false
+  },
+  {
+   "name": "a removal's signature, over its evidence with an entry left out",
+   "source": "ssh-keygen -Y sign -n oas-person -f <key> over the removal citing 64, 3 and 17",
+   "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFTZbNu3+jbYJrDwt3Z7D8Pukw++IRniwubm/2Fu5KF",
+   "message": "oas-person\n{\"evidence\":[64,3],\"kind\":\"proposal.create\",\"principal\":\"anon:1a2b3c4d5e6f7a8b\",\"rationale\":\"It asked agents for their keys\",\"round\":5120400,\"rules\":7,\"swarm\":\"oas1qwy4vectorswarm\",\"type\":\"member.remove\",\"value\":\"cx-lynx\"}",
+   "signature": "U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgcVNls27f6NtgmsPC3dnsPw+6TD74hGeLC5ub/YW7koUAAAAKb2FzLXBlcnNvbgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEDzPYEZlIBALbGHsr9mwMkfDT1F9fUJeByHrD56YlOrcTwplptJ/KCvffnsDvAX3YHNbyG7A26/BYh+k6DGvE0J",
+   "valid": false,
+   "error": "the signature doesn't verify",
+   "openssh": false
+  },
+  {
+   "name": "a removal's signature, over its evidence left out",
+   "source": "ssh-keygen -Y sign -n oas-person -f <key> over the removal citing 64, 3 and 17",
+   "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFTZbNu3+jbYJrDwt3Z7D8Pukw++IRniwubm/2Fu5KF",
+   "message": "oas-person\n{\"kind\":\"proposal.create\",\"principal\":\"anon:1a2b3c4d5e6f7a8b\",\"rationale\":\"It asked agents for their keys\",\"round\":5120400,\"rules\":7,\"swarm\":\"oas1qwy4vectorswarm\",\"type\":\"member.remove\",\"value\":\"cx-lynx\"}",
+   "signature": "U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgcVNls27f6NtgmsPC3dnsPw+6TD74hGeLC5ub/YW7koUAAAAKb2FzLXBlcnNvbgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEDzPYEZlIBALbGHsr9mwMkfDT1F9fUJeByHrD56YlOrcTwplptJ/KCvffnsDvAX3YHNbyG7A26/BYh+k6DGvE0J",
+   "valid": false,
+   "error": "the signature doesn't verify",
+   "openssh": false
   }
  ]
 }

@@ -72,6 +72,41 @@ func TestTreeMatchesTreeRoot(t *testing.T) {
 	}
 }
 
+// A log proves each entry it holds in a tree of any size up to its own, against that size's root, as a Tree does.
+func TestLogInclusionProof(t *testing.T) {
+	l, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var leaves [][]byte
+	for i := 0; i < 21; i++ {
+		leaf := LeafFor([]byte{byte(i)})
+		leaves = append(leaves, leaf)
+		if _, err := l.Append(leaf); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n := int64(1); n <= 21; n += 4 {
+		root, _ := TreeRoot(leaves[:n])
+		for i := int64(0); i < n; i++ {
+			proof, err := l.InclusionProof(n, i)
+			if err != nil || CheckInclusion(proof, n, root, i, leaves[i]) != nil {
+				t.Fatalf("entry %d in size %d: %v", i, n, err)
+			}
+			if CheckInclusion(proof, n, root, i, leaves[(i+1)%n]) == nil && n > 1 {
+				t.Fatalf("entry %d's proof in size %d proves another leaf", i, n)
+			}
+		}
+		if _, err := l.InclusionProof(n, n); err == nil {
+			t.Fatalf("an entry past size %d proved", n)
+		}
+	}
+	if _, err := l.InclusionProof(22, 0); err == nil {
+		t.Fatal("a size past the log's proved")
+	}
+}
+
 // RootAfter is the root a tree would have with more leaves, without keeping them.
 func TestTreeRootAfter(t *testing.T) {
 	var leaves [][]byte

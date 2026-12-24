@@ -112,7 +112,7 @@ func TestFederationFloorThroughTheHost(t *testing.T) {
 		r0 := b.State().Round
 		open := person.SigLine{Kind: person.KindProposal, Swarm: swarm, Principal: fp, Type: "governance.set",
 			Value: value, Rationale: why, Round: r0}
-		open.Sig = root.SignStatement(person.ProposalStatement(swarm, fp, "governance.set", value, why, r0))
+		open.Sig = root.SignStatement(person.ProposalStatement(swarm, fp, "governance.set", value, why, nil, r0))
 		var opened struct {
 			Proposal string `json:"proposal"`
 		}

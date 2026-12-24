@@ -283,13 +283,17 @@ checks them. The invalid ones: a security key's flags without user presence and 
 application changed after signing, an `ssh-ed25519` signature inside a security key's, the namespaces `file` and
 `git`, a byte after the blob and after the signature inside it, a reserved field that isn't empty, versions 0 and 2,
 the hashes `sha384` and `SHA512`, a signature by another key than the one named, a signature of another message, the
-magic changed, a blob cut short, S not reduced, an ECDSA key, and signatures with R the identity and S zero under
-small-order keys, which Go's `crypto/ed25519` takes for any message under the identity.
+magic changed, a blob cut short, S not reduced, an ECDSA key, signatures with R the identity and S zero under
+small-order keys, which Go's `crypto/ed25519` takes for any message under the identity, and a removal's signature
+checked over its statement with the evidence reordered, one entry changed, an entry left out or none.
 
 ### `person-statement` (`person/statements.json`)
 
-A statement's `fields` (every field, empty ones included) and its `bytes`: `oas-person`, a newline and the JCS form of
-the fields that aren't empty, false, zero or an empty object; `kind`, `swarm`, `rules` and `principal` always.
+A statement's `fields` (every field, empty ones included, but `evidence`, given where a vector cites some or an empty
+list) and its `bytes`: `oas-person`, a newline and the JCS form of the fields that aren't empty, false, zero, an empty
+object or an empty list; `kind`, `swarm`, `rules` and `principal` always. A proposal's `evidence` is the log indexes it
+cites, in its order: a removal citing three, a reset citing one, a reset citing none, whose bytes are a statement's
+before evidence was signed, and an empty list, left out.
 
 A statement's string fields read as Go's `encoding/json` reads them: a lone surrogate is U+FFFD (one vector).
 

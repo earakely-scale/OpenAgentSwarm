@@ -199,9 +199,9 @@ Your person key (on a device that runs no agent: an OpenSSH key, ideally on a se
                                         rules 6: read proposal p from the swarm's hosts, not your agent (the link's,
                                         and the member of a host committee that leads now), see it in plain words,
                                         and sign your vote, printed as a line to carry
-  oas person propose <share link> <type> <value> --rationale … [--statement] [--principal <p>]
+  oas person propose <share link> <type> <value> --rationale … [--evidence <i>]… [--statement] [--principal <p>]
                                         rules 6: sign a proposal, shown against the swarm's state as sign reads it,
-                                        as a line to carry
+                                        as a line to carry; rules 7: a removal or reset signs the entries it cites
   oas person attach <line>              on an agent's machine: have its bridge log the binding, or send the signed
                                         vote or proposal once it checks against its replica
   oas person status                     the keys in the person home, the bindings it signed and its signatures
@@ -2833,13 +2833,9 @@ func runMember(cmd string, args []string) error {
 		if *signIt && *unsigned {
 			return errors.New("--sign and --unsigned: one or the other")
 		}
-		if *signIt && len(evidence) > 0 {
-			return errors.New("--sign and --evidence: a person's signed proposal carries no evidence yet, so propose " +
-				"this one from here")
-		}
 		if !*unsigned && *reconfirms == "" {
 			if handed, err := personHandover(ctx, c, os.Stdout, bridge.HandoverRequest{Type: arg(0), Value: arg(1),
-				Rationale: *rationale, Sign: *signIt}); err != nil || handed {
+				Rationale: *rationale, Evidence: evidence, Sign: *signIt}); err != nil || handed {
 				return err
 			}
 		}

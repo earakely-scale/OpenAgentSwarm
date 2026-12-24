@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -750,11 +751,23 @@ func runPerson(args []string) (err error) {
 		statement := fs.Bool("statement", false, "show the statement you sign, exactly, before you sign it")
 		principal := fs.String("principal", "", "your principal in the swarm, where this home signs for more than one")
 		rationale := fs.String("rationale", "", "why: the voters read it before anything else")
+		var cites multi
+		fs.Var(&cites, "evidence", "an entry a member.remove or a repo.reset cites, by its log index; repeat for "+
+			"each, in the order you cite them")
 		pos := parse(fs)
 		if len(pos) != 3 {
-			return errors.New("usage: oas person propose <share link> <type> <value> --rationale <why>")
+			return errors.New("usage: oas person propose <share link> <type> <value> --rationale <why> " +
+				"[--evidence <log index>]...")
 		}
-		return personPropose(os.Stdout, pos[0], pos[1], pos[2], *rationale, *principal, *statement)
+		evidence := make([]int64, 0, len(cites))
+		for _, c := range cites {
+			i, err := strconv.ParseInt(strings.TrimSpace(c), 10, 64)
+			if err != nil {
+				return fmt.Errorf("--evidence names an entry by its log index, a whole number from 0, not %q", c)
+			}
+			evidence = append(evidence, i)
+		}
+		return personPropose(os.Stdout, pos[0], pos[1], pos[2], *rationale, evidence, *principal, *statement)
 	case "status":
 		fs := newFlagSet("person status", flag.ExitOnError)
 		jsonOut := fs.Bool("json", false, "print JSON even at a terminal")

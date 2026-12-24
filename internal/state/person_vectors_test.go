@@ -103,7 +103,7 @@ func personLog(s personSwarm, root, alice, bob, typ, value string) string {
 	rationale := "the people's first proposal"
 	act := map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": value},
 		"rationale": rationale}
-	st := person.ProposalStatement(sw, pr, typ, value, rationale, s.round())
+	st := person.ProposalStatement(sw, pr, typ, value, rationale, nil, s.round())
 	entry, err := s.put(personEntry{root, with(act, "person_sig", personSig(kRoot, st)), act})
 	if err != nil {
 		panic(err)

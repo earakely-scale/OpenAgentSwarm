@@ -14,6 +14,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/personview"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
 // personSignature is a vote or a proposal this home signed, as oas person status lists them.
@@ -174,10 +175,15 @@ func personSign(out io.Writer, link, pid, choice, principal string, statement bo
 	return s.sign(out, st, l, statement, "sign your "+strings.ToUpper(choice))
 }
 
-// personPropose signs the person's proposal of a change of typ to value with rationale in the swarm link names, once
-// they have read it against the swarm's state as its host's record proves it and typed the code shown.
-func personPropose(out io.Writer, link, typ, value, rationale, principal string, statement bool) error {
+// personPropose signs the person's proposal of a change of typ to value with rationale, citing the log entries
+// evidence names, in the swarm link names, once they have read it against the swarm's state, and each entry it cites,
+// as its host's record proves them, and typed the code shown.
+func personPropose(out io.Writer, link, typ, value, rationale string, evidence []int64, principal string,
+	statement bool) error {
 	if err := bridge.NeedRationale(rationale, "with --rationale"); err != nil {
+		return err
+	}
+	if err := citable(typ, evidence); err != nil {
 		return err
 	}
 	s, err := openPersonSign("signing a proposal", link, principal)
@@ -187,16 +193,41 @@ func personPropose(out io.Writer, link, typ, value, rationale, principal string,
 	defer s.term.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	v, err := readPersonView(ctx, s.swarmURL, s.swarm, personview.Query{Type: typ, Value: value})
+	v, err := readPersonView(ctx, s.swarmURL, s.swarm, personview.Query{Type: typ, Value: value, Evidence: evidence})
 	if err != nil {
 		return fmt.Errorf("reading the swarm from its host: %w", err)
 	}
+	if len(v.Evidence) != len(evidence) {
+		return fmt.Errorf("the swarm's record shows %d of the %d entries you cite", len(v.Evidence), len(evidence))
+	}
 	fmt.Fprint(s.term, clean(personview.Render(v, personview.Act{Principal: s.principal, Type: typ, Value: value,
 		Rationale: rationale})))
-	st := person.ProposalStatement(s.swarm, s.principal, typ, value, rationale, v.Round)
+	st := person.ProposalStatement(s.swarm, s.principal, typ, value, rationale, evidence, v.Round)
 	l := person.SigLine{Kind: person.KindProposal, Swarm: s.swarm, Principal: s.principal, Type: typ, Value: value,
-		Rationale: rationale, Round: v.Round}
+		Rationale: rationale, Evidence: evidence, Round: v.Round}
 	return s.sign(out, st, l, statement, "sign this proposal")
+}
+
+// citable says whether a proposal of typ may cite evidence, as the rules read it: only a member.remove or a
+// repo.reset, at most state.MaxEvidence entries, each by its log index and once.
+func citable(typ string, evidence []int64) error {
+	switch {
+	case len(evidence) == 0:
+		return nil
+	case typ != "member.remove" && typ != "repo.reset":
+		return fmt.Errorf("only a member.remove or a repo.reset cites evidence, not a %s", typ)
+	case len(evidence) > state.MaxEvidence:
+		return fmt.Errorf("a proposal cites at most %d entries, not %d", state.MaxEvidence, len(evidence))
+	}
+	for k, i := range evidence {
+		if i < 0 {
+			return fmt.Errorf("--evidence names an entry by its log index, a whole number from 0, not %d", i)
+		}
+		if slices.Contains(evidence[:k], i) {
+			return fmt.Errorf("--evidence names entry %d twice", i)
+		}
+	}
+	return nil
 }
 
 // personAttachSig carries a person's signature line to the log from the membership in dir.

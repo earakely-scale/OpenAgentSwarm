@@ -1219,7 +1219,7 @@ carries; under rules 4 they do (`clock.tick`).
 | `GET /s/{h}/summary` | none | `{"swarm", "entries", "root", "round", "goal"}` |
 | `GET /s/{h}/state?key=<leaf>[&size=<n>]` | `OAS-Auth` unless the swarm is open | Rules 4: a leaf of the state map with its proof against the latest tick's root, or with `size` against the state root of the host's checkpoint of `n` entries (below); 404 until a tick carries a map root, or for a size whose map the host doesn't keep, naming the sizes it keeps |
 | `GET /s/{h}/snapshot?tick=<index>` | `OAS-Auth` unless the swarm is open | Rules 4: the whole state map at one of the latest 8 map ticks, the tick at log index `index` or without it the newest, as NDJSON (below); 404, naming the ticks kept, for any other |
-| `GET /s/{h}/person?since=<tenure>.<size>&proposal=<id>` or `&type=<t>&value=<v>` | `OAS-Auth` unless the swarm is open | Rules 4: the record a person's device signs from ([Person keys](#person-keys)): a checkpoint the host signs first, its anchor leaves, the leaves `swarm`, `name`, `rules`, `round`, `goal`, the proposal's leaf with its `proposal.create`, and those the change writes, each proved against its state root, the genesis and, from rules 6, the handovers after `since`. A host that handed the swarm on to another committee member serves it as it stood |
+| `GET /s/{h}/person?since=<tenure>.<size>&proposal=<id>` or `&type=<t>&value=<v>[&evidence=<i>,<j>,…]` | `OAS-Auth` unless the swarm is open | Rules 4: the record a person's device signs from ([Person keys](#person-keys)): a checkpoint the host signs first, its anchor leaves, the leaves `swarm`, `name`, `rules`, `round`, `goal`, the proposal's leaf with its `proposal.create`, and those the change writes, each proved against its state root, the genesis, from rules 6, the handovers after `since`, and the entries `evidence` names (at most 10 log indexes, each below the checkpoint's size), in its order, each `{"index", "id", "message", "inclusion"}` with its RFC 6962 inclusion proof in the checkpoint's log. A host that handed the swarm on to another committee member serves it as it stood |
 
 Cards, catalogs, summaries, checkpoints, tiles and proofs are public for every swarm. Entries, events, files and
 state leaves are public for open swarms.
@@ -2495,14 +2495,15 @@ installed).
 
 **Statements.** What a person signs is a statement: the ASCII line `oas-person`, a newline, and the JCS form of an
 object holding `kind`, `swarm` (the swarm id), `rules` (7: the version whose text defines the statement) and
-`principal`, and per kind the fields below. A field that would be empty, false, zero or an empty object is left out.
+`principal`, and per kind the fields below. A field that would be empty, false, zero, an empty object or an empty list
+is left out.
 Nothing takes a statement from an entry: a reader rebuilds it from the entry's fields, its author's principal and the
 state, and checks a signature only against those bytes.
 
 | `kind` | Also |
 |---|---|
 | `principal.person_key` | `key`, `recovery`, `previous` (`{"key", "recovery"}` as bound when signed), `admitted_by`, `strike` |
-| `proposal.create` | `type`, `value`, `rationale`, as the entry holds them, and `round` |
+| `proposal.create` | `type`, `value`, `rationale` and `evidence` (the log indexes a rules-7 `member.remove` or `repo.reset` cites, in the action's order; left out when it cites none), as the entry holds them, and `round` |
 | `vote.cast` | `proposal`, `entry` (the full `sha256:` id of its `proposal.create`), `type`, `value`, `choice`, `round` |
 
 **Bindings.** `principal.person_key` carries `key` and `recovery`, the principal's binding after the entry, each a key
@@ -2571,7 +2572,11 @@ latest tenure, then the largest size. A host that answers 404 hosts no swarm the
 record holds no proposal of the id asked for, the device says to try again in a minute only when every host answered,
 as the proposal may be newer than their checkpoints or the swarm may be changing host; when one didn't, it names it and
 says to sign with the share link `oas share` prints on the agent's machine now, which names the host that serves the
-swarm. A link whose host no longer serves the swarm at all leads nowhere, and the device says the same.
+swarm. A link whose host no longer serves the swarm at all leads nowhere, and the device says the same. For a rules-7
+`member.remove` or `repo.reset` it signs with `--evidence`, the device asks the record for the entries it cites and
+checks each against the checkpoint's log root by its inclusion proof, at the index cited and in the order cited, then
+shows each one's kind, author and text, the author's words, before the person signs; an entry the checkpoint doesn't
+cover yet is refused with a minute's wait.
 
 ## People (rules 7, unreleased)
 
@@ -3236,7 +3241,12 @@ submit them. Rules 3's `OAS-Retracts` trailer stays a check on rules 3's repairs
 **`member.remove` evidence.** Under rules 7 `oas propose member.remove <id> --evidence <entry> …` and `swarm_propose`
 with `evidence` name the 1 to 10 entries the member is removed for, by index or id, sent in the proposal as indexes.
 The bridge refuses a rules-7 `member.remove` without them, evidence on any other type, and evidence before rules 7. A
-person-signed proposal's statement carries no evidence yet, so `--sign` with `--evidence` is refused.
+person-signed proposal's statement carries its evidence, in the action's order, so the signature counts only for the
+proposal citing those entries in that order: `--sign` hands the evidence to the person's device by index, after the
+bridge refuses what the rules would (the count, an entry not logged, one cited twice, evidence on another type or
+before rules 7), and `oas person propose --evidence` reads each entry from the host's person record, proved in its
+checkpoint's log, and shows its kind, author and text before the person signs. `oas person attach` sends the
+`proposal.create` with the line's evidence.
 
 **Governance.** `oas governance` and `swarm_governance` show, read-only, the governance in force (preset, overrides,
 adjudicator, rule, window and retraction's k and confirm window), the open challenges and cases, the retractions with

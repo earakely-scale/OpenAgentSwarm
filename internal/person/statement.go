@@ -28,7 +28,7 @@ type Binding struct {
 func (b Binding) Empty() bool { return b.Key == "" && b.Recovery == "" }
 
 // Statement is what a person signs: kind, swarm, rules and principal, and the fields of its kind. A field that is
-// empty, false or zero, or an object with none, is left out of its bytes.
+// empty, false or zero, or an object or a list with none, is left out of its bytes.
 type Statement struct {
 	Kind      string `json:"kind"`
 	Swarm     string `json:"swarm"`
@@ -48,8 +48,10 @@ type Statement struct {
 	Type      string `json:"type,omitempty"`
 	Value     string `json:"value,omitempty"`
 	Rationale string `json:"rationale,omitempty"`
-	Choice    string `json:"choice,omitempty"`
-	Round     uint64 `json:"round,omitempty"`
+	// Evidence are the entries a proposal.create cites, by log index, in the order it names them.
+	Evidence []int64 `json:"evidence,omitempty"`
+	Choice   string  `json:"choice,omitempty"`
+	Round    uint64  `json:"round,omitempty"`
 }
 
 // Bytes are the statement's signed bytes: the line oas-person, then its JCS form.
@@ -59,7 +61,7 @@ func (s Statement) Bytes() []byte {
 	}
 	c, err := proto.Canonical(s)
 	if err != nil {
-		panic(err) // a struct of strings, numbers and booleans always encodes
+		panic(err) // a struct of strings, numbers, booleans and a list of numbers always encodes
 	}
 	return append([]byte(statementLine), c...)
 }
@@ -71,11 +73,12 @@ func BindingStatement(swarm, principal string, prev Binding, a Action) Statement
 		Recovery: a.Recovery, Previous: &p, AdmittedBy: a.AdmittedBy, Strike: a.Strike}
 }
 
-// ProposalStatement is what a person signs to open a proposal of a change, as the proposal.create holds it, at the
-// swarm's round.
-func ProposalStatement(swarm, principal, typ, value, rationale string, round uint64) Statement {
+// ProposalStatement is what a person signs to open a proposal of a change, as the proposal.create holds it with the
+// entries it cites as evidence, by log index in the order it names them, at the swarm's round. A proposal that cites
+// none signs the bytes it signed before evidence was signed.
+func ProposalStatement(swarm, principal, typ, value, rationale string, evidence []int64, round uint64) Statement {
 	return Statement{Kind: KindProposal, Swarm: swarm, Rules: StatementRules, Principal: principal, Type: typ,
-		Value: value, Rationale: rationale, Round: round}
+		Value: value, Rationale: rationale, Evidence: evidence, Round: round}
 }
 
 // VoteStatement is what a person signs to vote choice on a proposal: its id, the full id of its proposal.create

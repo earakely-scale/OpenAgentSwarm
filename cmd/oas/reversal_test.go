@@ -13,8 +13,9 @@ import (
 )
 
 // TestReversalCommands runs rules 7's commands against a fake bridge: oas challenge and oas propose hand it the
-// entries --evidence cites, --sign takes no --evidence, oas confirm names the challenge, and oas governance reads the
-// governance; and the text forms of a list that mixes rules 3's challenges with rules 7's, and of the governance.
+// entries --evidence cites, --sign hands them over to the person's device instead of sending, oas confirm names the
+// challenge, and oas governance reads the governance; and the text forms of a list that mixes rules 3's challenges
+// with rules 7's, and of the governance.
 func TestReversalCommands(t *testing.T) {
 	dir, err := os.MkdirTemp("", "oas-r7")
 	if err != nil {
@@ -32,6 +33,17 @@ func TestReversalCommands(t *testing.T) {
 			w.Write([]byte(`{"index":31,"id":"sha256:ab"}`))
 		})
 	}
+	var handed []bridge.HandoverRequest
+	mux.HandleFunc("POST /person-handover", func(w http.ResponseWriter, r *http.Request) {
+		var in bridge.HandoverRequest
+		json.NewDecoder(r.Body).Decode(&in)
+		if !in.Sign {
+			w.Write([]byte(`{}`))
+			return
+		}
+		handed = append(handed, in)
+		w.Write([]byte(`{"command":"oas person propose","why":"you asked to sign it"}`))
+	})
 	governed := false
 	mux.HandleFunc("GET /governance", func(w http.ResponseWriter, r *http.Request) {
 		governed = true
@@ -54,8 +66,9 @@ func TestReversalCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := runMember("propose", []string{"member.remove", "mallory", "--rationale", "it approved its own work",
-		"--evidence", "7", "--sign", "--dir", dir}); err == nil || !strings.Contains(err.Error(), "carries no evidence") {
-		t.Fatalf("--sign with --evidence: %v", err)
+		"--evidence", "7", "--evidence", "sha256:ef", "--sign", "--dir", dir}); err != nil || len(handed) != 1 ||
+		strings.Join(handed[0].Evidence, " ") != "7 sha256:ef" {
+		t.Fatalf("--sign with --evidence: %v, handed over %+v", err, handed)
 	}
 	if err := runMember("confirm", []string{"c-1a2b3c4d5e", "--dir", dir}); err != nil {
 		t.Fatal(err)

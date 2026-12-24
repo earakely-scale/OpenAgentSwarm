@@ -21,7 +21,7 @@ var otherSwarm = "oas1" + fmt.Sprintf("%052d", 0)
 // statement naming round, changed by each of edit.
 func (w *pw) proposalSig(a *actor, k persontest.Signer, typ, value string, round uint64,
 	edit ...func(*person.Statement)) map[string]any {
-	st := person.ProposalStatement(w.st.SwarmID, w.principal(a), typ, value, "because", round)
+	st := person.ProposalStatement(w.st.SwarmID, w.principal(a), typ, value, "because", nil, round)
 	for _, e := range edit {
 		e(&st)
 	}
@@ -656,6 +656,57 @@ func constitutionalVectors() []vector {
 				}
 				w.tickTo(p.MinRound) // two yes of three, by the goal's own rule
 				w.want(goal, "applied")
+			}},
+		{"constitutional/a person-signed member.remove is signed over the evidence it cites, in the order it cites it",
+			func(c *vctx) {
+				w := c.peopleWorld("all", 3)
+				f, m2 := w.founder, w.by["m02"]
+				w.bindAll(k, w.m...)
+				w.post(m2, m2)
+				ev := []int64{w.index - 1, w.index - 2, 0}
+				file := func(cited, signed []int64) error {
+					return w.proposeErr(f, "member.remove", m2.id, map[string]any{"evidence": cited,
+						"person_sig": w.proposalSig(f, k("root"), "member.remove", m2.id, w.st.Round,
+							func(st *person.Statement) { st.Evidence = signed })})
+				}
+				for _, tc := range []struct {
+					what          string
+					cited, signed []int64
+				}{
+					{"reordered", ev, []int64{ev[1], ev[0], ev[2]}},
+					{"with one entry changed", ev, []int64{ev[0], ev[1], 1}},
+					{"with an entry left out", ev, ev[:2]},
+					{"left out", ev, nil},
+					{"cited in another order than signed", []int64{ev[2], ev[1], ev[0]}, ev},
+				} {
+					if err := file(tc.cited, tc.signed); err == nil || !strings.Contains(err.Error(), "doesn't verify") {
+						c.t.Fatalf("a removal whose signed evidence is %s: %v", tc.what, err)
+					}
+				}
+				mustOK(c.t, file(ev, ev))
+				pid := ShortID("p-", f.last)
+				if p := w.p(pid); !p.ProposerSigned || fmt.Sprint(p.Evidence) != fmt.Sprint(ev) || p.Status != "open" {
+					c.t.Fatalf("the signed removal %+v", p)
+				}
+			}},
+		{"constitutional/a person-signed repo.reset citing no evidence is signed over a statement with none, as before",
+			func(c *vctx) {
+				w := c.resetWorld(5, 0, 2*DayRounds)
+				f := w.founder
+				w.step(w.by["m00"], 'a')
+				w.step(w.by["m01"], 'b')
+				open := func(extra map[string]any, signed []int64) error {
+					extra["person_sig"] = w.proposalSig(f, retractKey("root"), "repo.reset", "core@1", w.st.Round,
+						func(st *person.Statement) { st.Evidence = signed })
+					return w.proposeErr(f, "repo.reset", "core@1", extra)
+				}
+				mustFailWith(c.t, open(map[string]any{}, []int64{w.index - 1}), "doesn't verify")
+				mustFailWith(c.t, open(map[string]any{"evidence": []int64{w.index - 1}}, nil), "doesn't verify")
+				mustOK(c.t, open(map[string]any{"evidence": []int64{}}, nil))
+				pid := ShortID("p-", f.last)
+				if p := w.p(pid); !p.ProposerSigned || len(p.Evidence) != 0 || p.Status != "open" {
+					c.t.Fatalf("the signed reset %+v", p)
+				}
 			}},
 	}
 }

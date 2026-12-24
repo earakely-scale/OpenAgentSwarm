@@ -288,6 +288,19 @@ func sigVectors(t *testing.T) []sigVector {
 	ecKey := wire(nil, []byte("ecdsa-sha2-nistp256"), []byte("nistp256"), append([]byte{4}, bytes.Repeat([]byte{7}, 64)...))
 	add("an ECDSA key", "persontest", alice.Key, bind, persontest.Blob(ecKey, 1, person.Namespace, nil, "sha512",
 		wire(nil, []byte("ecdsa-sha2-nistp256"), bytes.Repeat([]byte{1}, 72))), no)
+
+	removal := removalMessage(64, 3, 17).Bytes()
+	edRemoval := kg.sign(alice, person.Namespace, "", removal)
+	add("ssh-ed25519, sha512, a removal's statement citing its evidence", keygenSource, alice.Key, removal, edRemoval,
+		yes)
+	for _, c := range []struct {
+		what string
+		ev   []int64
+	}{{"reordered", []int64{3, 64, 17}}, {"with one entry changed", []int64{64, 3, 18}},
+		{"with an entry left out", []int64{64, 3}}, {"left out", nil}} {
+		add("a removal's signature, over its evidence "+c.what, keygenSource+" over the removal citing 64, 3 and 17",
+			alice.Key, removalMessage(c.ev...).Bytes(), edRemoval, no)
+	}
 	return out
 }
 
@@ -373,6 +386,9 @@ func statementVectors() []statementVector {
 		set("type", s.Type)
 		set("value", s.Value)
 		set("rationale", s.Rationale)
+		if len(s.Evidence) > 0 {
+			set("evidence", s.Evidence)
+		}
 		set("choice", s.Choice)
 		set("round", s.Round)
 		for k, v := range extra {
@@ -391,14 +407,27 @@ func statementVectors() []statementVector {
 		person.Binding{Key: alice.Key.String(), Recovery: aliceRec.Key.String()},
 		person.Action{Recovery: aliceRec.Key.String()}), nil)
 	add("a proposal", person.ProposalStatement(vSwarm, vPrincipal, "governance.set",
-		`{"preset":"jury","note":"<b>&\"quoted\"</b>\nline two, é, ☃"}`, "Seat a jury, as we said", 5120000), nil)
+		`{"preset":"jury","note":"<b>&\"quoted\"</b>\nline two, é, ☃"}`, "Seat a jury, as we said", nil, 5120000), nil)
 	add("a vote", voteMessage(), nil)
 	add("a vote with no choice of words in its value", person.VoteStatement(vSwarm, vPrincipal, "p-3f9c0a17b2",
 		"sha256:3f9c0a17b2"+strings.Repeat("0", 54), "goal.set", "", "abstain", 5120401), nil)
 	add("a lone surrogate, which reads as U+FFFD", person.BindingStatement(vSwarm, vPrincipal, person.Binding{},
 		person.Action{Key: alice.Key.String(), AdmittedBy: "anon:\ufffd"}),
 		map[string]any{"admitted_by": json.RawMessage(`"anon:\ud800"`)})
+	add("a removal citing its evidence, in the order it names it", removalMessage(64, 3, 17), nil)
+	add("a reset citing no evidence, its bytes as before a proposal's evidence was signed", person.ProposalStatement(
+		vSwarm, vPrincipal, "repo.reset", "core@2", "Its last two steps broke the build", nil, 5120000), nil)
+	add("a reset citing one entry", person.ProposalStatement(vSwarm, vPrincipal, "repo.reset", "core@2",
+		"Refiled: the build broke again", []int64{4096}, 5120000), nil)
+	add("a removal whose evidence is an empty list, left out", person.ProposalStatement(vSwarm, vPrincipal,
+		"member.remove", "cx-lynx", "No entry cited", []int64{}, 5120000), map[string]any{"evidence": []int64{}})
 	return out
+}
+
+// removalMessage is a person's member.remove citing the entries ev, in that order.
+func removalMessage(ev ...int64) person.Statement {
+	return person.ProposalStatement(vSwarm, vPrincipal, "member.remove", "cx-lynx", "It asked agents for their keys",
+		ev, 5120400)
 }
 
 // actionVectors check person.DecodeAction: a principal.person_key action read from JSON by its fields' exact names.
@@ -703,8 +732,8 @@ func personFiles(t *testing.T) map[string][]byte {
 			"person key, in the namespace oas-person, and whether they verify; openssh is whether ssh-keygen -Y "+
 			"verify takes them.", sigVectors(t)),
 		"person/statements.json": file("person-statement", "The fields of a statement a person signs and its "+
-			"bytes: the line oas-person, then the JCS form of the fields that aren't empty, false, zero or an "+
-			"empty object.", statementVectors()),
+			"bytes: the line oas-person, then the JCS form of the fields that aren't empty, false, zero, an "+
+			"empty object or an empty list.", statementVectors()),
 		"person/actions.json": file("person-action", "principal.person_key actions as JSON text, read by their "+
 			"fields' exact names: a key given twice, a key naming a field only up to case, a value of the wrong "+
 			"type, text after the object, text that isn't UTF-8 (given as json_hex), nesting deeper than 32, a "+

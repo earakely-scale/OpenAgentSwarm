@@ -79,9 +79,11 @@ func (s *State) VoteSigStatement(principal string, p *Proposal, choice string, r
 	return person.VoteStatement(s.SwarmID, principal, p.ID, p.Thread, p.Type, p.Value, choice, round)
 }
 
-// ProposalSigStatement is the statement a person_sig on principal's proposal.create of a change is checked over.
-func (s *State) ProposalSigStatement(principal, typ, value, rationale string, round uint64) person.Statement {
-	return person.ProposalStatement(s.SwarmID, principal, typ, value, rationale, round)
+// ProposalSigStatement is the statement a person_sig on principal's proposal.create of a change is checked over, with
+// the evidence the rules read from it as it names them: a case's (caseFiling), none for any other type.
+func (s *State) ProposalSigStatement(principal, typ, value, rationale string, evidence []int64,
+	round uint64) person.Statement {
+	return person.ProposalStatement(s.SwarmID, principal, typ, value, rationale, evidence, round)
 }
 
 // personSigOf reads the person_sig of a vote.cast or proposal.create under rules 7: nil when the action has none, else
@@ -118,9 +120,9 @@ func (s *State) personSigned(mem *Member, stmt person.Statement, ps *person.Pers
 }
 
 // openOK7 is People.tla's OpenOK beyond rules 4's checks, under rules 7: a person_sig on any proposal.create checks
-// against the key bound to the proposer's principal over the statement of its change, or the entry is refused, and a
-// constitutional one carries one. It says whether the proposer's person signed it.
-func (s *State) openOK7(mem *Member, typ, value, rationale string, ps *person.PersonSig) (bool, error) {
+// against the key bound to the proposer's principal over the statement of its change and the evidence it cites, ev,
+// or the entry is refused, and a constitutional one carries one. It says whether the proposer's person signed it.
+func (s *State) openOK7(mem *Member, typ, value, rationale string, ev []int64, ps *person.PersonSig) (bool, error) {
 	if s.RulesIn() < 7 {
 		return false, nil
 	}
@@ -131,7 +133,7 @@ func (s *State) openOK7(mem *Member, typ, value, rationale string, ps *person.Pe
 		}
 		return false, nil
 	}
-	if _, err := s.personSigned(mem, s.ProposalSigStatement(mem.Principal, typ, value, rationale, ps.Round),
+	if _, err := s.personSigned(mem, s.ProposalSigStatement(mem.Principal, typ, value, rationale, ev, ps.Round),
 		ps); err != nil {
 		return false, err
 	}

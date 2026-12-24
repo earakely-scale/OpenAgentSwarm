@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
@@ -14,7 +15,8 @@ import (
 // A person signs a vote or a proposal on their own device (oas person sign and propose), which prints one
 // oas-person-sig: line; an agent of their principal carries it to the log (oas person attach). The bridge rebuilds the
 // statement from its own replica, never from the line: for a vote, the proposal's thread, type and value as this
-// replica holds them, with the line's choice and round; for a proposal, the line's change and rationale. It sends the
+// replica holds them, with the line's choice and round; for a proposal, the line's change, rationale and evidence,
+// which the proposal cites as the line names it. It sends the
 // vote or the proposal with person_sig only when the signature checks over that statement against the person key the
 // log binds to this member's principal, at a round within the day before the swarm's (rules 7's window), and for a
 // vote while the proposal is open, and checks all of that again once it has caught up with the log, as it signs the
@@ -89,9 +91,15 @@ func personSigAction(st *state.State, agent string, bound map[string]LoggedBindi
 		if err := CheckProposal(st.RulesIn(), l.Type, ""); err != nil {
 			return nil, "", err
 		}
-		stmt = st.ProposalSigStatement(l.Principal, l.Type, l.Value, l.Rationale, l.Round)
+		if err := st.CaseEvidence(l.Type, l.Evidence); err != nil {
+			return nil, "", err
+		}
+		stmt = st.ProposalSigStatement(l.Principal, l.Type, l.Value, l.Rationale, l.Evidence, l.Round)
 		action = map[string]any{"oas": "proposal.create", "change": map[string]string{"type": l.Type,
 			"value": l.Value}, "rationale": l.Rationale, "person_sig": l.PersonSig()}
+		if len(l.Evidence) > 0 {
+			action["evidence"] = l.Evidence
+		}
 	default:
 		return nil, "", fmt.Errorf("a person's signature line is a vote's or a proposal's, not %q", l.Kind)
 	}
@@ -165,21 +173,24 @@ type PersonHandover struct {
 	Why     string `json:"why,omitempty"`
 }
 
-// HandoverRequest names a vote (Proposal and Choice) or a proposal (Type, Value and Rationale) the person is about to
-// make from their agent's machine; Sign says they asked to sign it.
+// HandoverRequest names a vote (Proposal and Choice) or a proposal (Type, Value, Rationale and the Evidence a rules-7
+// case cites, by index or id) the person is about to make from their agent's machine; Sign says they asked to sign it.
 type HandoverRequest struct {
-	Proposal  string `json:"proposal,omitempty"`
-	Choice    string `json:"choice,omitempty"`
-	Type      string `json:"type,omitempty"`
-	Value     string `json:"value,omitempty"`
-	Rationale string `json:"rationale,omitempty"`
-	Sign      bool   `json:"sign,omitempty"`
+	Proposal  string   `json:"proposal,omitempty"`
+	Choice    string   `json:"choice,omitempty"`
+	Type      string   `json:"type,omitempty"`
+	Value     string   `json:"value,omitempty"`
+	Rationale string   `json:"rationale,omitempty"`
+	Evidence  []string `json:"evidence,omitempty"`
+	Sign      bool     `json:"sign,omitempty"`
 }
 
 // Handover says whether a vote or a proposal goes to the person's device instead of being sent (docs/governance/
 // constitutional.md, "The signing flow"): where the log binds a person key to this member's principal and the change
 // isn't operational, the people's to decide, or where the person asks to sign. Its command is the one they run on
-// that device; an empty one means the agent's machine sends it as before.
+// that device, naming a proposal's evidence by log index; an empty one means the agent's machine sends it as before.
+// Evidence the rules would refuse (too many or too few entries, or one not yet logged) is refused before the person
+// is asked to sign.
 func (b *Bridge) Handover(r HandoverRequest) (PersonHandover, error) {
 	bound, err := b.PersonBindings()
 	if err != nil {
@@ -224,7 +235,20 @@ func (b *Bridge) Handover(r HandoverRequest) (PersonHandover, error) {
 	if r.Proposal != "" {
 		h.Command = shellJoin("oas", "person", "sign", link, "vote", r.Proposal, r.Choice)
 	} else {
-		h.Command = shellJoin("oas", "person", "propose", link, r.Type, r.Value, "--rationale", r.Rationale)
+		b.mu.Lock()
+		ev, err := b.evidenceIndexesLocked(r.Evidence)
+		if err == nil {
+			err = b.st.CaseEvidence(typ, ev)
+		}
+		b.mu.Unlock()
+		if err != nil {
+			return PersonHandover{}, err
+		}
+		args := []string{"oas", "person", "propose", link, r.Type, r.Value, "--rationale", r.Rationale}
+		for _, i := range ev {
+			args = append(args, "--evidence", strconv.FormatInt(i, 10))
+		}
+		h.Command = shellJoin(args...)
 	}
 	what := "a " + typ + " change"
 	if TypeLevels[typ] != "" {

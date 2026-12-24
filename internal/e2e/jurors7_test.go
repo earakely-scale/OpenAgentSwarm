@@ -98,7 +98,7 @@ func TestARemovalCaseOnTheBench(t *testing.T) {
 		r0 := fb.State().Round
 		open := person.SigLine{Kind: person.KindProposal, Swarm: id, Principal: fp, Type: typ, Value: value,
 			Rationale: why, Round: r0}
-		open.Sig = root.SignStatement(person.ProposalStatement(id, fp, typ, value, why, r0))
+		open.Sig = root.SignStatement(person.ProposalStatement(id, fp, typ, value, why, nil, r0))
 		var opened struct {
 			Proposal string `json:"proposal"`
 		}

@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -90,7 +91,7 @@ func TestPersonSigRedTeam(t *testing.T) {
 	}
 
 	propose := func(typ, value, rationale string, round uint64) person.SigLine {
-		st := person.ProposalStatement(swarm, alice, typ, value, rationale, round)
+		st := person.ProposalStatement(swarm, alice, typ, value, rationale, nil, round)
 		return person.SigLine{Kind: person.KindProposal, Swarm: swarm, Principal: alice, Type: typ, Value: value,
 			Rationale: rationale, Round: round, Sig: key.SignStatement(st)}
 	}
@@ -160,6 +161,66 @@ func TestPersonSigRules7(t *testing.T) {
 			c.want) {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
+	}
+}
+
+// TestPersonSigEvidence checks a signed rules-7 case's evidence: the line's evidence goes into the statement the
+// replica rebuilds, in the line's order, and into the proposal.create, so a line whose signature covers other evidence,
+// or evidence in another order, is refused, as is evidence the rules would refuse; a reset citing none sends none.
+func TestPersonSigEvidence(t *testing.T) {
+	const swarm, alice = "oas1evidence", "anon:aaaa"
+	key := persontest.Ed25519(persontest.Seed("bridge evidence"))
+	st := &state.State{SwarmID: swarm, Rules: 7, Round: 100_000, Entries: 50,
+		Members: map[string]*state.Member{"a1": {ID: "a1", Principal: alice}, "b1": {ID: "b1", Principal: "anon:bbbb"}},
+		People:  map[string]*state.Person{alice: {Key: key.Key.String()}}}
+	line := func(typ, value string, cited, signed []int64) person.SigLine {
+		stmt := person.ProposalStatement(swarm, alice, typ, value, "It asked for keys", signed, 99_500)
+		return person.SigLine{Kind: person.KindProposal, Swarm: swarm, Principal: alice, Type: typ, Value: value,
+			Rationale: "It asked for keys", Evidence: cited, Round: 99_500, Sig: key.SignStatement(stmt)}
+	}
+	removal := func(cited, signed []int64) person.SigLine { return line("member.remove", "b1", cited, signed) }
+	action, _, err := personSigAction(st, "a1", nil, nil, removal([]int64{12, 3}, []int64{12, 3}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev, _ := action["evidence"].([]int64); fmt.Sprint(ev) != "[12 3]" || action["person_sig"] == nil {
+		t.Fatalf("the removal: %v", action)
+	}
+	action, _, err = personSigAction(st, "a1", nil, nil, line("repo.reset", "core@1", nil, nil))
+	if _, cites := action["evidence"]; err != nil || cites {
+		t.Fatalf("a reset citing none: %v, %v", action, err)
+	}
+	reset := line("repo.reset", "core@1", []int64{49}, []int64{49})
+	if _, _, err := personSigAction(st, "a1", nil, nil, reset); err != nil {
+		t.Fatalf("a reset citing the entry logged last: %v", err)
+	}
+	for _, c := range []struct {
+		name string
+		line person.SigLine
+		want string
+	}{
+		{"signed in another order", removal([]int64{12, 3}, []int64{3, 12}), "doesn't check against"},
+		{"signed with another entry", removal([]int64{12, 3}, []int64{12, 4}), "doesn't check against"},
+		{"signed with an entry left out", removal([]int64{12, 3}, []int64{12}), "doesn't check against"},
+		{"signed without its evidence", removal([]int64{12, 3}, nil), "doesn't check against"},
+		{"a removal citing none", removal(nil, nil), "under rules 7 a member.remove names evidence"},
+		{"an entry not logged yet", removal([]int64{50}, []int64{50}), "entry 50 isn't logged before this one"},
+		{"eleven entries", removal([]int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+			11}), "evidence names 1 to 10 entries, not 11"},
+		{"an entry twice", removal([]int64{3, 3}, []int64{3, 3}), "names entry 3 twice"},
+		{"a goal citing evidence", line("goal.set", "x", []int64{3}, []int64{3}),
+			"only a member.remove or a repo.reset cites evidence"},
+	} {
+		if _, _, err := personSigAction(st, "a1", nil, nil, c.line); err == nil || !strings.Contains(err.Error(),
+			c.want) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+	st.Rules = 6
+	bound := map[string]LoggedBinding{alice: {Key: key.Key.String()}}
+	if _, _, err := personSigAction(st, "a1", bound, nil, removal([]int64{3}, []int64{3})); err == nil ||
+		!strings.Contains(err.Error(), "this is a member.remove on rules 6") {
+		t.Errorf("evidence before rules 7: %v", err)
 	}
 }
 
