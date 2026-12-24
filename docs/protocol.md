@@ -2039,8 +2039,12 @@ rules. Then:
    itself, signs that statement once per tenure (`exit.sign`, to the relay). It records what it signed before posting
    it, so a restart never signs a second exit in the same tenure; a record whose tenure its replica has since reached
    is of an exit already taken (a stop between following the new host and removing the record leaves one) and is
-   dropped, so it never keeps the bridge from signing the next exit. Under rules 5 it signs in the form a certificate
-   carries (`host.exit`). Posting a notice needs nothing the host must
+   dropped, so it never keeps the bridge from signing the next exit. Until the relay holds this member's signature of
+   that statement, the bridge posts it again at each read of the relay: the post may have failed (a relay restarting,
+   or refusing a proof it takes later) or a crash may have come between the record and the post. Only a signature of
+   that statement counts, not the member's signatures of earlier tenures' exits, which the relay keeps: otherwise one
+   failed post would leave the exit a signature short for good, and when every voter is needed, the swarm frozen.
+   Under rules 5 it signs in the form a certificate carries (`host.exit`). Posting a notice needs nothing the host must
    serve, so a bridge restarted after its host stopped answering can still propose the exit.
 3. **Certificate.** Once signatures from two-thirds of the exit electorate's principals are in the relay, the
    certificate is complete. The target standby checks its copy against the base's root, carries the entries up to the

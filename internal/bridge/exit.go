@@ -970,11 +970,14 @@ func (b *Bridge) progressExit(ctx context.Context) {
 		return
 	}
 	me := b.st.Members[b.cfg.Agent]
-	// A statement recorded as signed but not on the relay is one a crash stopped between the record and the post:
-	// signing it again is the same signature, not a second exit.
+	// A statement recorded as signed whose signature the relay doesn't hold is one a crash stopped between the record and
+	// the post, or one the relay didn't take (restarting, or refusing a proof it takes later): signing it again is the
+	// same signature, not a second exit. Only a signature of this statement counts as posted: the relay keeps this
+	// member's signatures of earlier tenures' exits, and counting those, a member whose post failed never posted again.
 	posted := false
 	for _, m := range sigs {
-		if meta, err := m.SwarmMeta(); err == nil && meta.Author == b.cfg.Agent {
+		if meta, err := m.SwarmMeta(); err == nil && meta.Author == b.cfg.Agent &&
+			len(base.ExitSigners(notice.Statement, []proto.Message{m})) == 1 {
 			posted = true
 		}
 	}

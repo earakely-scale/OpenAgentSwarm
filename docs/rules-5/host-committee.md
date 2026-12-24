@@ -409,7 +409,10 @@ left as it is (below).
 no notice of the next tenure. A member that read the first member's exit notice before its own deadline passed then
 never found the stall, so never signed: an exit gathered its signatures only when the members' deadlines happened to
 pass before they read the notice. Now the finding holds until a member takes the tenure over, and every member signs
-the first notice once its own deadline passes.
+the first notice once its own deadline passes. A member whose signature the relay didn't take (restarting across the
+epoch's end, say) posts it again at each read until the relay holds its signature of that notice's statement; its
+signatures of earlier tenures' exits, which the relay keeps, don't count. Counting them, a member never posted again
+after one failed post, and when the exit needed its signature the swarm stayed frozen for good.
 
 *Why signatures for a skip, when a handoff needs none.* Without them the rules would take a `host.exit` from any
 member during a handoff, and only the relay's order would say which one serves: a member that posted at once rather
