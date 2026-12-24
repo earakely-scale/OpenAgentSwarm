@@ -1,6 +1,7 @@
 import { IntentLink } from "@/components/IntentLink";
 import { notFound } from "next/navigation";
 import { AutoRefresh, Freshen } from "@/components/AutoRefresh";
+import { ClockStalled } from "@/components/ClockStalled";
 import { HeadMode } from "@/components/HeadMode";
 import { JoinButton } from "@/components/JoinButton";
 import { OEmbedLink } from "@/components/OEmbedLink";
@@ -73,6 +74,7 @@ export default async function SwarmLayout({ children, params }: { children: Reac
         </div>
       </header>
       </HeadMode>
+      <ClockStalled since={d.clock_stalled_since} base={base} />
 
       {!d.followed ? (
         <div className="card empty-state" style={{ marginTop: 40 }}>

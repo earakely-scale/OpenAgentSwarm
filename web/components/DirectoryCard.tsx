@@ -51,6 +51,11 @@ export function DirectoryCard({ s: x, live, now }: { s: Summary; live: boolean; 
       </div>
       <p className={s.goal}>{clip(x.goal, 170)}</p>
       <div className={s.state}>
+        {x.clock_stalled_since && (
+          <span className={s.stalled} title="A lease, a proposal or an upgrade waits on the swarm's clock, and its host hasn't ticked since">
+            clock stopped {ago(x.clock_stalled_since, now)}
+          </span>
+        )}
         {live ? (
           <span className={s.live}>
             <span className={s.pulse} aria-hidden="true" />

@@ -783,6 +783,8 @@ export function build(now = new Date(), { scale = false } = {}) {
   }
 
   const quiet = [1, 2, 3, 4, 5, 6].map((n) => buildSmall(`quiet-${n}`, 2, 0, 0));
+  const stalled = quiet.find((s) => s.summary.handle === STALLED.swarm);
+  stalled.summary.clock_stalled_since = stalled.detail.clock_stalled_since = iso(at(NOW, -STALLED.minutes));
   const swarms = [buildBig(), buildSmall("empty", 1, 0, 0), buildSmall("newborn", 2, 2, 1), ...quiet, buildLocked()];
   if (scale) swarms.splice(1, 0, buildHuge({ NOW, at, iso, h, rng, HOST, swarmId: fakeSwarmId("huge") }));
   for (const s of swarms) if (s.summary.followed && s.summary.handle !== PEOPLE.absent) governed(s);
@@ -1421,7 +1423,7 @@ export function build(now = new Date(), { scale = false } = {}) {
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
-const NEWER = new Set(["people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay", "held", "aside", "waits", "held_at", "juror_yes", "bench", "juror", "auditing", "auditor", "audit_role", "audit", "audits", "floor", "permits", "permit"]);
+const NEWER = new Set(["clock_stalled_since", "people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay", "held", "aside", "waits", "held_at", "juror_yes", "bench", "juror", "auditing", "auditor", "audit_role", "audit", "audits", "floor", "permits", "permit"]);
 export const older = (v) =>
   Array.isArray(v) ? v.map(older) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEWER.has(k)).map(([k, x]) => [k, older(x)])) : v;
 
@@ -1432,6 +1434,9 @@ const DESCRIBED = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta
 const UNCREDITED = { ...DESCRIBED, paths: Object.fromEntries(Object.entries(DESCRIBED.paths).filter(([p]) => !PROVENANCE.test(p.replace(/\{(\w+)\}/g, "x")))) };
 
 export const ARRIVAL = { swarm: "newborn", id: "cc-new-arrival", afterMs: 1500, idleMs: 90_000 };
+
+/** The swarm whose host stopped its clock, as long ago as an index says it did. */
+export const STALLED = { swarm: "quiet-3", minutes: 125 };
 
 /**
  * Big's results file, as erdos keeps one (ErdosSwarm/Results.lean, one theorem per Formal Conjectures statement): three

@@ -739,6 +739,16 @@ export function healthOf(
       ],
     });
   }
+  if (d.clock_stalled_since)
+    recs.push({
+      key: "clock",
+      area: "integrity",
+      tone: "bad",
+      impact: 95,
+      title: [`The host hasn't ticked the swarm's clock for ${span(now - (ms(d.clock_stalled_since) ?? now))}, though a lease, a proposal or an upgrade waits on it.`],
+      why: ["Until it ticks, no lease runs out and no proposal closes. Members' bridges count a host stalled this long as failed: check what yours says."],
+      steps: [{ label: "Check your bridge, host, witnesses, standby and relay", cmd: "oas doctor" }],
+    });
   if (ig.alarms > 0)
     recs.push({
       key: "alarms",
