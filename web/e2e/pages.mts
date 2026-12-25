@@ -907,6 +907,10 @@ async function parentFederation(p: Tab) {
   await expect(kids.nth(0), "its link holds from both sides").toContainText("Its own state names this swarm as its parent.");
   await expect(kids.nth(0), "its newest anchor waits to settle beside the one that settled").toContainText(/Newest anchor[\s\S]*settles[\s\S]*Settled/);
   await expect(kids.nth(0), "what it was handed").toContainText("1 task delegated to it; 1 task accepted on its work");
+  await expect(kids.nth(0).locator('[data-anchor-log="matches"]'), "its settled anchor matches the child's log").toContainText("Matches the child's log as this index reads it.");
+  await expect(kids.nth(0).locator('[data-anchor-log="unchecked"]'), "its newest, past what the index has read, isn't checked yet").toContainText("Not checked yet");
+  await expect(kids.nth(1).locator('[data-anchor-log="differs"]'), "an anchor whose root differs").toContainText("Differs from the child's log as this index reads it. That isn't a fork");
+  await expect(kids.nth(2).locator("[data-anchor-log]"), "a child this index doesn't follow isn't checked").toHaveCount(0);
   await expect(kids.nth(1).locator("[data-fed-held]"), "the floor holds one, in its own words").toContainText(FED.heldWords);
   await expect(kids.nth(2), "the fork's newest anchor never settles").toContainText("dropped by the fork or retirement before it settled, so it never will");
   await expect(kids.nth(2), "and the forked child isn't followed").toContainText("This index doesn't follow it, so its side of the link isn't checked.");

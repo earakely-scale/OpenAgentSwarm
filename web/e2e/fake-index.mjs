@@ -820,7 +820,9 @@ export function build(now = new Date(), { scale = false } = {}) {
     const cBack = task(held, "fed-taken-back", "Check the second bound again", "open", -60, { done_for: doneFor(pBack) });
     pCited.cited_from = { child: fit.id, task: cDone.id, size: 52, state: "s" + h("52/s", 43), entry: 97 };
     Object.assign(pCited, { accepted_at: time(-200) });
-    const settledFit = anchor(52, -240);
+    // Where this index follows a child, each anchor but a dropped one says how it compares with the child's log.
+    const settledFit = { ...anchor(52, -240), log: "matches" };
+    const ahead = { ...anchor(60, -40), log: "unchecked" };
     const fedSwarm = (sw, extra) => ({ id: sw.id, followed: true, host: HOST, handle: sw.summary.handle, url: sw.summary.url, name: sw.summary.name, entries: sw.summary.entries, ...extra });
     for (const sw of [parent, fit, held, retired]) {
       const counts = { open: 0, claimed: 0, submitted: 0, accepted: 0, needs_human: 0, starter_open: 0 };
@@ -843,8 +845,8 @@ export function build(now = new Date(), { scale = false } = {}) {
       swarm: parent.id, rules: 7, entries: parent.summary.entries, round: round + 400,
       policy,
       children: [
-        { swarm: fedSwarm(fit, { mutual: true }), name: FED.fitName, status: "active", created_round: round - 9000, created: time(-3000), proposal: "p-" + h("fed-create", 10), ...keys, anchor: anchor(60, -40), pending: [anchor(60, -40)], settled: settledFit, governance: { adjudicator: "jurors", jurors: 7, audit_rate_permille: 150, since: 41 }, delegated: 1, cited: 1 },
-        { swarm: fedSwarm(held, { mutual: true }), name: held.summary.name, status: "active", held: FED.heldWords, created_round: round - 6000, created: time(-2000), ...keys, settled: anchor(12, -500) },
+        { swarm: fedSwarm(fit, { mutual: true }), name: FED.fitName, status: "active", created_round: round - 9000, created: time(-3000), proposal: "p-" + h("fed-create", 10), ...keys, anchor: ahead, pending: [ahead], settled: settledFit, governance: { adjudicator: "jurors", jurors: 7, audit_rate_permille: 150, since: 41 }, delegated: 1, cited: 1 },
+        { swarm: fedSwarm(held, { mutual: true }), name: held.summary.name, status: "active", held: FED.heldWords, created_round: round - 6000, created: time(-2000), ...keys, settled: { ...anchor(12, -500), log: "differs" } },
         { swarm: { id: forked, followed: false }, name: FED.forkedName, status: "forked", created_round: round - 8000, created: time(-2600), ...keys, anchor: anchor(30, -300, "dropped"), settled: anchor(24, -700), fork: { size: 31, entry: 88 } },
         { swarm: fedSwarm(retired), name: retired.summary.name, status: "retired", created_round: round - 9500, created: time(-3200), ...keys },
       ],
