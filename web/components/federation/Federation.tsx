@@ -92,7 +92,7 @@ function anchorLine(a: FedAnchor, settled: boolean) {
 const LOG_CHECK = {
   matches: "Matches the child's log as this index reads it.",
   differs: "Differs from the child's log as this index reads it. That isn't a fork: an exit that cut the log below a waiting anchor does this until the next anchor replaces it.",
-  unchecked: "Not checked yet: this index hasn't read that far into the child's log.",
+  unchecked: "Not checked yet: this index's copy of the child's log doesn't reach this anchor right now, as happens while it catches up or rebuilds.",
 } as const;
 
 function AnchorRow({ label, a, settled }: { label: string; a: FedAnchor; settled: boolean }) {
