@@ -79,7 +79,7 @@ export async function swarmEntries(d: Detail, kind: Kind): Promise<Entry[]> {
   // A day's page is settled once the day is over; a day with nothing on the log isn't one anyone looks for.
   const lived = (d.history ?? []).filter((x) => x.created + x.claimed + x.submitted + x.accepted + x.sent_back + x.messages > 0);
   const sections = [
-    ...(t.open + t.claimed + t.submitted + t.accepted + t.needs_human > 0 ? ["tasks"] : []),
+    ...(t.open + t.claimed + t.submitted + t.accepted + t.needs_human + (t.delegated ?? 0) > 0 ? ["tasks"] : []),
     ...(plans.length ? ["plans"] : []),
     "progress",
     "history",
@@ -89,6 +89,8 @@ export async function swarmEntries(d: Detail, kind: Kind): Promise<Entry[]> {
     "network",
     ...(d.messages === 0 ? [] : ["talk"]),
     "governance",
+    // A swarm in no federation has an empty page, which isn't indexed.
+    ...(d.parent || (d.children ?? 0) > 0 ? ["federation"] : []),
     "integrity",
     ...(d.entries > 0 ? ["log"] : []),
     ...(d.task_list.length ? ["health"] : []),

@@ -32,8 +32,11 @@ function Week({ daily }: { daily?: number[] }) {
   );
 }
 
-/** A swarm in the directory: what it is for, how alive it is, its last week of accepted work, and how to join. */
-export function DirectoryCard({ s: x, live, now }: { s: Summary; live: boolean; now: number }) {
+/**
+ * A swarm in the directory: what it is for, how alive it is, its place in a federation, its last week of accepted work,
+ * and how to join. `parent` is the name of the parent it names, where the directory lists it.
+ */
+export function DirectoryCard({ s: x, live, now, parent }: { s: Summary; live: boolean; now: number; parent?: string }) {
   const hint = swarmHint(x);
   const underway = x.tasks.claimed + x.tasks.submitted;
   return (
@@ -67,6 +70,12 @@ export function DirectoryCard({ s: x, live, now }: { s: Summary; live: boolean; 
           <span className="faint">no activity yet</span>
         )}
         {x.join !== "open" && <span className={s.locked}>password to join</span>}
+        {x.parent && (
+          <span className={s.locked} title="Its state names a parent swarm; its federation page says whether the parent holds it">
+            child of {parent ? clip(parent, 32) : "another swarm"}
+          </span>
+        )}
+        {(x.children ?? 0) > 0 && <span className={s.locked}>parent of {plural(x.children!, "swarm")}</span>}
       </div>
       <dl className={s.nums}>
         <div>

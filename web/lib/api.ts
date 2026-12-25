@@ -2,7 +2,7 @@ import "server-only";
 import { keptRead } from "./indexCache";
 import { sample } from "./sample";
 import { passed } from "./screen";
-import type { CommitView, Detail, Diff, FileCommit, Event, Files, Governance, MemberDetail, Post, ProposalDetail, Read, RepoMap, Stats, Summary, TaskDetail, Timeline } from "./types";
+import type { CommitView, Detail, Diff, FederationView, FileCommit, Event, Files, Governance, MemberDetail, Post, ProposalDetail, Read, RepoMap, Stats, Summary, TaskDetail, Timeline } from "./types";
 
 export const SAMPLE = process.env.OAS_SAMPLE === "1";
 const INDEX = (process.env.OAS_INDEX_URL || "http://localhost:8094").replace(/\/$/, "");
@@ -120,6 +120,12 @@ export function getFileLog(id: string, repo: string, path: string): Promise<Read
 export function getGovernance(id: string): Promise<Read<Governance>> {
   if (SAMPLE) return Promise.resolve({ ok: false, error: "not found" });
   return get<Governance>(`${swarm(id)}/governance`);
+}
+
+/** A swarm's federation, read from its state by the index; an index from before it answers 404. */
+export function getFederation(id: string): Promise<Read<FederationView>> {
+  if (SAMPLE) return Promise.resolve({ ok: false, error: "not found" });
+  return get<FederationView>(`${swarm(id)}/federation`);
 }
 
 export function getTimeline(id: string): Promise<Read<Timeline>> {

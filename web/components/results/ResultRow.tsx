@@ -89,7 +89,7 @@ export function ResultRow({ d, r, checked, decls, harnesses, here }: { d: Where;
         )}
       </div>
       <div className={s.body}>
-        {(r.problems.length > 0 || r.starter || !r.repo) && (
+        {(r.problems.length > 0 || r.starter || !r.repo || r.cited) && (
           <div className={s.tags}>
             {r.problems.map((p) => (
               <span key={p} className={s.tag}>
@@ -97,7 +97,7 @@ export function ResultRow({ d, r, checked, decls, harnesses, here }: { d: Where;
               </span>
             ))}
             {r.starter && <span className={s.tag}>starter</span>}
-            {!r.repo && <span className={s.tag}>written</span>}
+            {r.cited ? <span className={s.tag}>a child&apos;s work</span> : !r.repo && <span className={s.tag}>written</span>}
           </div>
         )}
         <h3 className={s.rowTitle}>
@@ -105,6 +105,7 @@ export function ResultRow({ d, r, checked, decls, harnesses, here }: { d: Where;
         </h3>
         {r.summary && <p className={s.summary}>{r.summary}</p>}
         <p className={s.by}>
+          {r.cited && "Accepted on a child swarm's accepted task; no member of this swarm did it or reviewed it"}
           {r.worker && (
             <>
               <Avatar id={r.worker} h={harnesses.get(r.worker)} />
