@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"iter"
@@ -286,6 +287,41 @@ func TestTruncateRebuildsFromTheFile(t *testing.T) {
 	if root, n := b.Root(); n != 400 || root != g.st.Root() {
 		t.Fatalf("caught up again to %d entries, root %s", n, root)
 	}
+}
+
+// LogRootAt gives the root of each prefix the replica holds, as a tree of those entries alone has it, and none past
+// them, also after an exit's cut.
+func TestLogRootAtAnySizeHeld(t *testing.T) {
+	path, g := genLog(t, 300, 0.5)
+	b, err := Open(loadMembership(t, path, g, 300))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var leaves [][]byte
+	for _, e := range readLog(t, path) {
+		leaves = append(leaves, tlog.LeafFor(e.Message))
+	}
+	check := func(held int64) {
+		t.Helper()
+		for _, n := range []int64{1, 2, 127, 128, 250, 251, 300} {
+			h, err := tlog.TreeRoot(leaves[:n])
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := b.LogRootAt(n)
+			if ok != (n <= held) || ok && got != base64.StdEncoding.EncodeToString(h[:]) {
+				t.Fatalf("holding %d entries, the root at %d: %q %v", held, n, got, ok)
+			}
+		}
+		for _, n := range []int64{-1, 0, held + 1} {
+			if got, ok := b.LogRootAt(n); ok || got != "" {
+				t.Fatalf("holding %d entries, a root at %d: %q", held, n, got)
+			}
+		}
+	}
+	check(300)
+	b.truncate(250, nil)
+	check(250)
 }
 
 // Entries a failed write left out of the file before an exit's base are replayed in the rebuild from memory, and

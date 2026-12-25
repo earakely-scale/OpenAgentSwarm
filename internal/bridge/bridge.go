@@ -3307,6 +3307,21 @@ func (b *Bridge) Root() (string, int) {
 	return b.st.Root(), int(b.entries.len())
 }
 
+// LogRootAt is the root of the log's first size entries as this replica holds them, in the base64 a checkpoint and a
+// child's anchor give it in; ok is false while the replica holds fewer, as it can during a rebuild.
+func (b *Bridge) LogRootAt(size int64) (root string, ok bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if size <= 0 || size > b.tree.Size() {
+		return "", false
+	}
+	h, err := b.tree.Root(size)
+	if err != nil {
+		return "", false
+	}
+	return base64.StdEncoding.EncodeToString(h[:]), true
+}
+
 // Wait blocks until the replica changes or the timeout passes.
 func (b *Bridge) Wait(ctx context.Context, d time.Duration) { b.waitOn(ctx, b.changes(), d) }
 
