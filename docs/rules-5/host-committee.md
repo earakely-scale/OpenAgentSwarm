@@ -365,7 +365,8 @@ its next turn. Voters drop a member that stays down with `policy.set`; every bri
    the log: a proof of the skip's log trails the newest tick the relay verified before it followed the winner, which
    `Prior` keeps, not the winner's, which the skip drops. The skip's target may log no tick before the members move on,
    and their proofs then name the frozen log's last tick, which the winner's term can leave more than `max_proof_lag`
-   behind.
+   behind; when the host before the winner logged none either, that is a host's before it, which the relay takes
+   whoever signed it as the newest tick it verified.
 5. **Evidence that the winner served.** A notice before any skip, posted by anyone but the winner, whose base note is a
    witnessed checkpoint of the winner's tenure signed by the winner, shows the winner served: bridges that still hold
    the frozen log then sign no skip and fetch the winner's log up to that notice's base from its target's copy, as

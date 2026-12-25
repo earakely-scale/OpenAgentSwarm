@@ -618,24 +618,29 @@ func (r *Relay) verifyProof(t trust, swarm string, meta proto.Meta, kind string,
 		return nil, bad("tick isn't entry %d of the checkpoint's tree", p.Tick.Index)
 	}
 	// The tick is the next tenure's own, after the host.exit that begins it; or the tenure the relay follows, after the
-	// host.exit that began it, also under the next tenure's checkpoint; or the newest tick the relay verified, under any
-	// checkpoint it takes. A tenure may log no tick of its own (a quiet one, or one whose term was over when it began),
-	// and members then prove against the newest tick before it.
+	// host.exit that began it, also under the next tenure's checkpoint; or a tick the relay verified, under any
+	// checkpoint it takes: its newest, or the newest before it followed a handoff's winner. A tenure may log no tick of
+	// its own (a quiet one, or one whose term was over when it began), and members then prove against the newest tick
+	// before it.
 	own := next != nil && p.Tick.Index >= next.Base.Size
-	newest := t.Newest != nil && t.Newest.Leaf != "" && t.Newest.Tick == p.Tick.Index &&
-		t.Newest.Leaf == hex.EncodeToString(leaf)
+	verified := func(a *Anchor) bool {
+		return a != nil && a.Leaf != "" && a.Tick == p.Tick.Index && a.Leaf == hex.EncodeToString(leaf)
+	}
+	newest := verified(t.Newest) || t.Prior != nil && verified(t.Prior.Newest)
 	signer := hostKey
 	switch {
 	case own:
 		signer = next.Target.Key
 	case p.Tick.Index > from || from == 0:
 		signer = t.hostKey
+	case newest:
+		// Whoever signed it: the newest tick before a skip's frozen log may be a host's before the one that signed that
+		// log, when that one's tenure logged none.
+		signer = ""
 	case next != nil && t.Prior != nil && next.Base.Size <= from && p.Tick.Index < next.Base.Size:
 		// A skip of the winner the relay followed starts from the frozen log the host before the winner signed: a tick
 		// before it is that host's.
 		signer = t.Prior.Key
-	case newest:
-		signer = ""
 	default:
 		// Entry from is the host.exit that began the tenure: ticks before it are the previous host's.
 		return nil, bad("names tick %d, from before the tenure began at entry %d", p.Tick.Index, from)
