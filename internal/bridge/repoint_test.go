@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
@@ -27,13 +28,16 @@ import (
 	sumtlog "golang.org/x/mod/sumdb/tlog"
 )
 
-// pageHost serves a log's entries and a checkpoint, as a host does, and counts the pages asked for that would bring
-// entries from past on.
+// pageHost serves a log's entries, a checkpoint, consistency proofs and a card, as a host does, and counts the pages
+// asked for that would bring entries from past on. With push, an event stream sends those of its entries from the
+// reader's size on in one event, then ends.
 type pageHost struct {
 	log   atomic.Pointer[[]host.Entry]
 	past  int64
 	asked atomic.Int64
 	note  atomic.Pointer[[]byte]
+	card  atomic.Pointer[[]byte]
+	push  atomic.Pointer[[]host.Entry]
 }
 
 func (h *pageHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -43,6 +47,9 @@ func (h *pageHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out, entries := []host.Entry{}, *h.log.Load()
 		if from < int64(len(entries)) {
 			out = entries[from:]
+			if limit, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && limit > 0 && limit < len(out) {
+				out = out[:limit]
+			}
 			if from >= h.past {
 				h.asked.Add(1)
 			}
@@ -53,6 +60,39 @@ func (h *pageHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		enc.Encode(out)
 	case strings.HasSuffix(r.URL.Path, "/checkpoint") && h.note.Load() != nil:
 		w.Write(*h.note.Load())
+	case strings.HasSuffix(r.URL.Path, "/proof"):
+		from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
+		to, _ := strconv.ParseInt(r.URL.Query().Get("to"), 10, 64)
+		entries := *h.log.Load()
+		if from <= 0 || to < from || to > int64(len(entries)) {
+			http.Error(w, "bad range", http.StatusBadRequest)
+			return
+		}
+		var tree tlog.Tree
+		for _, e := range entries[:to] {
+			tree.Add(tlog.LeafFor(e.Message))
+		}
+		p, err := tree.ConsistencyProof(to, from)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		json.NewEncoder(w).Encode(p)
+	case strings.HasSuffix(r.URL.Path, "/agent-card.json") && h.card.Load() != nil:
+		w.Write(*h.card.Load())
+	case strings.HasSuffix(r.URL.Path, "/events") && h.push.Load() != nil:
+		from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
+		out := []host.Entry{}
+		for _, e := range *h.push.Load() {
+			if e.Index >= from {
+				out = append(out, e)
+			}
+		}
+		var data bytes.Buffer
+		enc := json.NewEncoder(&data)
+		enc.SetEscapeHTML(false)
+		enc.Encode(out)
+		w.Write([]byte("event: entries\ndata: " + strings.TrimSuffix(data.String(), "\n") + "\n\n"))
 	default:
 		http.NotFound(w, r)
 	}

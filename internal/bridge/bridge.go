@@ -1540,10 +1540,17 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 	// The host sends the new entries themselves in each event to a bridge that asks with the entries it holds, so the
 	// bridge follows the log without a fetch per event; a host that doesn't sends sizes, and the bridge fetches. The
 	// stream belongs to this host and this replica: once an exit points the membership elsewhere or takes the replica
-	// back to a base, its events would be the old host's, and it ends (Follow opens another).
+	// back to a base, its events would be the old host's, and it ends (Follow opens another). Its entries are taken as
+	// they come, so a host that has moved on to a later tenure is checked first, as a catch-up checks it (hostExtends).
+	b.catchMu.Lock()
 	b.mu.Lock()
 	held, stream := b.entries.len(), streamOf{url: b.cfg.SwarmURL, gen: b.cutGen}
 	b.mu.Unlock()
+	err := b.hostExtends(ctx, held)
+	b.catchMu.Unlock()
+	if err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		stream.url+"/events?entries=1&from="+strconv.FormatInt(held, 10), nil)
 	if err != nil {
@@ -1683,6 +1690,7 @@ func (b *Bridge) catchUp(ctx context.Context) error {
 // catchUpLocked is catchUp's work. Call with catchMu held, not b.mu.
 func (b *Bridge) catchUpLocked(ctx context.Context) error {
 	b.fastJoin(ctx)
+	checked := false
 	for {
 		b.mu.Lock()
 		b.repairLocked()
@@ -1732,6 +1740,13 @@ func (b *Bridge) catchUpLocked(ctx context.Context) error {
 		if len(batch) == 0 {
 			b.caughtUp()
 			return nil
+		}
+		if !checked && !refill && from > 0 && batch[0].Index == from {
+			// Once a catch-up: the host's log holds what the replica does, if the host has moved on to a later tenure.
+			checked = true
+			if err := b.hostExtends(ctx, from); err != nil {
+				return err
+			}
 		}
 		for _, e := range batch {
 			if capped > 0 && e.Index >= capped {
@@ -1943,6 +1958,13 @@ func (b *Bridge) adoptCheckpointLocked(cp *tlog.Checkpoint, raw []byte, witnesse
 		return err
 	}
 	if root != cp.Root {
+		if _, later := b.laterTenureLocked(cp); later {
+			// The host's checkpoint of a later tenure than the one this membership follows, whose log doesn't hold the
+			// replica's entries up to its size: an exit since cut them, and the relay pass cuts the replica back to its
+			// base before the replica takes that tenure's log (hostExtends). Not a fork of the tenure followed, and not
+			// the replica's checkpoint.
+			return nil
+		}
 		b.forkSeen = true
 		b.alarm(fmt.Sprintf("FORK: the host signed size %d with a root that doesn't match the entries it served", cp.Size))
 		return errors.New("fork detected")
