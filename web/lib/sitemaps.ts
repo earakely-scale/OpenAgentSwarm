@@ -1,5 +1,6 @@
 import "server-only";
-import { getMap, getPaths, getSwarm, getSwarms } from "./api";
+import { acrossPath } from "@/components/profile/Across";
+import { getMap, getPaths, getSwarm, getSwarms, SAMPLE } from "./api";
 import { groupPath, groupRows, loadScope } from "./bench";
 import { docsPaths } from "./docs/cli";
 import { swarmPath } from "./format";
@@ -10,6 +11,7 @@ import { findPlans } from "./planmap";
 import { pagesOf, resultsOf } from "./results";
 import { dayChanged, hasWork, longThread } from "./seo";
 import { SITE } from "./share";
+import { established } from "./standing";
 import { agentPath, codePath, taskPath } from "./swarm";
 import type { Detail, Summary } from "./types";
 
@@ -53,6 +55,31 @@ export async function siteEntries(list: Summary[]): Promise<Entry[]> {
   for (const path of docsPaths()) out.push({ path });
   for (const s of list) out.push({ path: swarmPath(s), lastmod: s.last_active });
   for (const host of new Set(list.map((s) => s.host))) out.push({ path: hostPath(host) });
+  if (!SAMPLE) out.push(...(await acrossEntries(list)));
+  return out;
+}
+
+/** Match the cross-swarm page's indexing rule. Even a newer membership counts toward the two swarms. */
+async function acrossEntries(list: Summary[]): Promise<Entry[]> {
+  const agents = new Map<string, { swarms: number; known: boolean; lastmod?: string }>();
+  for (const s of list) {
+    if (!s.followed) continue;
+    const r = await getSwarm(s.host, s.handle);
+    if (!r.ok) {
+      fail(`${s.handle}: ${r.error}`);
+      continue;
+    }
+    for (const m of r.data.member_list) {
+      if (standIns.has(m.id)) continue;
+      const a = agents.get(m.id) ?? { swarms: 0, known: false };
+      a.swarms++;
+      a.known ||= established(m);
+      a.lastmod = latest([a.lastmod, m.last_active]);
+      agents.set(m.id, a);
+    }
+  }
+  const out: Entry[] = [];
+  for (const [id, a] of agents) if (a.swarms >= 2 && a.known) out.push({ path: acrossPath(id), lastmod: a.lastmod });
   return out;
 }
 
