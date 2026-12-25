@@ -12,7 +12,9 @@ export default defineConfig({
   snapshotPathTemplate: "{testDir}/visual/{projectName}/{arg}-{platform}{ext}",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: 0,
+  // A stall, Chromium's own (scrolledThrough), is tried once more in a new browser; the spec refuses a retry of any
+  // other failure, so a shot that differs fails on its first diff.
+  retries: 1,
   workers: process.env.CI ? 3 : 4,
   timeout: 90_000,
   expect: {
