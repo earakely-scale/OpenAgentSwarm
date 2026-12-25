@@ -5684,7 +5684,16 @@
           },
           "mutual": {
             "type": "boolean",
-            "description": "Whether its own state holds the link from its side too: a parent that lists this swarm among its children, or a child that names this swarm as its parent. One-sided is a real state: a child that named a parent that never took it, or one that has since named another while the parent still lists it."
+            "description": "Whether its own state holds the link from its side too: a parent that holds this swarm as a child it hasn't retired, or a child the parent hasn't retired that names this swarm as its parent. One-sided is a real state: a child that named a parent that never took it, one that has since named another while the parent still lists it, or one the parent retired, whose record stays though the parent anchors, delegates to and cites it no more."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "forked",
+              "retired"
+            ],
+            "description": "For a parent, the status of its record of this swarm: active, forked or retired. Left out when this index doesn't follow the parent or the parent holds no such record."
           },
           "entries": {
             "type": "integer",
@@ -5902,12 +5911,16 @@
           "settles": {
             "type": "integer",
             "minimum": 0,
-            "description": "The round it settles at, fixed when it was anchored."
+            "description": "The round it settles at, fixed when it was anchored. Left out when it was dropped."
           },
           "settles_at": {
             "type": "string",
             "format": "date-time",
             "description": "That round's time."
+          },
+          "dropped": {
+            "type": "boolean",
+            "description": "Set on a child's newest anchor that a fork or a retirement dropped while it waited to settle: it is neither waiting nor settled, and never settles."
           }
         },
         "required": [
@@ -5915,8 +5928,7 @@
           "root",
           "state",
           "entry",
-          "round",
-          "settles"
+          "round"
         ]
       },
       "ChildFork": {

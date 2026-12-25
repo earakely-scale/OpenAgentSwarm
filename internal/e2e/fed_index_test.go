@@ -75,7 +75,7 @@ func TestFederationThroughTheIndex(t *testing.T) {
 		same := func(what string, got *index.FedAnchor, want *state.ChildAnchor) {
 			if got == nil || want == nil || got.Size != want.Size || got.Root != want.Root || got.State != want.State ||
 				got.Entry != want.Entry || got.Round != want.Round || got.Settles != want.Settles || got.At == "" ||
-				got.SettlesAt == "" {
+				got.SettlesAt == "" || got.Dropped {
 				t.Fatalf("the child's %s anchor is %+v; the parent's state holds %+v", what, got, want)
 			}
 		}
@@ -103,7 +103,7 @@ func TestFederationThroughTheIndex(t *testing.T) {
 			t.Fatalf("the parent's federation policy is %+v", pv.Policy)
 		}
 
-		if p := cv.Parent; p.ID != f.parentID || !p.Followed || p.Name != "parent" || p.Entries == 0 {
+		if p := cv.Parent; p.ID != f.parentID || !p.Followed || p.Name != "parent" || p.Status != "active" || p.Entries == 0 {
 			t.Fatalf("the child's view names its parent as %+v", p)
 		}
 		if len(cv.Children) != 0 || len(cv.Cited) != 0 || len(cv.Delegated) != 0 || cv.Policy == nil {

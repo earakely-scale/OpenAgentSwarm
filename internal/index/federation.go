@@ -46,8 +46,10 @@ type FederationView struct {
 }
 
 // FedSwarm is a swarm the view names by id, with where this index follows it when it does. Mutual is whether its own
-// state holds the link from its side too: for a parent, that it lists this swarm among its children; for a child,
-// that it names this swarm its parent. Entries is how far this index has read its log.
+// state holds the link from its side too: for a parent, that it holds this swarm as a child it hasn't retired; for a
+// child the parent hasn't retired, that it names this swarm its parent. A retired record stays in the parent's state,
+// but the parent anchors, delegates to and cites that child no more. Status is, for a parent, its record of this swarm.
+// Entries is how far this index has read its log.
 type FedSwarm struct {
 	ID       string `json:"id"`
 	Followed bool   `json:"followed"`
@@ -56,6 +58,7 @@ type FedSwarm struct {
 	URL      string `json:"url,omitempty"`
 	Name     string `json:"name,omitempty"`
 	Mutual   bool   `json:"mutual,omitempty"`
+	Status   string `json:"status,omitempty"`
 	Entries  int64  `json:"entries,omitempty"`
 }
 
@@ -92,7 +95,8 @@ type FedChild struct {
 }
 
 // FedAnchor is a child checkpoint the parent anchored: its size, roots and tenure, the parent entry and round that
-// anchored it, and the round it settles at, with their times.
+// anchored it, and the round it settles at, with their times. A fork or a retirement drops the anchors waiting to
+// settle, so a newest anchor that is neither waiting nor settled is Dropped and never settles.
 type FedAnchor struct {
 	Size      int64  `json:"size"`
 	Root      string `json:"root"`
@@ -101,8 +105,9 @@ type FedAnchor struct {
 	Entry     int64  `json:"entry"`
 	Round     uint64 `json:"round"`
 	At        string `json:"at,omitempty"`
-	Settles   uint64 `json:"settles"`
+	Settles   uint64 `json:"settles,omitempty"`
 	SettlesAt string `json:"settles_at,omitempty"`
+	Dropped   bool   `json:"dropped,omitempty"`
 }
 
 // FedDelegated is a task delegated to a child: the entry and round of its task.delegate.
@@ -221,6 +226,9 @@ func federationOf(st *state.State, l *threadLog, link func(string) FedSwarm) Fed
 		for i := range c.Pending {
 			fc.Pending = append(fc.Pending, *fedAnchor(&c.Pending[i]))
 		}
+		if a := fc.Anchor; a != nil && !anchorKept(c) {
+			a.Settles, a.SettlesAt, a.Dropped = 0, "", true
+		}
 		// ChildHeld reads a child's record against the floor whatever its status; only an active child is delegated
 		// to or cited, so only one is said to be held.
 		if c.Status == "active" {
@@ -243,17 +251,27 @@ func newestFirst[T any](list []T, entry func(T) int64, more *int) []T {
 	return list
 }
 
+// anchorKept is whether a child's newest anchor is still one the parent holds: waiting to settle, or settled.
+func anchorKept(c *state.Child) bool {
+	e := c.Anchor.Entry
+	return c.Settled != nil && c.Settled.Entry == e || slices.ContainsFunc(c.Pending, func(p state.ChildAnchor) bool { return p.Entry == e })
+}
+
 // linkSides says, of each swarm a view links that other reads the state of, whether that state holds the link from its
 // side too, and how far its log is read.
 func linkSides(v *FederationView, other func(string) *state.State) {
 	if v.Parent != nil {
 		if st := other(v.Parent.ID); st != nil {
-			v.Parent.Mutual, v.Parent.Entries = st.Children[v.Swarm] != nil, st.Entries
+			v.Parent.Entries = st.Entries
+			if rec := st.Children[v.Swarm]; rec != nil {
+				v.Parent.Status, v.Parent.Mutual = rec.Status, rec.Status != "retired"
+			}
 		}
 	}
 	for i := range v.Children {
-		if st := other(v.Children[i].Swarm.ID); st != nil {
-			v.Children[i].Swarm.Mutual, v.Children[i].Swarm.Entries = st.Parent == v.Swarm, st.Entries
+		c := &v.Children[i]
+		if st := other(c.Swarm.ID); st != nil {
+			c.Swarm.Mutual, c.Swarm.Entries = st.Parent == v.Swarm && c.Status != "retired", st.Entries
 		}
 	}
 }

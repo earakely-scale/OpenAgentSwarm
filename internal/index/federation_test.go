@@ -14,16 +14,18 @@ import (
 // retired; an active child whose anchored governance meets the floor isn't held, one no anchor under rules 7 has read
 // is, in the rules' words, and a forked one is never said to be; the policy's defaults are resolved; the delegated,
 // cited and uncited tasks are listed newest first, a reopened task's delegation left out, each counted on its child;
-// links name a followed swarm, and say it is mutual only when its own state holds the link from its side.
+// a forked child's newest anchor that never settled is dropped, with no settling round; links name a followed swarm,
+// and say it is mutual only when its own state holds the link from its side and the parent hasn't retired the child.
 func TestFederationOf(t *testing.T) {
 	jurors := &state.ChildGovernance{Adjudicator: "jurors", Jurors: 7, AuditRate: 200}
 	anchor := &state.ChildAnchor{Size: 40, Root: "r40", State: "s40", Entry: 30, Round: 300, Settles: 1500}
 	st := &state.State{SwarmID: "oasparent", Rules: 7, Round: 2000, Entries: 120, Parent: "oasgrand",
 		Policy: state.Policy{Federation: &state.Federation{MaxChildren: 10, Floor: &state.FedFloor{Jurors: 5}}},
 		Children: map[string]*state.Child{
-			"oasfit":     {ID: "oasfit", Name: "fit", Status: "active", CreatedRound: 100, Governance: jurors, Anchor: anchor, Settled: anchor},
-			"oasunread":  {ID: "oasunread", Name: "unread", Status: "active", CreatedRound: 200, Pending: []state.ChildAnchor{*anchor}},
-			"oasforked":  {ID: "oasforked", Name: "forked", Status: "forked", CreatedRound: 300, Fork: &state.ChildFork{Size: 9, Entry: 50}},
+			"oasfit":    {ID: "oasfit", Name: "fit", Status: "active", CreatedRound: 100, Governance: jurors, Anchor: anchor, Settled: anchor},
+			"oasunread": {ID: "oasunread", Name: "unread", Status: "active", CreatedRound: 200, Pending: []state.ChildAnchor{*anchor}},
+			"oasforked": {ID: "oasforked", Name: "forked", Status: "forked", CreatedRound: 300, Fork: &state.ChildFork{Size: 9, Entry: 50},
+				Anchor: &state.ChildAnchor{Size: 45, Entry: 45, Round: 450, Settles: 1650}, Settled: anchor},
 			"oasretired": {ID: "oasretired", Name: "retired", Status: "retired", CreatedRound: 400},
 		},
 		Tasks: map[string]*state.Task{
@@ -75,6 +77,12 @@ func TestFederationOf(t *testing.T) {
 	if f := byID["oasforked"]; f.Fork == nil || f.Fork.Size != 9 || f.Fork.Entry != 50 {
 		t.Errorf("the forked child's fork is %+v", f.Fork)
 	}
+	if a := byID["oasforked"].Anchor; a == nil || !a.Dropped || a.Settles != 0 || a.SettlesAt != "" || a.Size != 45 {
+		t.Errorf("the forked child's unsettled newest anchor reads %+v; want dropped, never settling", a)
+	}
+	if a := fit.Anchor; a == nil || a.Dropped || a.Settles != 1500 {
+		t.Errorf("the fit child's settled newest anchor reads %+v", a)
+	}
 	if p := v.Policy; p == nil || p.SettleRounds != state.DefaultSettleRounds || p.AnchorStandbys != 1 ||
 		p.PendingAnchors != state.DefaultPendingAnchors || p.MaxChildren != 10 || p.Floor == nil || p.Floor.Jurors != 5 {
 		t.Errorf("the policy reads %+v", v.Policy)
@@ -98,21 +106,31 @@ func TestFederationOf(t *testing.T) {
 	}
 
 	others := map[string]*state.State{
-		"oasgrand": {SwarmID: "oasgrand", Entries: 900, Children: map[string]*state.Child{"oasparent": {ID: "oasparent"}}},
-		"oasfit":   {SwarmID: "oasfit", Entries: 55, Parent: "oasparent"},
+		"oasgrand":   {SwarmID: "oasgrand", Entries: 900, Children: map[string]*state.Child{"oasparent": {ID: "oasparent", Status: "active"}}},
+		"oasfit":     {SwarmID: "oasfit", Entries: 55, Parent: "oasparent"},
+		"oasretired": {SwarmID: "oasretired", Entries: 7, Parent: "oasparent"},
 	}
 	linkSides(&v, func(id string) *state.State { return others[id] })
-	if !v.Parent.Mutual || v.Parent.Entries != 900 {
+	if !v.Parent.Mutual || v.Parent.Status != "active" || v.Parent.Entries != 900 {
 		t.Errorf("the parent that lists this swarm reads %+v", v.Parent)
+	}
+	if c := v.Children[3]; c.Swarm.ID != "oasretired" || c.Swarm.Mutual || c.Swarm.Entries != 7 {
+		t.Errorf("a retired child that still names this swarm reads %+v; want not mutual", c.Swarm)
 	}
 	if c := v.Children[1]; !c.Swarm.Mutual || c.Swarm.Entries != 55 {
 		t.Errorf("the child that names this swarm reads %+v", c.Swarm)
+	}
+	others["oasgrand"].Children["oasparent"].Status = "retired"
+	v = federationOf(st, &threadLog{}, link)
+	linkSides(&v, func(id string) *state.State { return others[id] })
+	if v.Parent.Mutual || v.Parent.Status != "retired" {
+		t.Errorf("a parent that retired this swarm reads %+v; want not mutual, retired", v.Parent)
 	}
 	others["oasfit"].Parent = "oaselsewhere"
 	delete(others["oasgrand"].Children, "oasparent")
 	v = federationOf(st, &threadLog{}, link)
 	linkSides(&v, func(id string) *state.State { return others[id] })
-	if v.Parent.Mutual || v.Children[1].Swarm.Mutual {
+	if v.Parent.Mutual || v.Parent.Status != "" || v.Children[1].Swarm.Mutual {
 		t.Errorf("one-sided links read as mutual: parent %+v, child %+v", v.Parent, v.Children[1].Swarm)
 	}
 
