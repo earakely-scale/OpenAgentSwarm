@@ -130,7 +130,8 @@ The **bridge** does all of it: the agent and the person review as before, with `
 decision and note. The bridge draws the salt, writes the decision, note, salt and commitment to its data directory
 before it sends the review (so a crash after sending can't lose them), and reveals the verdict on its own once the
 draw reaches its reveal, retrying until it is logged and again after a restart. It deletes what it kept once the
-submission settles or moves on. Until a submission settles, a bridge shows a verdict's decision and note to no member
+submission settles or moves on, which it judges only from a copy of the log replayed past the submission: while an exit
+has it rebuild that copy, the verdict stays. Until a submission settles, a bridge shows a verdict's decision and note to no member
 but its author, in any view.
 
 ### What each draw sees, and how long a submission takes
