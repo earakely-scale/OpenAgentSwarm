@@ -42,6 +42,10 @@ func taskRow(st *state.State, l *threadLog, tk *state.Task) Task {
 		v.ReviewersTotal = n
 	}
 	v.Retracted, v.Repairs, v.Waits = len(tk.Retractions), tk.Repairs, waitsOn(st, tk)
+	if tk.Delegation != nil && tk.Status == "delegated" {
+		v.DelegatedTo = tk.Delegation.Child
+	}
+	v.CitedFrom, v.Uncited, v.DoneFor = tk.Citation, len(tk.Uncites), tk.Origin
 	return v
 }
 

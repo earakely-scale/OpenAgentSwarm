@@ -521,6 +521,10 @@ type Summary struct {
 	LastActive string         `json:"last_active,omitempty"`
 	// ClockStalledSince is the time of the round the host stopped the swarm's clock at, while it has.
 	ClockStalledSince string `json:"clock_stalled_since,omitempty"`
+	// Parent is the swarm a rules-6 child names as its parent, Children how many children it holds that aren't
+	// retired (federation.go has the rest).
+	Parent   string `json:"parent,omitempty"`
+	Children int    `json:"children,omitempty"`
 }
 
 // TaskCounts counts a swarm's tasks by status.
@@ -531,6 +535,8 @@ type TaskCounts struct {
 	Accepted    int `json:"accepted"`
 	NeedsHuman  int `json:"needs_human"`
 	StarterOpen int `json:"starter_open"`
+	// Delegated counts the tasks delegated to a child swarm (rules 6), which no member here can claim.
+	Delegated int `json:"delegated,omitempty"`
 }
 
 // Week is the last seven days' accepted work.
@@ -734,6 +740,13 @@ type Task struct {
 	// Waits is the case whose hold on its worker's principal its submission waits for: no review draw, verdict or
 	// rebase until the hold lifts, when it is drawn afresh.
 	Waits string `json:"waits,omitempty"`
+	// Under rules 6: the child swarm it is delegated to while it is; the child task it was accepted on, by a citation
+	// that moved no credit and had no reviewer; how many citations of it a task.uncite took back; and, in a child, the
+	// parent task it is done for, as the child names it.
+	DelegatedTo string            `json:"delegated_to,omitempty"`
+	CitedFrom   *state.Citation   `json:"cited_from,omitempty"`
+	Uncited     int               `json:"uncited,omitempty"`
+	DoneFor     *state.TaskOrigin `json:"done_for,omitempty"`
 }
 
 // Proposal is one governance proposal with its tally.
@@ -978,6 +991,14 @@ func (t snap) summary(now uint64) Summary {
 			s.Tasks.Accepted++
 		case "needs-human":
 			s.Tasks.NeedsHuman++
+		case "delegated":
+			s.Tasks.Delegated++
+		}
+	}
+	s.Parent = st.Parent
+	for _, c := range st.Children {
+		if c.Status != "retired" {
+			s.Children++
 		}
 	}
 	now = max(now, st.Round)
@@ -1323,6 +1344,7 @@ func (x *Index) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/swarms/{id}/timeline", x.serveTimeline)
 	mux.HandleFunc("GET /v1/swarms/{id}/governance", x.serveGovernance)
 	mux.HandleFunc("GET /v1/swarms/{id}/people", x.servePeople)
+	mux.HandleFunc("GET /v1/swarms/{id}/federation", x.serveFederation)
 	mux.HandleFunc("GET /v1/swarms/{id}/members/{member}", func(w http.ResponseWriter, r *http.Request) {
 		v, ok := x.Member(r.PathValue("id"), r.PathValue("member"))
 		found(w, v, ok)
