@@ -1786,8 +1786,9 @@ base note names. `exit` comes from a bridge whose tenure began with an exit at a
 2. `tick.message` is entry `tick.index` of that checkpoint's tree, by its RFC 6962 inclusion proof (at most 63 hashes)
    over the leaf SHA-256(canonical bytes), is a `clock.tick` for this swarm signed by that host's key, comes after the
    tenure's base once the swarm changed host, and carries an `smt-sha256:` root. A tick the relay verified as its
-   newest (the same index and leaf) passes this step under any checkpoint it takes, whoever signed it, since a tenure
-   may log no tick of its own (below).
+   newest, or as its newest before it followed a handoff's winner (`newest` in `prior`), the same index and leaf,
+   passes this step under any checkpoint it takes, whoever signed it, since a tenure may log no tick of its own
+   (below).
 3. The policy leaf verifies against that root (see [The state map](#the-state-map-rules-4)) and its `relay.vkey` is
    this relay's.
 4. The member leaf verifies against that root, holds the author (absent: not a member), isn't `left` or `removed`, and
@@ -1863,9 +1864,11 @@ checkpoint is under the decided tenure's origin, signed by the target's key with
 the base's size with the RFC 6962 consistency proof from the base to the checkpoint; its tick either comes after the
 base (entry `base_size` is the `host.exit`), is signed by the target's key and has `host`, the tick's `host_key` leaf,
 name the target, as the state does after the `host.exit` of an exit or a passed move, or is a tick of the tenure the
-relay follows (after that tenure's base and before the decided one's, signed by the host it follows) or the newest tick
-the relay verified; and, when an exit's notice at a rules-5 base decided the tenure, `exit` is a certificate of exactly
-the decided statement that checks against the base's state root. The first such proof moves the relay:
+relay follows (after that tenure's base and before the decided one's, signed by the host it follows), the newest tick
+the relay verified or the newest it verified before it followed a handoff's winner, whoever signed either, or, for a
+skip of the winner the relay follows, another tick before the skip's base signed by the host before the winner; and,
+when an exit's notice at a rules-5 base decided the tenure, `exit` is a certificate of exactly the decided statement
+that checks against the base's state root. The first such proof moves the relay:
 the target is the host it follows, under that origin, with the decided base as the tenure's and the proof's tick as its
 newest; it forgets the keys it cached, which it may have verified on the old host's log past the base; and from then on
 it refuses proofs under the old host. The next tenure repeats this. What moves the relay is the target's witnessed
@@ -2202,7 +2205,9 @@ the winner's tenure first marks the winner served (`served`), after which no ski
 after it that checks, decides the tenure after the winner's once the relay follows the winner (`then`). It follows the winner's log
 or the skip's target's (with its certificate), whichever comes first; having followed the winner, the skip still decides
 the next tenure, and a skip posted later decides it if its base note verifies under the host and origin the relay
-followed before (`prior`, with the newest tick it verified there, against which a proof of the skip's log is fresh).
+followed before (`prior`, with the newest tick it verified there, against which a proof of the skip's log is fresh,
+and which that proof may name whoever signed it: the host before the winner may have logged no tick of its own, and
+the newest tick before the skip's base is then a host's before it).
 
 ## Vouching (rules 5)
 

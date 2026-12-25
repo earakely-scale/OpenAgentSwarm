@@ -24,6 +24,7 @@ a late winner, a hand-back to the outgoing host, and the alarm.
 | A relay that answers reads and refuses every post, and the alarm it raises | **Broke**: every bridge blamed the incoming member and told voters to drop it, while the relay refused its `host.move` and every exit | A relay that refused a bridge's last three posts in the tenure for their proofs (401, 409), none taken since, holds the handoff up: the alarm names it and its refusal; outside a handoff a `RELAY` alarm does | `TestARelayThatRefusesPostsHoldsAHandoffUp`, `TestCommitteeBlamesARelayThatRefusesPosts` |
 | A skip past a late winner whose target logs no tick | **Broke**: the relay, following the late winner, refused every proof of the skip's log | A tick of the host before the winner, before the frozen log, passes for that skip | `TestRelayFollowsASkipPastALateWinnerWithoutATick` |
 | The same skip once the relay verified the late winner's ticks | **Broke**: the winner's ticks, which the skip drops, left every proof of the skip's log more than `max_proof_lag` behind; the relay refused them as stale, the members' next exit moved past them, and the swarm froze for good | A proof of the skip's log is fresh against the newest tick the relay verified before it followed the winner (`Prior`) | `TestRelayFollowsASkipPastALateWinnersTermWithoutATick` |
+| The same skip after a tenure that logged no tick, with the tenure after it decided | **Broke**: the skip's newest tick was from before the tenure of the host before the winner, which logged none, and the relay held it to that host's key; it refused every proof of the skip's log, then of the next log as one it didn't follow, and the members' next exit froze the swarm | A tick the relay verified as its newest, or as its newest before it followed the winner, passes under the skip's checkpoint whoever signed it | `TestRelayFollowsASkipPastALateWinnerAfterAQuietTenure` |
 | A member's `host.failure` posted before the incoming member's `host.move` | Held, at a cost: the handoff becomes an exit | First notice decides; members sign once the handoff stalls | analysis below |
 | A leader that reorders or censors within its epoch | Held, as designed | It orders what it logs, as any host does; what it leaves out the next leader logs first, in the relay's order, and one that doesn't is caught at once | the committee's forced-inclusion tests |
 | A hand-back to the outgoing host with no quorum | Held | The rules take a hand-back only with the exit quorum | `handoff/the outgoing host needs signatures` |
@@ -223,6 +224,21 @@ didn't follow (`TestRelayFollowsASkipPastALateWinnersTermWithoutATick`). Nothing
 
 **Fix** (relay). `Prior` keeps the newest tick the relay verified before it followed the winner, and a proof of the
 skip's log is fresh against that tick rather than the winner's.
+
+**After a quiet tenure.** The host before the winner may log no tick of its own: a quiet tenure, or one whose term was
+over when it began. The skip's newest tick is then a host's before it, which the relay had verified as its newest, and
+under the first fix it held that tick to the key of the host before the winner, which never signed it. With the skip's
+target handing on before any member posted to the relay, the relay held the skip and the tenure after it (`then`)
+decided and refused every proof: the skip's log for its tick, the next log as one it didn't follow. Bridges on the next
+log sent their proof of the skip's log again, as they do when the relay refuses the new one, and the relay refused that
+too; the members' next exit froze the swarm (`TestRelayFollowsASkipPastALateWinnerAfterAQuietTenure`, across a restart
+and at a backup taken up from the relay's note too).
+
+**Fix** (relay). A tick the relay verified as its newest, or as its newest before it followed the winner (`Prior`),
+passes under the skip's checkpoint whoever signed it, as such a tick passes under any checkpoint the relay takes; the
+key of the host before the winner is asked only of another tick before the skip's base. The relay still moves on to the
+tenure after the skip's only through a proof of the skip's log, with its certificate: following the next log in its
+place would follow the skip's exit unchecked (`TestRelayTakesOnlyTheChainsLogsPastALateWinnerAfterAQuietTenure`).
 
 ## What held, and at what cost
 
