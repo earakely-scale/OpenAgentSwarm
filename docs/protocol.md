@@ -2175,11 +2175,11 @@ suffix out:
 - Entries it carries up to a later notice's base on the strength of such a checkpoint come as one run that reaches the
   base and, after the replica's own entries, has the base's root; a replica holding an entry that log doesn't carries
   none.
-- Before a catch-up appends a host's entries, and before it opens the host's event stream, the bridge reads that
-  host's checkpoint. When its origin names a tenure later than the one the membership follows (the replica's, or that
+- Before a catch-up appends a host's entries, and before it reads the first event of a stream it opened, the bridge
+  reads that host's checkpoint. When its origin names a tenure later than the one the membership follows (the replica's, or that
   of the exit it followed and hasn't taken yet), the bridge takes the entries only if that log holds the replica's
-  own: by the checkpoint's root at the replica's size, else by the host's consistency proof between the two sizes
-  (`/proof`). Otherwise it takes none, and the relay pass cuts the replica back first. Such a checkpoint is no fork of
+  own: by the checkpoint's root, when the replica holds that many entries, else by the host's consistency proof between
+  the two sizes (`/proof`). Otherwise it takes none, and the relay pass cuts the replica back first. Such a checkpoint is no fork of
   the tenure followed: the bridge doesn't adopt it and raises no `FORK`, which it still raises for a checkpoint of the
   tenure it follows.
 

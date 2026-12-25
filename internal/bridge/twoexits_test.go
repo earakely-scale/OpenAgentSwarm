@@ -563,34 +563,54 @@ func TestABridgeDownAcrossThreeExitsCutsToEachBase(t *testing.T) {
 }
 
 // TestAnEventStreamOfALaterTenureTakesNothing has the restarted bridge of threeExits follow the genesis host while
-// that host's log of the third tenure is as long as the frozen log the replica holds, so the catch-up finds nothing to
-// take, and the host's event stream then sends its next entry. The stream's entries are taken as they come: unchecked,
-// that tick of the third tenure went onto the frozen log, against the rules. The bridge must take nothing from the
-// stream until the relay pass has cut the replica back, and then follow every exit as before.
+// that host's log of the third tenure is no longer than the frozen log the replica holds, so the catch-up finds nothing
+// to take, and the host's event stream then sends the entry after the frozen log's last. The stream's entries are taken
+// as they come: unchecked, that tick of the third tenure went onto the frozen log, against the rules. A log shorter
+// than the replica has no proof up to it, which passed for a check that found nothing; and a host that took the swarm
+// over between the check and the stream opened the third tenure's stream unchecked. The bridge must take nothing from
+// the stream until the relay pass has cut the replica back, and then follow every exit as before.
 func TestAnEventStreamOfALaterTenureTakesNothing(t *testing.T) {
-	c := newThreeExits(t)
-	short := c.logG[:len(c.frozen)]
-	c.serve("host.example", short, 3, int64(len(short)))
-	c.hosts["host.example"].push.Store(&c.logG)
-	b := c.membership(c.frozen, "host.example")
-	err := b.followOnce(context.Background())
-	b.mu.Lock()
-	n, differ := b.entries.len(), -1
-	for i, e := range c.frozen {
-		if !b.holdsLocked(int64(i), e.ID) {
-			differ = i
-			break
-		}
+	for _, tc := range []struct {
+		name  string
+		short int64 // how many entries the host's log is short of the replica's
+		opens bool  // the host takes the swarm over as the stream opens
+	}{{"as long", 0, false}, {"shorter", 1, false}, {"taken over as the stream opens", 1, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newThreeExits(t)
+			short := c.logG[:int64(len(c.frozen))-tc.short]
+			g := c.hosts["host.example"]
+			g.push.Store(&c.logG)
+			if tc.opens {
+				c.serve("host.example", c.frozen, 0, int64(len(c.frozen)))
+				note := c.checkpoint("host.example", 3, short, int64(len(short)))
+				g.open = func() {
+					g.log.Store(&short)
+					g.note.Store(&note)
+				}
+			} else {
+				c.serve("host.example", short, 3, int64(len(short)))
+			}
+			b := c.membership(c.frozen, "host.example")
+			err := b.followOnce(context.Background())
+			b.mu.Lock()
+			n, differ := b.entries.len(), -1
+			for i, e := range c.frozen {
+				if !b.holdsLocked(int64(i), e.ID) {
+					differ = i
+					break
+				}
+			}
+			b.mu.Unlock()
+			if err == nil || !strings.Contains(err.Error(), "the host serves tenure 3") || n != int64(len(c.frozen)) ||
+				differ >= 0 || hasAlarm(b, "breaks the rules") || hasAlarm(b, "FORK") {
+				t.Fatalf("the stream of the third tenure's host: %v; the replica holds %d entries, first differing from "+
+					"the frozen log's %d at %d; alarms %v", err, n, len(c.frozen), differ, b.alarms)
+			}
+			c.serve("host.example", c.logG, 3, int64(len(c.logG)))
+			c.restart(b, false)
+			c.holds(b, c.logG, "host.example", 3)
+		})
 	}
-	b.mu.Unlock()
-	if err == nil || !strings.Contains(err.Error(), "the host serves tenure 3") || n != int64(len(c.frozen)) ||
-		differ >= 0 || hasAlarm(b, "breaks the rules") || hasAlarm(b, "FORK") {
-		t.Fatalf("the stream of the third tenure's host: %v; the replica holds %d entries, first differing from the "+
-			"frozen log's %d at %d; alarms %v", err, n, len(c.frozen), differ, b.alarms)
-	}
-	c.serve("host.example", c.logG, 3, int64(len(c.logG)))
-	c.restart(b, false)
-	c.holds(b, c.logG, "host.example", 3)
 }
 
 // TestABridgeDownAcrossAMoveAndAnExitCutsToTheExitsBase restarts the bridge of a member that slept through a move and

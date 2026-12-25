@@ -38,6 +38,7 @@ type pageHost struct {
 	note  atomic.Pointer[[]byte]
 	card  atomic.Pointer[[]byte]
 	push  atomic.Pointer[[]host.Entry]
+	open  func() // run as an event stream opens
 }
 
 func (h *pageHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -81,6 +82,9 @@ func (h *pageHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/agent-card.json") && h.card.Load() != nil:
 		w.Write(*h.card.Load())
 	case strings.HasSuffix(r.URL.Path, "/events") && h.push.Load() != nil:
+		if h.open != nil {
+			h.open()
+		}
 		from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
 		out := []host.Entry{}
 		for _, e := range *h.push.Load() {
