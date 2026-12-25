@@ -1960,6 +1960,7 @@ func (b *Bridge) rebuildTo(n int64) []proto.Message {
 	b.matchAt = nil
 	b.refused, b.frozen, b.upgrade = nil, nil, ""
 	b.closedAt, b.exitState, b.sizeMaps, b.movedAt = nil, nil, nil, 0
+	b.rebuildingLocked(n)
 	b.submittedAt, b.reviewTook, b.records, b.reports = nil, nil, nil, nil
 	b.resetChallengesLocked()
 	if b.fast != nil {
@@ -2009,6 +2010,7 @@ func (b *Bridge) rebuildTo(n int64) []proto.Message {
 			b.log.Printf("exit: read-index: %v", err)
 		}
 	}
+	b.rebuiltLocked()
 	b.mu.Unlock()
 	return mine
 }

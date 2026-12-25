@@ -2146,8 +2146,9 @@ func runStatusline() error {
 			GoalNew  int            `json:"goal_pending"`
 			Failing  string         `json:"harness_failing"`
 			Catching *struct {
-				Entries int64 `json:"entries"`
-				Percent *int  `json:"percent"`
+				Phase   string `json:"phase"`
+				Entries int64  `json:"entries"`
+				Percent *int   `json:"percent"`
 			} `json:"catching_up"`
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -2162,7 +2163,11 @@ func runStatusline() error {
 			if c.Percent != nil {
 				progress = fmt.Sprintf("%d%%", *c.Percent)
 			}
-			parts = append(parts, fmt.Sprintf("swarm %s · downloading its log (%s)", clean(st.Name), progress))
+			doing := "downloading"
+			if c.Phase == "rebuild" {
+				doing = "rebuilding"
+			}
+			parts = append(parts, fmt.Sprintf("swarm %s · %s its log (%s)", clean(st.Name), doing, progress))
 			continue
 		}
 		line := fmt.Sprintf("swarm %s · %d accepted · %d open", clean(st.Name), st.Tasks["accepted"], st.Tasks["open"])

@@ -3646,6 +3646,9 @@ replaying it, its socket's status (`catching_up`) says how far it is, with the p
 `replay`), the entries it holds and the host's size, and leaves out everything read from the replica's state, which is
 still the log's beginning or wherever the replay has got to: `oas status` and `swarm_status` show no genesis goal,
 rules or member list as the swarm's, and `oas doctor` holds back its checkpoint, standby and relay checks.
+A bridge that goes back to an exit's base replays the log it keeps, and says so the same way (phase `rebuild`) until
+its replica holds the base again. Meanwhile the socket's other calls wait: a read for up to 10 seconds, after which it
+answers 503 and says to try again, and a send as long as its caller waits.
 
 This adds one trust to a bridge's state until the history is verified: that the root a tick in a witnessed checkpoint
 carries is the state the rules give. Witnesses vouch only that every reader sees the same log, so the trust is that

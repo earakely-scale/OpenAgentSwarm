@@ -158,3 +158,127 @@ func TestStatusWhileTheLogReplays(t *testing.T) {
 		t.Fatalf("caught up: catching_up %v, goal %v", st["catching_up"], st["goal"])
 	}
 }
+
+// TestARebuildShowsNoHalfBuiltReplica reads a bridge while an exit's cut rebuilds its replica from its first 500
+// entries: status says it is rebuilding or is whole, no other answer of the socket nor the copy the index reads comes
+// from a replica holding fewer entries, and what waits on a change is woken by a whole one. A bridge that served the
+// replay as it went showed its member, its agent and its own loops the swarm as it stood hundreds of entries before.
+func TestARebuildShowsNoHalfBuiltReplica(t *testing.T) {
+	const base = 500
+	path, g := genLog(t, 700, 0.5)
+	b, err := Open(loadMembership(t, path, g, 700))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Close() })
+	if n := b.Shared().Entries; n != 700 {
+		t.Fatalf("the shared copy holds %d entries, want 700", n)
+	}
+	entries := func(path string) int64 {
+		rec := httptest.NewRecorder()
+		b.api().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		var v struct {
+			Entries  int64           `json:"entries"`
+			Catching json.RawMessage `json:"catching_up"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || rec.Code != http.StatusOK {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
+			return base
+		}
+		if v.Catching != nil {
+			return base
+		}
+		return v.Entries
+	}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	watch := func(what string, read func() int64) {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if n := read(); n < base {
+					t.Errorf("%s: read from a replica of %d entries, during the rebuild from %d", what, n, base)
+					return
+				}
+			}
+		})
+	}
+	watch("status", func() int64 { return entries("/status") })
+	watch("root", func() int64 { return entries("/root") })
+	watch("the shared copy", func() int64 { return b.Shared().Entries })
+	watch("a change", func() int64 {
+		select {
+		case <-b.changes():
+			return b.EntryCount()
+		case <-stop:
+			return base
+		}
+	})
+	b.truncate(base, nil)
+	close(stop)
+	wg.Wait()
+	if st := socketStatus(t, b); st["catching_up"] != nil || st["goal"] == nil || entries("/root") != base ||
+		b.Shared().Entries != base {
+		t.Fatalf("after the rebuild: catching_up %v, goal %v, %d entries", st["catching_up"], st["goal"], b.EntryCount())
+	}
+}
+
+// TestTheSocketWaitsForARebuild holds a rebuild open: status says how far it is and leaves the state out, a read that
+// waited its time says to try again, and a read and a send still waiting as the rebuild ends are answered.
+func TestTheSocketWaitsForARebuild(t *testing.T) {
+	path, g := genLog(t, 400, 0.5)
+	b, err := Open(loadMembership(t, path, g, 400))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Close() })
+	call := func(ctx context.Context, method, path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		b.api().ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader("{}")).WithContext(ctx))
+		return rec
+	}
+	was := rebuildWait
+	t.Cleanup(func() { rebuildWait = was })
+	rebuildWait = 10 * time.Millisecond
+	b.mu.Lock()
+	b.rebuildingLocked(800)
+	b.mu.Unlock()
+	c, _ := socketStatus(t, b)["catching_up"].(map[string]any)
+	if c == nil || c["phase"] != "rebuild" || c["percent"] != 50.0 ||
+		!strings.Contains(c["message"].(string), "400 of 800 entries") || socketStatus(t, b)["goal"] != nil {
+		t.Fatalf("status during a rebuild: %v", c)
+	}
+	if rec := call(t.Context(), http.MethodGet, "/proposals"); rec.Code != http.StatusServiceUnavailable ||
+		!strings.Contains(rec.Body.String(), "try again shortly") {
+		t.Fatalf("a read past its wait: %d %s", rec.Code, rec.Body)
+	}
+	gone, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	if rec := call(gone, http.MethodPost, "/vote-policy"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("a send whose caller left: %d %s", rec.Code, rec.Body)
+	}
+	rebuildWait = time.Minute
+	codes := make(chan int, 2)
+	go func() { codes <- call(t.Context(), http.MethodGet, "/proposals").Code }()
+	go func() { codes <- call(t.Context(), http.MethodPost, "/vote-policy").Code }()
+	select {
+	case code := <-codes:
+		t.Fatalf("answered %d during the rebuild", code)
+	case <-time.After(50 * time.Millisecond):
+	}
+	b.mu.Lock()
+	b.rebuiltLocked()
+	b.mu.Unlock()
+	for range 2 {
+		if code := <-codes; code == http.StatusServiceUnavailable {
+			t.Fatal("a call waiting as the rebuild ended was refused")
+		}
+	}
+	if st := socketStatus(t, b); st["catching_up"] != nil || st["goal"] == nil {
+		t.Fatalf("after the rebuild: catching_up %v, goal %v", st["catching_up"], st["goal"])
+	}
+}

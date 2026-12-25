@@ -938,11 +938,16 @@ func wrapStrings(v any, tag string) any {
 func statusNote(raw json.RawMessage) string {
 	var st struct {
 		Catching *struct {
+			Phase   string `json:"phase"`
 			Message string `json:"message"`
 		} `json:"catching_up"`
 	}
 	if json.Unmarshal(raw, &st) != nil || st.Catching == nil {
 		return ""
+	}
+	if st.Catching.Phase == "rebuild" {
+		return "Your bridge isn't done yet (" + st.Catching.Message + "). Until it is, this status leaves out the " +
+			"swarm's goal, members and tasks, and the other swarm tools wait for it: call swarm_status again shortly."
 	}
 	return "Your bridge is still building its copy of the swarm (" + st.Catching.Message + "). Until it holds the " +
 		"log, this status leaves out the swarm's goal, members and tasks, and the other swarm tools answer from an " +

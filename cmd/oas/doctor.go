@@ -273,6 +273,8 @@ func doctor(dir string) []check {
 			after = "after the snapshot is fetched"
 		case "replay":
 			after = "after the replay"
+		case "rebuild":
+			after = "after the rebuild"
 		}
 	}
 	switch {
