@@ -739,6 +739,7 @@ func Open(dir string) (*Bridge, error) {
 	b.loadExitSigned()
 	b.loadPending()
 	b.loadFollow()
+	b.loadProofBefore()
 	b.loadFork()
 	b.loadFetched()
 	b.loadParentAnchor()

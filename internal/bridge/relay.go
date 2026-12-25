@@ -791,7 +791,7 @@ func (b *Bridge) relayProofLocked() *relay.Proof {
 		return relay.Leaf{Key: lp.Key, Found: lp.Found, Value: lp.Value, Proof: lp.Proof}
 	}
 	if b.relayProof != nil && !sameLog {
-		b.relayProofBefore = b.relayProof
+		b.keepProofBeforeLocked(b.relayProof)
 	}
 	b.relayProof = &relay.Proof{Checkpoint: b.cpRaw, Tick: relay.TickProof{Index: tick.Index, Message: bytes.Clone(msg),
 		Inclusion: incl}, Member: leaf(mem), Policy: leaf(pol), Base: base, Host: host}
@@ -802,6 +802,35 @@ func (b *Bridge) relayProofLocked() *relay.Proof {
 		}
 	}
 	return b.relayProof
+}
+
+// proofBeforeFile holds the proof of membership under the log before the one this bridge follows. A relay a tenure
+// behind follows the swarm only through a member's proof under the log in between, which no replica that has moved on can
+// build again: kept only in memory, it was lost once every member's bridge had restarted, and the relay stayed behind.
+const proofBeforeFile = "relay-proof-before.json"
+
+// keepProofBeforeLocked keeps p as the proof under the log before, on disk too. Call with b.mu held.
+func (b *Bridge) keepProofBeforeLocked(p *relay.Proof) {
+	b.relayProofBefore = p
+	raw, err := json.Marshal(p)
+	if err == nil {
+		err = durable.WriteFile(filepath.Join(b.Dir, proofBeforeFile), raw, 0o600)
+	}
+	if err != nil {
+		b.log.Printf("relay: can't keep the proof of membership under the log before: %v", err)
+	}
+}
+
+// loadProofBefore reads the proof under the log before, if this bridge kept one. The relay checks it as any proof.
+func (b *Bridge) loadProofBefore() {
+	raw, err := os.ReadFile(filepath.Join(b.Dir, proofBeforeFile))
+	var p relay.Proof
+	if err != nil || json.Unmarshal(raw, &p) != nil || p.Checkpoint == "" {
+		return
+	}
+	b.mu.Lock()
+	b.relayProofBefore = &p
+	b.mu.Unlock()
 }
 
 // noteOrigin is the first line of a checkpoint, the origin naming its log: host, swarm and tenure.

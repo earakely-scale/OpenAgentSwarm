@@ -1877,10 +1877,10 @@ once the new host's final checkpoint passes the base, it proves against that tic
 the first post after a takeover moves the relay whether or not the new host has ticked. A proof holds for the log it was
 built under: once the bridge follows another log it proves again under that log's checkpoint, even against a tick at
 the same index (an exit that skips a handoff's winner starts from the winner's base, so its host's tick can land at the
-index of the winner's), and keeps its last proof of the log before, which it sends again when the relay refuses the new
-one. A relay still on the log before takes that; a relay holding `then` moves on only through a proof of the decided
-tenure's log, which a bridge that followed that log sends while it follows it, and once it follows the next as its proof
-of the log before.
+index of the winner's), and keeps its last proof of the log before, on disk too (`relay-proof-before.json`), so a
+restart doesn't lose it, which it sends again when the relay refuses the new one. A relay still on the log before takes
+that; a relay holding `then` moves on only through a proof of the decided tenure's log, which a bridge that followed
+that log sends while it follows it, and once it follows the next as its proof of the log before.
 
 So the old host can't make up a successor (the target's key signs it), a second notice can't move the relay to its
 target, a non-member's notice isn't taken, nor does a standby's `host.move` decide unless its move took effect by the

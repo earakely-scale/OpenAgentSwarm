@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -757,6 +758,21 @@ func TestAProofOfMembershipIsOfTheLogTheBridgeFollows(t *testing.T) {
 	}
 	if again := b.RelayProof(); again != p {
 		t.Fatal("the proof under the new host's checkpoint is built again at the same tick")
+	}
+
+	dir := b.Dir
+	b.Close()
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	again.mu.Lock()
+	kept := again.relayProofBefore
+	again.mu.Unlock()
+	want, _ := json.Marshal(held)
+	if got, _ := json.Marshal(kept); !bytes.Equal(got, want) {
+		t.Fatalf("restarted, the bridge holds %s as the proof under the winner's checkpoint, want %s", got, want)
 	}
 }
 
