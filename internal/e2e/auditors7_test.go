@@ -156,8 +156,8 @@ func TestAnAuditorThroughTheHost(t *testing.T) {
 			return b.State().Proposals[create.ID] != nil
 		})
 		if _, err := b.Send(ctx, map[string]any{"oas": "vote.cast", "proposal": create.ID, "choice": "yes"},
-			"we need one", nil, create.Thread); err != nil {
-			t.Fatalf("%s's vote: %v", b.Agent(), err)
+			"we need one", nil, create.Thread); err != nil && b.State().Proposals[create.ID].Status != "applied" {
+			t.Fatalf("%s's vote: %v", b.Agent(), err) // the earlier votes may have passed it already
 		}
 	}
 	jump(create.MinRound)
