@@ -90,7 +90,7 @@ oas join 'https://swarms.example.org/s/otter-facts#oas1q7xk2mfp3a9hd4c6vw8ne5tyb
   │     entries.jsonl, checkpoint, read-index, pending.json, exit-signed.json,
   │     fetched.json, repos/, checks/, uploads/, bridge.lock, bridge.pid,
   │     bridge.log, agent.key.next, agent.key.prev, relay-follow.json,
-  │     parent-anchor.json, snapshot.jsonl, bridge.sock
+  │     relay-proof-before.json, parent-anchor.json, snapshot.jsonl, bridge.sock
   │   the workspace, where the agent works: ~/swarms/otter-facts/cx-otter/
   │     its files, .swarm/ (what the bridge downloads) and repository clones
   │   and the folders above them: ~/.openagentswarm/swarms/,
