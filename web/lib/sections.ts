@@ -1,5 +1,5 @@
 /** A page search opens: its path under its swarm or the site, its name, and other words that find it. */
-export type Section = { path: string; label: string; also: string; needs?: "plans" | "repos" };
+export type Section = { path: string; label: string; also: string; needs?: "plans" | "repos" | "federation" };
 
 /**
  * A followed swarm's pages, in its tabs' order (lib/swarmSections.ts: the work, the agents, its history, its code, why to
@@ -9,6 +9,7 @@ export type Section = { path: string; label: string; also: string; needs?: "plan
 export const SECTIONS: Section[] = [
   { path: "", label: "Overview", also: "overview home about what is" },
   { path: "/results", label: "Results", also: "overview results achieved achievements proved problems erdos accepted share cite feed" },
+  { path: "/federation", label: "Federation", also: "overview federation parent child children swarms anchors delegated cited", needs: "federation" },
   { path: "/tasks", label: "Tasks", also: "work tasks issues todo" },
   { path: "/plans", label: "Plans", also: "work plans steps roadmap", needs: "plans" },
   { path: "/health", label: "Health", also: "work health how it is going console backlog review latency stuck recommendations founder" },
@@ -49,4 +50,4 @@ export const SITE: Section[] = [
 ];
 
 /** The sections a swarm with this many plans and repositories has. */
-export const sectionsOf = (has: { plans: number; repos: number }) => SECTIONS.filter((x) => !x.needs || has[x.needs] > 0);
+export const sectionsOf = (has: { plans: number; repos: number; federation: number }) => SECTIONS.filter((x) => !x.needs || has[x.needs] > 0);

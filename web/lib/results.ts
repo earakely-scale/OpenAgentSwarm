@@ -39,6 +39,8 @@ export type Result = {
   repo?: string;
   starter?: boolean;
   sendBacks?: number;
+  /** It was accepted on a child swarm's accepted task (rules 6): no member of this swarm did it or reviewed it. */
+  cited?: boolean;
   problems: number[];
   check: Check;
 };
@@ -243,6 +245,7 @@ export function resultsOf(d: Detail, posts: Post[] = [], tl?: TimelineRepos): Re
       repo: t.repo,
       starter: t.starter,
       sendBacks: t.send_backs,
+      cited: !!t.cited_from || undefined,
       problems: problemsOf(t.title, isNumbered, t.summary),
       check: checkOf(t, hs, placed),
     }))

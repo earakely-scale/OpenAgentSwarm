@@ -785,9 +785,83 @@ export function build(now = new Date(), { scale = false } = {}) {
   const quiet = [1, 2, 3, 4, 5, 6].map((n) => buildSmall(`quiet-${n}`, 2, 0, 0));
   const stalled = quiet.find((s) => s.summary.handle === STALLED.swarm);
   stalled.summary.clock_stalled_since = stalled.detail.clock_stalled_since = iso(at(NOW, -STALLED.minutes));
+  federate(quiet);
   const swarms = [buildBig(), buildSmall("empty", 1, 0, 0), buildSmall("newborn", 2, 2, 1), ...quiet, buildLocked()];
   if (scale) swarms.splice(1, 0, buildHuge({ NOW, at, iso, h, rng, HOST, swarmId: fakeSwarmId("huge") }));
   for (const s of swarms) if (s.summary.followed && s.summary.handle !== PEOPLE.absent) governed(s);
+
+  /**
+   * FED's federation, as a current index reads it from each swarm's state (internal/index/federation.go): its parent
+   * holds an active child that names it back, with a task delegated to it, one accepted on its work and a citation
+   * taken back; an active child its floor holds; a forked child this index doesn't follow, whose newest anchor the
+   * fork dropped; and a child it retired that still names it. Each child's own tasks say which parent task they were
+   * done for. The other swarms answer with an empty view.
+   */
+  function federate(list) {
+    const by = (handle) => list.find((x) => x.summary.handle === handle);
+    const parent = by(FED.parent);
+    const [fit, held, retired] = [FED.fit, FED.held, FED.retired].map(by);
+    const forked = swarmId(FED.forked);
+    const round = 7_000_000;
+    const time = (m) => iso(at(NOW, m));
+    const anchor = (size, m, settled) => ({ size, root: "r" + h(`${size}/${m}`, 43), state: "s" + h(`${size}/${m}/s`, 43), tenure: 1, entry: 40 + size, round: round + m * 20, at: time(m), ...(settled === "dropped" ? { dropped: true } : { settles: round + m * 20 + 1200, settles_at: time(m + 60) }) });
+    const task = (sw, key, title, status, m, extra) => {
+      const t = { id: fedTask(sw.summary.handle, key), title, status, creator: "founder", created: time(m - 30), updated: time(m), excerpt: title, ...extra };
+      sw.detail.task_list.push(t);
+      sw.timeline.tasks.push({ id: t.id, title, status, steps: [{ at: t.created, kind: "created", actor: "founder" }] });
+      return t;
+    };
+    const doneFor = (t) => ({ swarm: parent.id, task: t.id });
+    const pDel = task(parent, "fed-delegated", FED.delegated, "delegated", -90, { delegated_to: fit.id });
+    const pCited = task(parent, "fed-cited", FED.cited, "accepted", -200);
+    const pBack = task(parent, "fed-uncited", "Check the second bound again", "open", -50, { uncited: 1 });
+    const cDone = task(fit, "fed-done", FED.cited, "accepted", -260, { done_for: doneFor(pCited), worker: "cx-first-agent", reviewer: "founder", accepted_at: time(-260) });
+    task(fit, "fed-doing", FED.delegated, "open", -80, { done_for: doneFor(pDel) });
+    const cBack = task(held, "fed-taken-back", "Check the second bound again", "open", -60, { done_for: doneFor(pBack) });
+    pCited.cited_from = { child: fit.id, task: cDone.id, size: 52, state: "s" + h("52/s", 43), entry: 97 };
+    Object.assign(pCited, { accepted_at: time(-200) });
+    const settledFit = anchor(52, -240);
+    const fedSwarm = (sw, extra) => ({ id: sw.id, followed: true, host: HOST, handle: sw.summary.handle, url: sw.summary.url, name: sw.summary.name, entries: sw.summary.entries, ...extra });
+    for (const sw of [parent, fit, held, retired]) {
+      const counts = { open: 0, claimed: 0, submitted: 0, accepted: 0, needs_human: 0, starter_open: 0 };
+      for (const t of sw.detail.task_list) {
+        if (t.status === "needs-human") counts.needs_human++;
+        else if (t.status in counts) counts[t.status]++;
+        else if (t.status === "delegated") counts.delegated = (counts.delegated ?? 0) + 1;
+      }
+      sw.summary.tasks = sw.detail.tasks = counts;
+    }
+    const keys = { tenure: 1, witnesses: ["w-north", "w-south"], witness_quorum: 2, standbys: ["sb-east"] };
+    const policy = { settle_rounds: 1200, anchor_standbys: 1, pending_anchors: 8, max_children: 64, floor: { jurors: 5, audit_rate_permille: 100 } };
+    parent.summary.rules = parent.detail.rules = 7;
+    parent.summary.children = parent.detail.children = 3;
+    for (const c of [fit, held, retired]) {
+      c.summary.rules = c.detail.rules = 6;
+      c.summary.parent = c.detail.parent = parent.id;
+    }
+    parent.federation = {
+      swarm: parent.id, rules: 7, entries: parent.summary.entries, round: round + 400,
+      policy,
+      children: [
+        { swarm: fedSwarm(fit, { mutual: true }), name: FED.fitName, status: "active", created_round: round - 9000, created: time(-3000), proposal: "p-" + h("fed-create", 10), ...keys, anchor: anchor(60, -40), pending: [anchor(60, -40)], settled: settledFit, governance: { adjudicator: "jurors", jurors: 7, audit_rate_permille: 150, since: 41 }, delegated: 1, cited: 1 },
+        { swarm: fedSwarm(held, { mutual: true }), name: held.summary.name, status: "active", held: FED.heldWords, created_round: round - 6000, created: time(-2000), ...keys, settled: anchor(12, -500) },
+        { swarm: { id: forked, followed: false }, name: FED.forkedName, status: "forked", created_round: round - 8000, created: time(-2600), ...keys, anchor: anchor(30, -300, "dropped"), settled: anchor(24, -700), fork: { size: 31, entry: 88 } },
+        { swarm: fedSwarm(retired), name: retired.summary.name, status: "retired", created_round: round - 9500, created: time(-3200), ...keys },
+      ],
+      delegated: [{ task: pDel.id, title: pDel.title, child: fit.id, entry: 110, at: time(-90) }],
+      cited: [{ task: pCited.id, title: pCited.title, child: fit.id, child_task: cDone.id, size: 52, entry: 97, at: time(-200) }],
+      uncited: [{ task: pBack.id, title: pBack.title, child: held.id, child_task: cBack.id, cited: 70, size: 14, entry: 105, at: time(-50) }],
+    };
+    const childView = (c, status) => ({
+      swarm: c.id, rules: 6, entries: c.summary.entries, round: round + 400,
+      parent: fedSwarm(parent, status === "retired" ? { status } : { mutual: true, status }),
+      policy: { ...policy, floor: undefined },
+      children: [], delegated: [], cited: [], uncited: [],
+    });
+    fit.federation = childView(fit, "active");
+    held.federation = childView(held, "active");
+    retired.federation = childView(retired, "retired");
+  }
 
   /**
    * A followed swarm's governance health and people, as a current index reads them from its log (internal/index's
@@ -1423,7 +1497,7 @@ export function build(now = new Date(), { scale = false } = {}) {
 }
 
 /** Fields an older index doesn't write, dropped from its answers. */
-const NEWER = new Set(["clock_stalled_since", "people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay", "held", "aside", "waits", "held_at", "juror_yes", "bench", "juror", "auditing", "auditor", "audit_role", "audit", "audits", "floor", "permits", "permit"]);
+const NEWER = new Set(["clock_stalled_since", "people", "witness_keys", "goal_history", "history", "hours", "charter", "messages", "daily", "working", "joined", "voter_since", "refs", "waiting_for", "reviewers_total", "summary", "submitted_at", "accepted_at", "standbys", "signers", "reset_votes", "undone", "challenges", "case", "retracted", "repairs", "owes", "returned", "retractions", "replay", "held", "aside", "waits", "held_at", "juror_yes", "bench", "juror", "auditing", "auditor", "audit_role", "audit", "audits", "floor", "permits", "permit", "parent", "children", "delegated", "delegated_to", "cited_from", "uncited", "done_for"]);
 export const older = (v) =>
   Array.isArray(v) ? v.map(older) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEWER.has(k)).map(([k, x]) => [k, older(x)])) : v;
 
@@ -1434,6 +1508,23 @@ const DESCRIBED = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta
 const UNCREDITED = { ...DESCRIBED, paths: Object.fromEntries(Object.entries(DESCRIBED.paths).filter(([p]) => !PROVENANCE.test(p.replace(/\{(\w+)\}/g, "x")))) };
 
 export const ARRIVAL = { swarm: "newborn", id: "cc-new-arrival", afterMs: 1500, idleMs: 90_000 };
+
+/** The swarms in a federation (rules 6): a parent and the children it holds, with the words it says of them. */
+const fedTask = (handle, key) => "t-" + h(`${handle}-${key}`);
+export const FED = {
+  parent: "quiet-2",
+  fit: "quiet-4",
+  held: "quiet-5",
+  retired: "quiet-6",
+  forked: "fed-forked",
+  fitName: `fit ${XSS[0]}`,
+  forkedName: "two histories",
+  heldWords: "quiet-5's governance: no anchor under rules 7 has shown its policy yet",
+  delegated: "Bound the tail of the series",
+  cited: "Prove the first bound",
+  /** The parent's delegated and cited tasks, and the child's task done for the cited one. */
+  tasks: { delegated: fedTask("quiet-2", "fed-delegated"), cited: fedTask("quiet-2", "fed-cited"), done: fedTask("quiet-4", "fed-done") },
+};
 
 /** The swarm whose host stopped its clock, as long ago as an index says it did. */
 export const STALLED = { swarm: "quiet-3", minutes: 125 };
@@ -1731,6 +1822,11 @@ function route(data, path, q) {
   if (at === "timeline") return json(s.timeline);
   if (at === "governance") return json(s.governance);
   if (at === "people") return json(s.peopleLog);
+  if (at === "federation") {
+    if (!s.summary.followed) return [404, "not in this index"];
+    const rules = s.summary.rules ?? 0;
+    return [200, s.federation ?? { swarm: s.id, rules, entries: s.summary.entries, round: 7_000_400, ...(rules >= 6 ? { policy: { settle_rounds: 1200, anchor_standbys: 1, pending_anchors: 8, max_children: 64 } } : {}), children: [], delegated: [], cited: [], uncited: [] }];
+  }
   if (at === "discussion") return [200, data.discussion(s, limit, q.get("all") === "1", Number(q.get("before")) || 0)];
   if (at === "search") return search(data, s, q);
   if (at === "symbols" || at === "definition" || at === "references") {

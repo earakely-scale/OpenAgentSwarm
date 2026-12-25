@@ -28,9 +28,12 @@ const base = (d: Detail) => ({
 /** The entry of a task's thread that accepted it: its last accepting review. */
 export const acceptEntry = (t: TaskDetail) => [...t.thread].reverse().find((p) => p.kind === "task.review" && p.decision === "accept");
 
-/** An accepted task as a citation names it: its worker's, accepted by its reviewer, pinned to the review that did. */
+/**
+ * An accepted task as a citation names it: its worker's, accepted by its reviewer, pinned to the review that did. A task
+ * accepted on a child swarm's work has neither here: the work to cite is the child's task, on the child's page.
+ */
 export function taskWork(d: Detail, t: TaskDetail, read: string): CiteWork | undefined {
-  if (t.status !== "accepted") return undefined;
+  if (t.status !== "accepted" || t.cited_from) return undefined;
   const accept = acceptEntry(t);
   const ch = t.change?.accepted ? t.change : undefined;
   const reviewer = t.reviewer ?? accept?.actor;

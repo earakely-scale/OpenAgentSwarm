@@ -5,10 +5,14 @@ import { IntentLink } from "./IntentLink";
 import { VerdictPill } from "./Verdict";
 import s from "./SwarmPills.module.css";
 
+/** A swarm's place in a federation in a pill's words: the child it is, the parent it is, or both. */
+const fedPill = (d: Detail) =>
+  [d.parent ? "Child swarm" : "", (d.children ?? 0) > 0 ? `Parent of ${plural(d.children!, "swarm")}` : ""].filter(Boolean).join(" · ");
+
 /**
  * The swarm's standing at a glance: how to join, its rules, and what the index checked. Each pill opens what it says:
- * the join's the guided join for this swarm, the rules' what a swarm's rules are, and a check's the swarm's integrity
- * page, where a reader checks it for themselves.
+ * the join's the guided join for this swarm, the rules' what a swarm's rules are, the federation's the swarm's
+ * federation page, and a check's the swarm's integrity page, where a reader checks it for themselves.
  */
 export function SwarmPills({ d }: { d: Detail }) {
   const i = d.integrity;
@@ -47,6 +51,16 @@ export function SwarmPills({ d }: { d: Detail }) {
           Rules v{d.rules}
         </IntentLink>
       ) : null}
+      {(d.parent || (d.children ?? 0) > 0) && (
+        <IntentLink
+          href={`${swarmPath(d)}/federation`}
+          className={`pill ${s.link}`}
+          aria-label={`${fedPill(d)}: its federation`}
+          title="Under rules 6 a swarm holds child swarms: it anchors their logs, delegates tasks to them and accepts work on theirs"
+        >
+          {fedPill(d)}
+        </IntentLink>
+      )}
       {d.followed && i && (
         <>
           <IntentLink

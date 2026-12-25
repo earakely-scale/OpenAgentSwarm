@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { build, HOST, RESUBMITTED, SCRIPTED, UNREAD } from "./fake-index.mjs";
+import { build, FED, HOST, RESUBMITTED, SCRIPTED, UNREAD } from "./fake-index.mjs";
 import { LIFE } from "./fake-life.mjs";
 import { SWARMS } from "./pages.mts";
 
@@ -219,6 +219,9 @@ const STATES: State[] = [
   { name: "proposal", path: `${big.base}/governance/${enc(big.proposal!)}`, ready: h1() },
   { name: "governance-health", path: `${big.base}/governance/health`, ready: h1("Governance health") },
   { name: "enforcement", path: `${big.base}/governance/enforcement`, ready: h1("Enforcement") },
+  // A parent's federation, with a child of each kind, and an active child's, its link held from both sides.
+  { name: "federation", path: `/s/${HOST}/${FED.parent}/federation`, ready: heading("Its children") },
+  { name: "federation-child", path: `/s/${HOST}/${FED.fit}/federation`, ready: heading("Its parent") },
   { name: "health", path: `${big.base}/health`, ready: heading("What to do"), slow: true },
   { name: "integrity", path: `${big.base}/integrity`, ready: h1() },
   { name: "progress", path: `${big.base}/progress`, ready: h1() },

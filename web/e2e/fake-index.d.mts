@@ -19,6 +19,8 @@ export const PARTIAL: RegExp;
 /** A newcomer of one swarm that joins a moment after it is first asked for. */
 export const ARRIVAL: { swarm: string; id: string; afterMs: number; idleMs: number };
 export const STALLED: { swarm: string; minutes: number };
+/** The swarms in a federation: a parent, an active child that names it back, one its floor holds, and one it retired. */
+export const FED: { parent: string; fit: string; held: string; retired: string; forked: string; fitName: string; forkedName: string; heldWords: string; delegated: string; cited: string; tasks: { delegated: string; cited: string; done: string } };
 export const RESULTS_LEAN: { path: string; total: number; main: number; disproved: number; text: string };
 /** Newcomers of one swarm that join a moment after they are first asked for, then work through a script of steps. */
 export const SCRIPTED: {

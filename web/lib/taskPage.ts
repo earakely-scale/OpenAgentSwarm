@@ -22,6 +22,7 @@ export const FILTERS = [
   { key: "submitted", label: "In review", match: (t: Task) => t.status === "submitted" },
   { key: "accepted", label: "Accepted", match: (t: Task) => t.status === "accepted" },
   { key: "needs-human", label: "Needs a person", match: (t: Task) => t.status === "needs-human" },
+  { key: "delegated", label: "Delegated", match: (t: Task) => t.status === "delegated" },
 ] as const;
 
 /** The tasks a filter keeps, most recently updated first: by status, for newcomers, and by every word typed. */

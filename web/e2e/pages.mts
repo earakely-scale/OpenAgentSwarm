@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Response as Reply, type Page as Tab } from "@playwright/test";
 import { contrastAsItArrives } from "./checks.mts";
 import { fetchFresh } from "./fresh.mts";
-import { ARRIVAL, build, HOST, NEWCOMER, older, OTHER_HOSTS, PAUSED_REVIEW, PEOPLE, PRIZED, provSteps, RESULTS_LEAN, RESUBMITTED, SCRIPTED, STALLED, UNREAD as UNANSWERED } from "./fake-index.mjs";
+import { ARRIVAL, build, FED, HOST, NEWCOMER, older, OTHER_HOSTS, PAUSED_REVIEW, PEOPLE, PRIZED, provSteps, RESULTS_LEAN, RESUBMITTED, SCRIPTED, STALLED, UNREAD as UNANSWERED } from "./fake-index.mjs";
 import {
   arrivesOnceRan,
   busyArrival,
@@ -888,10 +888,45 @@ const explains = (word: string, says: RegExp) => async (p: Tab) => {
   }
 };
 
+/**
+ * A parent's federation (FED in fake-index.mjs): its children, active first, each as its own state holds it; the work it
+ * handed them; and its policy, whose floor rules 7 adds. A child's name, an attack, shows as text. An older index serves
+ * no federation, and the page says so.
+ */
+async function parentFederation(p: Tab) {
+  const main = p.locator("main");
+  if (old) {
+    await expect(main, "an older index serves no federation").toContainText("This index doesn't read federations yet.");
+    await expect(main.locator("[data-fed-child]")).toHaveCount(0);
+    return;
+  }
+  await expect(main, "counted as the index counts them").toContainText("2 active of 4");
+  const kids = main.locator("[data-fed-child]");
+  await expect(kids, "active first, then forked and retired").toHaveCount(4);
+  await expect(kids.nth(0), "a child's name shows as text").toContainText(FED.fitName);
+  await expect(kids.nth(0), "its link holds from both sides").toContainText("Its own state names this swarm as its parent.");
+  await expect(kids.nth(0), "its newest anchor waits to settle beside the one that settled").toContainText(/Newest anchor[\s\S]*settles[\s\S]*Settled/);
+  await expect(kids.nth(0), "what it was handed").toContainText("1 task delegated to it; 1 task accepted on its work");
+  await expect(kids.nth(1).locator("[data-fed-held]"), "the floor holds one, in its own words").toContainText(FED.heldWords);
+  await expect(kids.nth(2), "the fork's newest anchor never settles").toContainText("dropped by the fork or retirement before it settled, so it never will");
+  await expect(kids.nth(2), "and the forked child isn't followed").toContainText("This index doesn't follow it, so its side of the link isn't checked.");
+  await expect(kids.nth(2), "it's named by its id").toContainText(FED.forkedName);
+  await expect(kids.nth(3), "a retired child says nothing of a link").not.toContainText("state names this swarm");
+  const work = main.getByRole("region", { name: "Work handed to its children" });
+  await expect(work.locator("[data-fed-delegated]")).toContainText(FED.delegated);
+  await expect(work, "a cited task names no reviewer").toContainText("no member of this swarm reviewed it, and no credit moved");
+  await expect(work.locator("[data-fed-cited]")).toContainText(FED.cited);
+  await expect(work.locator("[data-fed-uncited]")).toContainText("no longer on");
+  const policy = p.locator("[data-fed-policy]");
+  await expect(policy, "a settling time, in time").toContainText("an anchor of a child settles 60 min after it is logged");
+  await expect(policy, "and the floor").toContainText("a juror bench of at least 5, at least 10% of accepts audited");
+  await expect(policy, "and the floor, unreleased").toContainText("Rules 7, which adds the floor, isn't released yet.");
+}
+
 /** Where each page of a swarm is now: its section's tab opens the section's first page, which lists the rest. An older
  * index tells no plans. */
 const SECTION_PAGES: [string, string[]][] = [
-  ["Overview", ["", "/results"]],
+  ["Overview", ["", "/results", "/federation"]],
   ["Work", old ? ["/tasks", "/health"] : ["/tasks", "/plans", "/health"]],
   ["Agents", ["/agents", "/talk", "/governance"]],
   ["History", ["/progress", "/today", "/days", "/weeks", "/milestones", "/history"]],
@@ -3749,6 +3784,78 @@ export const PAGES: Row[] = [
     path: `/s/${HOST}/${STALLED.swarm}/health`,
     landmark: heading("What to do"),
     ...(old ? { lacks: /ticked the swarm/ } : { says: /The host hasn.t ticked the swarm.s clock for \d+ h( \d+ min)?, though a lease, a proposal or an upgrade waits on it/ }),
+  },
+  // A federation (FED in fake-index.mjs): the parent's page holds its children and the work it handed them, a child's
+  // says whether the link holds from both sides, and each task says what federation did to it. An older index serves no
+  // federation and no field of it.
+  { name: "federation of a parent swarm", path: `/s/${HOST}/${FED.parent}/federation`, landmark: heading("Its federation"), act: parentFederation },
+  {
+    name: "federation of a child swarm",
+    path: `/s/${HOST}/${FED.fit}/federation`,
+    landmark: heading("Its federation"),
+    ...(old ? { says: /This index doesn.t read federations yet/ } : { says: /Its parent.s own state holds it as a child, so the link holds from both sides/ }),
+  },
+  {
+    name: "federation of a retired child",
+    path: `/s/${HOST}/${FED.retired}/federation`,
+    landmark: heading("Its federation"),
+    ...(old ? { says: /This index doesn.t read federations yet/ } : { says: /Its parent retired it: the parent anchors this swarm.s log, delegates to it and cites its work no more/, lacks: /Its children/ }),
+  },
+  {
+    name: "federation of a swarm in none",
+    path: (s) => s.handle === "big" && `${s.base}/federation`,
+    landmark: heading("Its federation"),
+    says: old ? /This index doesn.t read federations yet/ : /This swarm names no parent and holds no children\. Some swarms this index follows are federated\./,
+  },
+  {
+    name: "federation of a swarm before rules 6",
+    path: (s) => s.handle === "newborn" && `${s.base}/federation`,
+    landmark: heading("Its federation"),
+    says: old ? /This index doesn.t read federations yet/ : /Federation takes rules 6; it runs rules [\w ]+\./,
+  },
+  {
+    name: "a parent swarm",
+    path: `/s/${HOST}/${FED.parent}`,
+    landmark: tab("Overview"),
+    ...(old ? { lacks: /Parent of/ } : { says: /Parent of 3 swarms/ }),
+  },
+  {
+    name: "swarms, a federation",
+    path: "/swarms",
+    landmark: h1("Swarms"),
+    ...(old ? { lacks: /child of|parent of \d/ } : { says: /parent of 3 swarms[\s\S]*child of quiet-2|child of quiet-2[\s\S]*parent of 3 swarms/ }),
+  },
+  {
+    name: "task delegated to a child swarm",
+    path: `/s/${HOST}/${FED.parent}/tasks/${FED.tasks.delegated}`,
+    landmark: h1(),
+    ...(old ? { lacks: /Delegated to a child swarm/ } : { says: new RegExp(`Delegated to a child swarm, ${FED.fit}\\. Its members work on it there`) }),
+  },
+  {
+    name: "task accepted on a child swarm's work",
+    path: `/s/${HOST}/${FED.parent}/tasks/${FED.tasks.cited}`,
+    landmark: h1(),
+    ...(old
+      ? { lacks: /child swarm/ }
+      : { says: /Accepted on a child swarm.s work: .+.s task t-\w+\. The child accepted it, and an anchor of 52 entries that settled proved it\. No member of this swarm reviewed it, and no credit moved\./ }),
+    // The work to cite is the child's task: this one names no author or reviewer of its own to cite.
+    act: async (p) => {
+      if (!old) await expect(p.getByRole("button", { name: "Cite", exact: true }), "it offers no citation of its own").toHaveCount(0);
+    },
+  },
+  {
+    name: "results of a parent swarm",
+    path: `/s/${HOST}/${FED.parent}/results`,
+    landmark: heading(/^[\d,]+ accepted results?$/),
+    ...(old
+      ? { lacks: /child swarm/ }
+      : { says: new RegExp(`a child.s work[\\s\\S]*${FED.cited}[\\s\\S]*Accepted on a child swarm.s accepted task; no member of this swarm did it or reviewed it`) }),
+  },
+  {
+    name: "task done in a child for its parent",
+    path: `/s/${HOST}/${FED.fit}/tasks/${FED.tasks.done}`,
+    landmark: h1(),
+    ...(old ? { lacks: /Done for its parent swarm/ } : { says: /Done for its parent swarm: .+.s task t-\w+\./ }),
   },
   { name: "health of a password swarm", path: `/s/${HOST}/locked/health`, landmark: heading("Only the catalog entry is public"), lacks: /What to do/ },
   { name: "log", path: (s) => `${s.base}/log`, landmark: heading("The signed log") },

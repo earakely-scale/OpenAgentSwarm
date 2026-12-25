@@ -237,7 +237,7 @@ export default async function OpenData() {
 
 type Listed = { d: Detail; x?: undefined } | { d?: undefined; x: Summary };
 
-const counted = (x: Summary) => x.tasks.open + x.tasks.claimed + x.tasks.submitted + x.tasks.accepted + x.tasks.needs_human;
+const counted = (x: Summary) => x.tasks.open + x.tasks.claimed + x.tasks.submitted + x.tasks.accepted + x.tasks.needs_human + (x.tasks.delegated ?? 0);
 
 function SwarmRow({ d, unread }: { d: Detail | Summary; unread?: true }) {
   const lic = "charter" in d ? licenseOf(d.charter?.license) : undefined;

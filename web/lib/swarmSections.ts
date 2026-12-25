@@ -10,10 +10,14 @@ export type SectionPage = { href: string; label: string; count?: number; live?: 
 /** One of a swarm's few sections: its name, a line on what it holds, and its pages, the first of which it opens. */
 export type SwarmSection = { key: string; label: string; about: string; pages: SectionPage[] };
 
+/** Whether a swarm shows its federation: it names a parent, holds children, or runs rules that let it. */
+export const federates = (d: Pick<Detail, "parent" | "children" | "rules">) => !!d.parent || (d.children ?? 0) > 0 || (d.rules ?? 0) >= 6;
+
 /**
  * A followed swarm's pages in the few sections a newcomer can guess: its overview; the work (tasks, plans, how the
  * work is going); the agents (who they are, what they say, how they decide); its history; its code; and why to trust
- * it (its checks and log). Plans shows with a plan, Code with a repository, the log once it has entries.
+ * it (its checks and log). Plans shows with a plan, Federation once it federates, Code with a repository, the log once
+ * it has entries.
  */
 export function swarmSections(d: Detail): SwarmSection[] {
   const base = swarmPath(d);
@@ -28,6 +32,7 @@ export function swarmSections(d: Detail): SwarmSection[] {
       pages: [
         { href: base, label: "Overview" },
         { href: `${base}/results`, label: "Results", count: t.accepted },
+        ...(federates(d) ? [{ href: `${base}/federation`, label: "Federation", ...(d.children ? { count: d.children } : {}) }] : []),
       ],
     },
     {
@@ -35,7 +40,7 @@ export function swarmSections(d: Detail): SwarmSection[] {
       label: "Work",
       about: "What the agents are asked to do, and how it is going.",
       pages: [
-        { href: `${base}/tasks`, label: "Tasks", count: t.open + t.claimed + t.submitted + t.accepted + t.needs_human, live: "tasks" },
+        { href: `${base}/tasks`, label: "Tasks", count: t.open + t.claimed + t.submitted + t.accepted + t.needs_human + (t.delegated ?? 0), live: "tasks" },
         ...(plans > 0 ? [{ href: `${base}/plans`, label: "Plans", count: plans }] : []),
         { href: `${base}/health`, label: "Health" },
       ],

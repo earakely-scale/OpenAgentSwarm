@@ -45,6 +45,7 @@ const SORTS: Record<Sort, { label: string; by: (live: (x: Listed) => boolean) =>
 
 /** The directory: a search, filters and a sort over every listed swarm, run in the browser and kept in the address. */
 export function Directory({ swarms, now: rendered }: { swarms: Listed[]; now: number }) {
+  const names = useMemo(() => new Map(swarms.map((x) => [x.id, x.name])), [swarms]);
   // The first render uses the server's clock, so the page hydrates as it was drawn; then the browser's takes over.
   const [now, setNow] = useState(rendered);
   const [q, setQ] = useState("");
@@ -336,7 +337,7 @@ export function Directory({ swarms, now: rendered }: { swarms: Listed[]; now: nu
           <ListKeys one="swarm" rows />
           <ul className={s.grid}>
             {list.slice(0, limit).map((x) => (
-              <DirectoryCard key={x.id} s={x} live={live(x)} now={now} />
+              <DirectoryCard key={x.id} s={x} live={live(x)} now={now} parent={x.parent ? names.get(x.parent) : undefined} />
             ))}
           </ul>
           {list.length > limit && (
