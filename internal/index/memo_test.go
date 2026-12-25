@@ -146,7 +146,7 @@ func TestMemoBuildsOncePerChange(t *testing.T) {
 		return 0, nil
 	}
 
-	for _, path := range []string{sw, holds, sw + "/timeline", sw + "/governance", sw + "/people",
+	for _, path := range []string{sw, holds, sw + "/timeline", sw + "/governance", sw + "/people", sw + "/federation",
 		sw + "/repos/lib/map", sw + "/repos/lib/map?slim=1&ref=" + r.head} {
 		readAll(path)
 	}
@@ -230,7 +230,8 @@ func TestMemoBuildsOncePerChange(t *testing.T) {
 		for _, p := range []string{fmt.Sprintf("/v1/swarms/oas1%052d", i), fmt.Sprintf("/v1/lookup?host=a&handle=h%d", i),
 			fmt.Sprintf("%s/members/nobody%d/holds", sw, i), fmt.Sprintf("%s/repos/lib/map?ref=%040x", sw, i),
 			fmt.Sprintf("%s/repos/nope%d/map", sw, i), fmt.Sprintf("/v1/swarms/oas1%052d/timeline", i),
-			fmt.Sprintf("/v1/swarms/oas1%052d/governance", i), fmt.Sprintf("/v1/swarms/oas1%052d/people", i)} {
+			fmt.Sprintf("/v1/swarms/oas1%052d/governance", i), fmt.Sprintf("/v1/swarms/oas1%052d/people", i),
+			fmt.Sprintf("/v1/swarms/oas1%052d/federation", i)} {
 			if rec := get(p, true); rec.Code == http.StatusOK {
 				t.Fatalf("%s: %d", p, rec.Code)
 			}

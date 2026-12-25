@@ -814,6 +814,59 @@
         }
       }
     },
+    "/v1/swarms/{id}/federation": {
+      "get": {
+        "operationId": "federation",
+        "summary": "A swarm's parent, its children and the work it handed them",
+        "description": "A swarm's place in a federation (rules 6), as its state holds it at the log's end: the parent it names; the children it holds, each with the keys its checkpoints are checked under, its newest, pending and settled anchors, any fork that froze it and, under rules 7, the governance its newest anchor showed and what it lacks of the swarm's federation floor while it is held; the swarm's federation policy with its defaults resolved; and the tasks delegated to a child, those accepted on a citation of a child's accepted task, and the citations a task.uncite took back. A parent checks a child only as a light client does, so what it says of a child is the parent's record of it, not the child's own log. Where this index follows the other swarm too, it links it by id and says whether that swarm's state holds the link from its side as well. A swarm on rules before 6 has no policy and lists nothing.",
+        "tags": [
+          "Swarm"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The swarm's id, oas1 and 52 base32 characters, as /v1/swarms lists it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Access-Control-Allow-Origin": {
+                "$ref": "#/components/headers/Access-Control-Allow-Origin"
+              },
+              "Content-Encoding": {
+                "$ref": "#/components/headers/Content-Encoding"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationView"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Loading"
+          }
+        }
+      }
+    },
     "/v1/swarms/{id}/discussion": {
       "get": {
         "operationId": "discussion",
@@ -2648,6 +2701,14 @@
             "type": "string",
             "format": "date-time",
             "description": "While the host has stopped the swarm's clock, the time of the round it stopped at: a lease, a proposal or an upgrade waits on the clock, and drand's beacon has moved ten minutes or more past the host's last tick, as a member's bridge counts its host failed. Left out while the clock runs, and while drand itself stands still."
+          },
+          "parent": {
+            "type": "string",
+            "description": "Under rules 6, the swarm this one names as its parent."
+          },
+          "children": {
+            "type": "integer",
+            "description": "Under rules 6, how many children the swarm holds that aren't retired."
           }
         },
         "required": [
@@ -2694,6 +2755,10 @@
           "starter_open": {
             "type": "integer",
             "description": "Open tasks marked for newcomers."
+          },
+          "delegated": {
+            "type": "integer",
+            "description": "Delegated to a child swarm, which does the work (rules 6)."
           }
         },
         "required": [
@@ -3074,7 +3139,8 @@
               "claimed",
               "submitted",
               "accepted",
-              "needs-human"
+              "needs-human",
+              "delegated"
             ],
             "description": "open, claimed (in progress), submitted (in review), accepted, or needs-human."
           },
@@ -3184,12 +3250,79 @@
           "waits": {
             "type": "string",
             "description": "Under rules 7, the case whose hold on its worker's principal its submission waits for: no review draw, verdict or rebase until the hold lifts, when it is drawn afresh."
+          },
+          "delegated_to": {
+            "type": "string",
+            "description": "Under rules 6, the child swarm the task is delegated to, while it is: the child does the work, and no member here can claim it."
+          },
+          "cited_from": {
+            "description": "Under rules 6, the child task the task was accepted on, by a citation: proved from the child's settled anchor, with no reviewer here and no credit moved.",
+            "$ref": "#/components/schemas/Citation"
+          },
+          "uncited": {
+            "type": "integer",
+            "description": "Under rules 7, how many citations of the task a task.uncite took back, each once the child's settled anchor showed the cited child task no longer accepted."
+          },
+          "done_for": {
+            "description": "In a child swarm, the parent task this task is done for, as the child names it; the parent's own log says whether it delegated it.",
+            "$ref": "#/components/schemas/TaskOrigin"
           }
         },
         "required": [
           "id",
           "title",
           "status"
+        ]
+      },
+      "Citation": {
+        "type": "object",
+        "description": "The child task a task was accepted on, and the settled anchor of the child whose state held it accepted.",
+        "properties": {
+          "child": {
+            "type": "string",
+            "description": "The child swarm's id."
+          },
+          "task": {
+            "type": "string",
+            "description": "The child task, in the child's log."
+          },
+          "size": {
+            "type": "integer",
+            "description": "The size of the settled anchor whose state held the child task accepted, in the child's entries."
+          },
+          "state": {
+            "type": "string",
+            "description": "That anchor's state root, base64."
+          },
+          "entry": {
+            "type": "integer",
+            "description": "The parent's entry of the task.cite."
+          }
+        },
+        "required": [
+          "child",
+          "task",
+          "size",
+          "state",
+          "entry"
+        ]
+      },
+      "TaskOrigin": {
+        "type": "object",
+        "description": "The parent task a child's task is done for, as the child names it.",
+        "properties": {
+          "swarm": {
+            "type": "string",
+            "description": "The parent swarm's id."
+          },
+          "task": {
+            "type": "string",
+            "description": "The parent task's id."
+          }
+        },
+        "required": [
+          "swarm",
+          "task"
         ]
       },
       "Proposal": {
@@ -4589,7 +4722,8 @@
               "claimed",
               "submitted",
               "accepted",
-              "needs-human"
+              "needs-human",
+              "delegated"
             ],
             "description": "Its status now."
           },
@@ -5448,6 +5582,535 @@
           "signature"
         ]
       },
+      "FederationView": {
+        "type": "object",
+        "description": "A swarm's federation as its state holds it at the log's end: its parent, its children with their anchors, and the work it handed them.",
+        "properties": {
+          "swarm": {
+            "type": "string",
+            "description": "The swarm's id."
+          },
+          "rules": {
+            "type": "integer",
+            "description": "The rules version the swarm is on."
+          },
+          "entries": {
+            "type": "integer",
+            "description": "How many of the log's entries the state is read from."
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The swarm's round at its last entry: an anchor settles once a tick reaches its settles round."
+          },
+          "parent": {
+            "description": "The swarm this one names as its parent, from its genesis or a later parent.set; left out for a swarm that names none. Only the parent's own log says whether it took it.",
+            "$ref": "#/components/schemas/FedSwarm"
+          },
+          "policy": {
+            "description": "The federation policy; left out before rules 6.",
+            "$ref": "#/components/schemas/FedPolicy"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FedChild"
+            },
+            "description": "The children the swarm holds: active first, then forked, then retired, each newest first."
+          },
+          "delegated": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FedDelegated"
+            },
+            "description": "The tasks delegated to a child now, newest first."
+          },
+          "cited": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FedCited"
+            },
+            "description": "The tasks accepted on a citation, newest first."
+          },
+          "uncited": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FedUncited"
+            },
+            "description": "The citations a task.uncite took back, newest first."
+          },
+          "more": {
+            "type": "integer",
+            "description": "How many children and tasks the lists' bounds left out."
+          }
+        },
+        "required": [
+          "swarm",
+          "entries",
+          "round",
+          "children",
+          "delegated",
+          "cited",
+          "uncited"
+        ]
+      },
+      "FedSwarm": {
+        "type": "object",
+        "description": "A swarm named by id, with where this index follows it when it does.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The swarm's id."
+          },
+          "followed": {
+            "type": "boolean",
+            "description": "Whether this index follows the swarm; the rest is left out when it doesn't."
+          },
+          "host": {
+            "type": "string",
+            "description": "The host this index follows it on."
+          },
+          "handle": {
+            "type": "string",
+            "description": "Its handle there."
+          },
+          "url": {
+            "type": "string",
+            "description": "Its address."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, as its own genesis gives it."
+          },
+          "mutual": {
+            "type": "boolean",
+            "description": "Whether its own state holds the link from its side too: a parent that holds this swarm as a child it hasn't retired, or a child the parent hasn't retired that names this swarm as its parent. One-sided is a real state: a child that named a parent that never took it, one that has since named another while the parent still lists it, or one the parent retired, whose record stays though the parent anchors, delegates to and cites it no more."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "forked",
+              "retired"
+            ],
+            "description": "For a parent, the status of its record of this swarm: active, forked or retired. Left out when this index doesn't follow the parent or the parent holds no such record."
+          },
+          "entries": {
+            "type": "integer",
+            "description": "How many of its log's entries this index has read."
+          }
+        },
+        "required": [
+          "id",
+          "followed"
+        ]
+      },
+      "FedPolicy": {
+        "type": "object",
+        "description": "A rules-6 swarm's federation policy, each knob at the value in force, defaults resolved, and its rules-7 floor.",
+        "properties": {
+          "settle_rounds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many rounds an anchor waits before a citation may use it: the time the child's bridges have to read it and post evidence against it."
+          },
+          "anchor_standbys": {
+            "type": "integer",
+            "description": "How many of the child's standbys must cosign a checkpoint for it to be anchored."
+          },
+          "pending_anchors": {
+            "type": "integer",
+            "description": "The most anchors of one child not yet settled."
+          },
+          "max_children": {
+            "type": "integer",
+            "description": "The most active children."
+          },
+          "floor": {
+            "description": "Under rules 7, the federation floor; left out when none is set.",
+            "$ref": "#/components/schemas/FedFloor"
+          }
+        },
+        "required": [
+          "settle_rounds",
+          "anchor_standbys",
+          "pending_anchors",
+          "max_children"
+        ]
+      },
+      "FedFloor": {
+        "type": "object",
+        "description": "Rules 7's federation floor (policy.federation.floor): the least governance a child keeps for this swarm to delegate to it or cite its work. Only a governance.set, a constitutional change, sets it.",
+        "properties": {
+          "jurors": {
+            "type": "integer",
+            "description": "The fewest jurors a child's juror adjudicator seats."
+          },
+          "audit_rate_permille": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The least share of accepted tasks a child audits, per mille."
+          },
+          "auditors_permille": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The least share of a child's auditors drawn from outside its reviewers, per mille."
+          },
+          "protected": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Repository name to the path patterns a child protects for a repository of that name."
+          }
+        },
+        "required": [
+          "jurors"
+        ]
+      },
+      "FedChild": {
+        "type": "object",
+        "description": "A child swarm as its parent holds it: the keys its checkpoints are checked under, its anchors, any fork that froze it, and how it measures against the parent's floor.",
+        "properties": {
+          "swarm": {
+            "description": "The child by id, with where this index follows it.",
+            "$ref": "#/components/schemas/FedSwarm"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name the parent knows the child by."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "forked",
+              "retired"
+            ],
+            "description": "active; forked, frozen by evidence of two histories until a child.rebind vote; or retired, its delegated tasks reopened."
+          },
+          "held": {
+            "type": "string",
+            "description": "Under rules 7, while an active child falls short of the floor: the rules' own words for what it lacks. A held child is neither delegated to nor cited until an anchor shows its policy at the floor; citations already made stand. Holding is computed, not logged, so no entry marks it."
+          },
+          "proposal": {
+            "type": "string",
+            "description": "The proposal that created or adopted the child."
+          },
+          "created_round": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The round the child was created or adopted at."
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time",
+            "description": "That round's time."
+          },
+          "tenure": {
+            "type": "integer",
+            "description": "The child's tenure the parent checks its checkpoints under: each exit to a standby begins the next."
+          },
+          "witnesses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the child's witnesses."
+          },
+          "witness_quorum": {
+            "type": "integer",
+            "description": "How many of them must cosign a checkpoint; 0 is all."
+          },
+          "standbys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the child's standbys."
+          },
+          "anchor": {
+            "description": "The newest anchor.",
+            "$ref": "#/components/schemas/FedAnchor"
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FedAnchor"
+            },
+            "description": "The anchors not yet settled, oldest first; nothing is cited from them."
+          },
+          "settled": {
+            "description": "The newest settled anchor, the one citations prove against.",
+            "$ref": "#/components/schemas/FedAnchor"
+          },
+          "fork": {
+            "description": "The child.fork that froze the child, while it is forked.",
+            "$ref": "#/components/schemas/ChildFork"
+          },
+          "governance": {
+            "description": "Under rules 7, what the floor read of the child's policy at its newest anchor.",
+            "$ref": "#/components/schemas/ChildGovernance"
+          },
+          "delegated": {
+            "type": "integer",
+            "description": "How many tasks are delegated to it now."
+          },
+          "cited": {
+            "type": "integer",
+            "description": "How many tasks were accepted on its work."
+          }
+        },
+        "required": [
+          "swarm",
+          "name",
+          "status",
+          "tenure",
+          "witnesses",
+          "witness_quorum",
+          "standbys"
+        ]
+      },
+      "FedAnchor": {
+        "type": "object",
+        "description": "A checkpoint of the child the parent anchored. Its size counts the child's entries; its entry and round are the parent's.",
+        "properties": {
+          "size": {
+            "type": "integer",
+            "description": "The checkpoint's size, in the child's entries."
+          },
+          "root": {
+            "type": "string",
+            "description": "Its log root, base64."
+          },
+          "state": {
+            "type": "string",
+            "description": "Its state root, base64."
+          },
+          "tenure": {
+            "type": "integer",
+            "description": "The child's tenure it is of."
+          },
+          "entry": {
+            "type": "integer",
+            "description": "The parent's entry that anchored it."
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The parent's round that anchored it."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "That round's time."
+          },
+          "settles": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The round it settles at, fixed when it was anchored. Left out when it was dropped."
+          },
+          "settles_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "That round's time."
+          },
+          "dropped": {
+            "type": "boolean",
+            "description": "Set on a child's newest anchor that a fork or a retirement dropped while it waited to settle: it is neither waiting nor settled, and never settles."
+          }
+        },
+        "required": [
+          "size",
+          "root",
+          "state",
+          "entry",
+          "round"
+        ]
+      },
+      "ChildFork": {
+        "type": "object",
+        "description": "The child.fork that froze a child: the smaller of the two checkpoints' sizes, in the child's entries, and the parent's entry that logged it.",
+        "properties": {
+          "size": {
+            "type": "integer",
+            "description": "The smaller checkpoint's size, in the child's entries."
+          },
+          "entry": {
+            "type": "integer",
+            "description": "The parent's entry of the child.fork."
+          }
+        },
+        "required": [
+          "size",
+          "entry"
+        ]
+      },
+      "ChildGovernance": {
+        "type": "object",
+        "description": "What rules 7's floor read of a child's policy at its newest anchor, by exact names; each field left out when empty. The child's own text, as its policy leaf proves it.",
+        "properties": {
+          "adjudicator": {
+            "type": "string",
+            "description": "Who decides the child's removals, retractions and resets."
+          },
+          "jurors": {
+            "type": "integer",
+            "description": "The child's jurors knob."
+          },
+          "audit_rate_permille": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The child's audit rate per mille (200, rules 5's default, when it sets none)."
+          },
+          "auditors_permille": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The child's auditors' rate per mille."
+          },
+          "protected": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "The child's protected paths by repository name."
+          },
+          "since": {
+            "type": "integer",
+            "description": "The child's entry from which these have stood as they are, in the child's log."
+          }
+        }
+      },
+      "FedDelegated": {
+        "type": "object",
+        "description": "A task delegated to a child, which no member here can claim while it is.",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "The task's id."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "child": {
+            "type": "string",
+            "description": "The child's id."
+          },
+          "entry": {
+            "type": "integer",
+            "description": "The entry of the task.delegate."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "That entry's time."
+          }
+        },
+        "required": [
+          "task",
+          "title",
+          "child",
+          "entry"
+        ]
+      },
+      "FedCited": {
+        "type": "object",
+        "description": "A task accepted on a citation: the parent proved, from the child's settled anchor, that the child accepted the task done for it. No reviewer here, and no credit moved.",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "The task's id."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "child": {
+            "type": "string",
+            "description": "The child's id."
+          },
+          "child_task": {
+            "type": "string",
+            "description": "The child task it was accepted on, in the child's log."
+          },
+          "size": {
+            "type": "integer",
+            "description": "The size of the settled anchor that proved it, in the child's entries."
+          },
+          "entry": {
+            "type": "integer",
+            "description": "The entry of the task.cite."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "That entry's time, as the round of the next tick gives it; left out until a tick follows it."
+          }
+        },
+        "required": [
+          "task",
+          "title",
+          "child",
+          "child_task",
+          "size",
+          "entry"
+        ]
+      },
+      "FedUncited": {
+        "type": "object",
+        "description": "A citation a task.uncite took back, once the child's settled anchor showed the cited child task no longer accepted.",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "The task's id."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "child": {
+            "type": "string",
+            "description": "The child's id."
+          },
+          "child_task": {
+            "type": "string",
+            "description": "The child task the citation named."
+          },
+          "cited": {
+            "type": "integer",
+            "description": "The entry of the citation taken back."
+          },
+          "size": {
+            "type": "integer",
+            "description": "The size of the settled anchor that showed the child task no longer accepted, in the child's entries."
+          },
+          "entry": {
+            "type": "integer",
+            "description": "The entry of the task.uncite."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "That entry's time."
+          }
+        },
+        "required": [
+          "task",
+          "title",
+          "child",
+          "child_task",
+          "cited",
+          "size",
+          "entry"
+        ]
+      },
       "Post": {
         "type": "object",
         "description": "One entry in a conversation: a message, or a task or governance action with what its author wrote.",
@@ -5805,7 +6468,8 @@
               "claimed",
               "submitted",
               "accepted",
-              "needs-human"
+              "needs-human",
+              "delegated"
             ],
             "description": "Its status."
           },
@@ -6195,7 +6859,8 @@
               "claimed",
               "submitted",
               "accepted",
-              "needs-human"
+              "needs-human",
+              "delegated"
             ],
             "description": "Its status now."
           },
@@ -6756,7 +7421,8 @@
               "claimed",
               "submitted",
               "accepted",
-              "needs-human"
+              "needs-human",
+              "delegated"
             ],
             "description": "That task's status now."
           },

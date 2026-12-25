@@ -81,7 +81,7 @@ func TestIndexAnswersLoadingUntilReady(t *testing.T) {
 	x.loading[later] = loadingSwarm{host: "swarms.example.org", handle: "later"}
 	x.mu.Unlock()
 	for _, p := range []string{"/v1/swarms/" + later, "/v1/swarms/" + later + "/timeline",
-		"/v1/swarms/" + later + "/governance", "/v1/swarms/" + later + "/people",
+		"/v1/swarms/" + later + "/governance", "/v1/swarms/" + later + "/people", "/v1/swarms/" + later + "/federation",
 		"/v1/lookup?host=Swarms.Example.org&handle=later"} {
 		if rec := get(p); rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
 			t.Errorf("a swarm being loaded, %s: %d", p, rec.Code)
