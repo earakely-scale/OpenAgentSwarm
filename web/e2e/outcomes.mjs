@@ -7,8 +7,9 @@ const ANSI = /\u001b\[[0-9;]*m/g;
 
 /**
  * Each test's outcomes in a run, by its test-list line, with the first line of each one's first error, to
- * test-results/outcomes/<mode>[-<shard>].json: one outcome each, or one per repeat with --repeat-each. What the stress
- * workflow compares its repeats by (e2e/flakes.mjs), a test that passed in one and failed in another being a flake.
+ * test-results/outcomes/<mode>[-<shard>].json: one outcome each, or one per repeat with --repeat-each, and one more for a
+ * visual test tried again after a stall, but none for a retry the visual spec refused. What the stress workflow compares
+ * its repeats by (e2e/flakes.mjs), a test that passed in one and failed in another being a flake.
  */
 export default class Outcomes {
   outcomes = new Map();
@@ -18,6 +19,7 @@ export default class Outcomes {
   }
 
   onTestEnd(test, result) {
+    if (result.annotations.some((a) => a.type === "retry refused")) return;
     const [, project, file, ...titles] = test.titlePath();
     const error = result.errors[0]?.message?.replace(ANSI, "").trim().split("\n")[0];
     const line = testLine(project, file, titles);

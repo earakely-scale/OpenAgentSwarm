@@ -743,7 +743,10 @@ Each run's log names its runner's CPU, which varies from job to job, so a diff c
 baselines.
 
 - **A diff fails it.** The artifact `web-visual-report-<engine>` holds the report: each state that differs with its
-  expected, actual and diff, side by side or with a slider.
+  expected, actual and diff, side by side or with a slider. No failure but a stall is tried again: Chromium as a phone
+  sometimes stops drawing mid-scroll, with every one of its processes idle and no script running, about once in fifty
+  runs of the engine, on any page. That test is tried once more, in a new browser, and passes as flaky; a retry of any
+  other failure is refused at once.
 - **To accept an intended change** (or a runner image or Playwright upgrade that moves pixels), check the report, then
   run the workflow by hand on main with `accept_visual`, which takes what the pages look like now as the baselines:
 

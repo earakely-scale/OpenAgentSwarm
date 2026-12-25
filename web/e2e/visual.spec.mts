@@ -1,4 +1,6 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { build, HOST, RESUBMITTED, SCRIPTED, UNREAD } from "./fake-index.mjs";
 import { LIFE } from "./fake-life.mjs";
 import { SWARMS } from "./pages.mts";
@@ -514,6 +516,9 @@ async function watched(page: Page) {
   return { why, done: () => cdp.detach() };
 }
 
+/** How a stall's error begins: the one failure the suite tries again (stallMark). */
+const STALL = "the page drew no frame for 20 s";
+
 /**
  * Scrolls down the part compared and back, a half screen at a time, so whatever waits to be seen to draw itself (the
  * orbit's dots, a lazy section) has drawn as a visitor scrolling would see it. Meanwhile the sticky bars stay where they
@@ -529,7 +534,7 @@ async function scrolledThrough(page: Page, cap: number) {
     const quiet = new Promise<never>((_, fail) => {
       stuck = setTimeout(async () => {
         const answers = await within(page.evaluate(() => document.visibilityState).catch((e) => `no: ${e}`), 2000);
-        fail(new Error(`the page drew no frame for 20 s ${what}; asked its visibility, it said: ${answers ?? "no answer in 2 s"}${await watch.why()}`));
+        fail(new Error(`${STALL} ${what}; asked its visibility, it said: ${answers ?? "no answer in 2 s"}${await watch.why()}`));
       }, 20_000);
     });
     try {
@@ -603,6 +608,33 @@ async function settled(page: Page) {
   );
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
+
+/** What a retry the suite refused is annotated with, so the outcomes (e2e/outcomes.mjs) leave it out. */
+const REFUSED = "retry refused";
+
+/**
+ * A stall is the one failure the suite tries again (visual.config.mts's retries): Chromium's own, its every process
+ * idle, it has nothing to do with the page, and a retry runs in a new worker and so a new browser. The stalled attempt
+ * leaves a mark for its retry, and a retry without one fails at once, so a shot that differs fails on its first diff.
+ */
+const stalled = (info: TestInfo) => join(info.project.outputDir, ".stalled");
+const stallMark = (info: TestInfo) => join(stalled(info), info.testId);
+
+test.beforeEach(async ({}, info) => {
+  const mark = stallMark(info);
+  if (!info.retry) return rmSync(mark, { force: true });
+  if (!existsSync(mark)) {
+    info.annotations.push({ type: REFUSED });
+    throw new Error("not tried again: only a stall is, and the first attempt failed otherwise (its error is above)");
+  }
+  rmSync(mark);
+});
+
+test.afterEach(async ({}, info) => {
+  if (!info.errors.some((e) => e.message?.includes(STALL))) return;
+  mkdirSync(stalled(info), { recursive: true });
+  writeFileSync(stallMark(info), "");
+});
 
 /** A state's masks, and every native select: its text is drawn by the platform, a pixel apart from one runner's CPU to
  * the next (the log's author filter on a phone), so the layout around it is what's compared. */
