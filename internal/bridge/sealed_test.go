@@ -67,6 +67,7 @@ func TestBridgeSealsADrawnReview(t *testing.T) {
 // once the submission's verdicts are being revealed, and is forgotten once revealed, struck or settled.
 func TestSealsComeDueAtTheReveal(t *testing.T) {
 	b, task := sealedSwarm(t, "a1")
+	b.st.Entries = 60
 	_, _, s, err := b.sealReview(map[string]any{"oas": "task.review", "task": "t-1", "decision": "send_back"}, "no")
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +106,71 @@ func TestSealsComeDueAtTheReveal(t *testing.T) {
 	b.revealDue(t.Context()) // settled: dropped, nothing sent
 	if len(b.Seals()) != 0 {
 		t.Fatalf("a settled seal kept: %+v", b.Seals())
+	}
+}
+
+// TestASealOutlivesARebuild: while the replica's state is behind the submission's entry, a kept seal stays, whatever
+// that state says of the task: it is the only copy of the salt, and a verdict never revealed is struck.
+func TestASealOutlivesARebuild(t *testing.T) {
+	b, task := sealedSwarm(t, "a1")
+	b.st.Entries = 60
+	_, _, s, err := b.sealReview(map[string]any{"oas": "task.review", "task": "t-1", "decision": "accept"}, "yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Draw.Verdicts = []state.Verdict{{By: "a1", Commitment: s.Commitment}}
+	task.Draw.Stage, task.Draw.Rounds, task.Draw.Made, task.Draw.Drawn, task.Draw.OpenRound = 2, []uint64{}, 0, nil, 900
+	full := b.st
+	at := func(entries int64, tk *state.Task) *state.State {
+		st := state.New()
+		st.Entries = entries
+		if tk != nil {
+			st.Tasks[tk.ID] = tk
+		}
+		return st
+	}
+	for name, st := range map[string]*state.State{
+		"empty":                      at(0, nil),
+		"before the task":            at(10, nil),
+		"before the submission":      at(42, &state.Task{ID: "t-1", Status: "claimed"}),
+		"at an earlier submission's": at(30, &state.Task{ID: "t-1", Status: "submitted", Submission: &state.Submitted{Entry: 20}}),
+	} {
+		b.st = st
+		b.revealDue(t.Context())
+		if len(b.Seals()) != 1 {
+			t.Fatalf("%s: the seal is gone", name)
+		}
+	}
+	b.st = full
+	if r, f, _ := b.sealDueLocked(*s); !r || f {
+		t.Fatalf("caught up: reveal %v forget %v", r, f)
+	}
+	b.st = at(43, nil) // the submission's entry isn't in this log
+	b.revealDue(t.Context())
+	if len(b.Seals()) != 0 {
+		t.Fatal("past the submission's entry, a seal on none is kept")
+	}
+}
+
+// TestASealOutlivesTheCutOfAnExit: the same through a real cut below the submission's entry and the catch-up after it.
+func TestASealOutlivesTheCutOfAnExit(t *testing.T) {
+	path, g := genLog(t, 400, 0.5)
+	b, err := Open(loadMembership(t, path, g, 400))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.keepSeal(Seal{Task: "none", Entry: 300, Commitment: "c"}); err != nil {
+		t.Fatal(err)
+	}
+	b.truncate(250, nil)
+	for _, e := range readLog(t, path)[250:] {
+		b.revealDue(t.Context())
+		if kept := len(b.Seals()) == 1; kept != (e.Index <= 300) {
+			t.Fatalf("with %d entries applied: kept %v", e.Index, kept)
+		}
+		if err := b.applyEntry(e, 0); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

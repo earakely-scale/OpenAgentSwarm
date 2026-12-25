@@ -127,8 +127,13 @@ func (b *Bridge) sealReview(action map[string]any, text string) (map[string]any,
 
 // sealDueLocked says what to do with s now: reveal it (its submission's verdicts are being revealed and its verdict is
 // still sealed), forget it (its submission settled or moved on, or its verdict is revealed or struck), or keep it
-// (its review is still on its way to the log, or its submission still draws). Call with b.mu held.
+// (its review is still on its way to the log, or its submission still draws). It also keeps s while the replica's state
+// hasn't applied the submission's own entry, as during the rebuild an exit makes, the catch-up after it and one stopped
+// at newer rules: that state can't say the submission settled, and this is the salt's only copy. Call with b.mu held.
 func (b *Bridge) sealDueLocked(s Seal) (reveal, forget bool, thread string) {
+	if b.st.Entries <= s.Entry {
+		return false, false, ""
+	}
 	t := b.st.Tasks[s.Task]
 	if t == nil || t.Status != "submitted" || t.Submission == nil || t.Submission.Entry != s.Entry || t.Draw == nil {
 		return false, true, ""
