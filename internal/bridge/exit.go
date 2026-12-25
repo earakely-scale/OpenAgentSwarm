@@ -16,6 +16,7 @@ import (
 	"time"
 
 	sumdbnote "golang.org/x/mod/sumdb/note"
+	sumtlog "golang.org/x/mod/sumdb/tlog"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/beacon"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
@@ -929,17 +930,23 @@ func (b *Bridge) progressExit(ctx context.Context) {
 		b.fetchCarried(ctx, behind.Statement)
 		return
 	}
-	if ahead != nil && (notice == nil || !notice.Move && notice.Statement.Target == *b.st.Moving) {
+	if ahead != nil && (notice == nil || !notice.Move && notice.Statement.Target == *b.st.Moving &&
+		notice.Statement.BaseSize >= b.movedAt) {
 		// The member the log froze for served its tenure, but this bridge read no host.move of it and holds no
 		// certificate that leads there: the relay that held the move was lost before this bridge read it, and the
 		// replacement relay holds, first, a notice of the tenure after, which the members who followed the move post
 		// once that member's own term ends. Without this the bridge would wait for good on a notice of the member's
 		// tenure no relay will hold, and refuse that one as not its next. Carry the replica up to that notice's base,
 		// then follow the member where it serves, as a bridge that read the move does; any notice of its tenure this
-		// bridge holds (its replacement, which names the same member) leads to the same host.
+		// bridge holds (its replacement, which names the same member at the whole frozen log) leads to the same host.
+		// An exit to that member from a base below the frozen log isn't one: the member's tenure began there, and the
+		// bridge follows that exit first, which cuts the replica back to its base. Carried on from the frozen log's end,
+		// the replica kept entries that exit superseded, found the next tenure's checkpoints a FORK and its entries
+		// against the rules, for good. The carry takes only a run of entries that brings the replica to that notice's
+		// base root, so a replica whose frozen log isn't where the member's tenure began carries none.
 		x, n, in := ahead.Statement, *ahead, *b.st.Moving
 		b.mu.Unlock()
-		b.fetchCarried(ctx, x)
+		b.fetchCarriedWhole(ctx, x)
 		b.mu.Lock()
 		cert := b.tenureExitLocked()
 		follow := cert != nil && cert.Statement.Tenure == want && cert.Statement.Target == in &&
@@ -1152,6 +1159,18 @@ func (b *Bridge) ExitCertificate() *ExitCert {
 // serve, as they serve a log frozen for a member the exit passed over. Carried back past the exit's base, that log
 // found the new host's entries against the rules and its checkpoints a FORK, for good.
 func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
+	b.carry(ctx, x, false)
+}
+
+// fetchCarriedWhole is fetchCarried taking only a run of entries that reaches the notice's base and, after the
+// replica's own, has the base's root there: from the first source that serves one, none if no source does. A replica
+// that holds entries the notice's log doesn't, at an index below the base, carries nothing.
+func (b *Bridge) fetchCarriedWhole(ctx context.Context, x state.ExitStatement) {
+	b.carry(ctx, x, true)
+}
+
+// carry is fetchCarried's work, and with whole fetchCarriedWhole's.
+func (b *Bridge) carry(ctx context.Context, x state.ExitStatement, whole bool) {
 	b.mu.Lock()
 	u, from, gen, tenure := b.cfg.SwarmURL, b.entries.len(), b.cutGen, b.st.Tenure
 	if f := b.cfg.Followed; f != nil && tenure < f.Tenure && x.Tenure <= f.Tenure && x != *f {
@@ -1166,18 +1185,23 @@ func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
 	b.mu.Unlock()
 	var batch []host.Entry
 	tried := map[string]bool{}
+	fetch := func(entries string) bool {
+		batch = b.carried(ctx, fmt.Sprintf("%s?from=%d&limit=%d", entries, from, x.BaseSize-from))
+		if len(batch) == 0 || batch[0].Index != from {
+			return false
+		}
+		return !whole || b.carriedToBase(ctx, entries, x, from, &batch)
+	}
 	for _, sb := range sources {
 		target := strings.TrimSuffix(sb.URL, "/")
 		if tried[target] || len(tried) >= maxCarrySources {
 			continue
 		}
 		tried[target] = true
-		if batch = b.carried(ctx, fmt.Sprintf("%s/s/%s/entries?from=%d&limit=%d", target, handle, from,
-			x.BaseSize-from)); len(batch) > 0 && batch[0].Index == from {
+		if fetch(target + "/s/" + handle + "/entries") {
 			break
 		}
-		if batch = b.carried(ctx, fmt.Sprintf("%s/standby/v1/%s/entries?from=%d&limit=%d", target, b.cfg.SwarmID,
-			from, x.BaseSize-from)); len(batch) > 0 && batch[0].Index == from {
+		if fetch(target + "/standby/v1/" + b.cfg.SwarmID + "/entries") {
 			break
 		}
 		batch = nil
@@ -1185,7 +1209,7 @@ func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
 	b.catchMu.Lock()
 	defer b.catchMu.Unlock()
 	b.mu.Lock()
-	moved := b.cutGen != gen || b.st.Tenure > tenure && b.st.Tenure >= x.Tenure
+	moved := b.cutGen != gen || b.st.Tenure > tenure && b.st.Tenure >= x.Tenure || whole && b.entries.len() != from
 	b.mu.Unlock()
 	if moved {
 		return
@@ -1201,6 +1225,144 @@ func (b *Bridge) fetchCarried(ctx context.Context, x state.ExitStatement) {
 			return
 		}
 	}
+}
+
+// carriedToBase extends batch, entries from index from that the source's entries route serves, with that source's
+// later pages until it reaches the notice's base x (maxCarriedPages in all), cuts it there, and says whether the run,
+// after the replica's own entries, has the base's root. Only then is the run batch.
+func (b *Bridge) carriedToBase(ctx context.Context, entries string, x state.ExitStatement, from int64,
+	batch *[]host.Entry) bool {
+	run := *batch
+	for pages := 1; int64(len(run)) < x.BaseSize-from && pages < maxCarriedPages; pages++ {
+		next := from + int64(len(run))
+		more := b.carried(ctx, fmt.Sprintf("%s?from=%d&limit=%d", entries, next, x.BaseSize-next))
+		if len(more) == 0 || more[0].Index != next {
+			return false
+		}
+		run = append(run, more...)
+	}
+	if int64(len(run)) < x.BaseSize-from {
+		return false
+	}
+	run = run[:x.BaseSize-from]
+	leaves := make([][]byte, len(run))
+	for i, e := range run {
+		if e.Index != from+int64(i) {
+			return false
+		}
+		leaves[i] = tlog.LeafFor(e.Message)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.tree.Size() != from {
+		return false
+	}
+	root, err := b.tree.RootAfter(leaves)
+	if err != nil || base64.StdEncoding.EncodeToString(root[:]) != x.BaseRoot {
+		return false
+	}
+	*batch = run
+	return true
+}
+
+// originTenure is the tenure a checkpoint of this swarm's log names in its origin, <name>/s/<swarm>/<tenure>.
+func originTenure(origin, swarm string) (int, bool) {
+	_, rest, ok := strings.Cut(origin, "/s/")
+	t, found := strings.CutPrefix(rest, swarm+"/")
+	if !ok || !found {
+		return 0, false
+	}
+	n, err := strconv.Atoi(t)
+	return n, err == nil && n >= 0
+}
+
+// followedTenureLocked is the tenure of the host this membership follows: the replica's, or that of the exit or move
+// it followed and whose host.exit the replica hasn't taken yet. Call with b.mu held.
+func (b *Bridge) followedTenureLocked() int {
+	if f := b.cfg.Followed; f != nil && f.Tenure > b.st.Tenure {
+		return f.Tenure
+	}
+	return b.st.Tenure
+}
+
+// laterTenureLocked says whether cp, a checkpoint of the host this membership follows, is of a later tenure of a
+// committee's swarm than the one the membership follows: the host the swarm left took it back since. Call with b.mu
+// held.
+func (b *Bridge) laterTenureLocked(cp *tlog.Checkpoint) (int, bool) {
+	if b.st.Policy.Committee == nil {
+		return 0, false
+	}
+	t, ok := originTenure(cp.Origin, b.cfg.SwarmID)
+	return t, ok && t > b.followedTenureLocked()
+}
+
+// hostExtends checks, before a catch-up or an event stream takes the host's entries from index n on, that the host
+// this membership follows serves a log holding the replica's first n entries, when its newest checkpoint is of a later
+// tenure of a committee's swarm than the one the membership follows: by the checkpoint's root at n, else by the host's
+// consistency proof between the checkpoint and n. A committee member the swarm left by an exit, and handed the log back
+// to since, serves another log past that exit's base, where a replica stopped across both exits still holds the
+// entries the first one superseded: taken on top of them, the replica held the later tenure's entries after ones it
+// superseded, found that tenure's checkpoints a FORK and its entries against the rules, for good. The relay pass cuts
+// the replica back to each exit's base in turn (progressExit), and the catch-up takes the log then. A checkpoint of the
+// tenure the membership follows, or none, is left to the checks every catch-up has. Call with catchMu held.
+func (b *Bridge) hostExtends(ctx context.Context, n int64) error {
+	b.mu.Lock()
+	vkey, committee, tenure := b.cfg.HostVKey, b.st.Policy.Committee != nil, b.st.Tenure
+	witnesses, _ := b.witnessRuleLocked()
+	b.mu.Unlock()
+	if !committee || n == 0 {
+		return nil
+	}
+	resp, err := b.get(ctx, "/checkpoint")
+	if err != nil {
+		return nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	cp, err := tlog.ParseCheckpoint(raw, vkey, witnesses...)
+	if err != nil {
+		return nil
+	}
+	b.mu.Lock()
+	later, ok := b.laterTenureLocked(cp)
+	b.mu.Unlock()
+	if ok && !b.holdsCheckpoint(ctx, n, cp) {
+		return fmt.Errorf("the host serves tenure %d, whose log doesn't hold this replica's first %d entries (tenure "+
+			"%d): an exit cut them since; taking none of its entries until the relay's notices of the exits there cut "+
+			"the replica back to their bases", later, n, tenure)
+	}
+	return nil
+}
+
+// holdsCheckpoint says whether the log of the host's checkpoint cp holds the replica's first n entries. A proof the
+// host doesn't serve checks nothing, and holds. Call with catchMu held.
+func (b *Bridge) holdsCheckpoint(ctx context.Context, n int64, cp *tlog.Checkpoint) bool {
+	b.mu.Lock()
+	mine, err := b.tree.Root(n)
+	b.mu.Unlock()
+	if err != nil {
+		return true
+	}
+	if cp.Size == n {
+		return mine == cp.Root
+	}
+	lo, hi := min(n, cp.Size), max(n, cp.Size)
+	resp, err := b.get(ctx, fmt.Sprintf("/proof?from=%d&to=%d", lo, hi))
+	if err != nil {
+		return true
+	}
+	defer resp.Body.Close()
+	var proof sumtlog.TreeProof
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&proof) != nil {
+		return true
+	}
+	if n < cp.Size {
+		return tlog.CheckConsistency(proof, cp.Size, cp.Root, n, mine) == nil
+	}
+	return tlog.CheckConsistency(proof, n, mine, cp.Size, cp.Root) == nil
 }
 
 // setSecondhand marks the entries applied until it's unset as not received from the host as it logged them, so no

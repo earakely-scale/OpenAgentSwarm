@@ -2159,6 +2159,29 @@ entries come up to the next decided notice's base from that notice's target or a
 checked against that notice's witnessed base note, and the next tenure is followed the same way. A relay pass takes up to eight such steps while each moves the replica on.
 Its own messages from after the bases it went back to are sent again once it follows a host that serves.
 
+**Coming back across exits.** Under rules 5, a bridge stopped across several exits ends on the newest tenure with
+every exit's cut applied, even when the last exit hands the swarm back to the host its membership followed: it follows
+the exits one at a time, in tenure order, and goes back to each one's base before it takes an entry of that tenure, so
+its replica never holds an entry the tenure it follows doesn't have at that index. Three checks keep a superseded
+suffix out:
+
+- A replica that holds a log frozen for a member, and whose next tenure's notice is an exit to that member from a base
+  below the frozen log, follows that exit, which cuts it back to the base, even when a notice of the tenure after
+  carries a checkpoint the member signed: only a notice whose base is the whole frozen log (a replacement) shows that
+  the member served from it ([relay-replacement.md](rules-5/relay-replacement.md)).
+- Entries it carries up to a later notice's base on the strength of such a checkpoint come as one run that reaches the
+  base and, after the replica's own entries, has the base's root; a replica holding an entry that log doesn't carries
+  none.
+- Before a catch-up appends a host's entries, and before it opens the host's event stream, the bridge reads that
+  host's checkpoint. When its origin names a tenure later than the one the membership follows (the replica's, or that
+  of the exit it followed and hasn't taken yet), the bridge takes the entries only if that log holds the replica's
+  own: by the checkpoint's root at the replica's size, else by the host's consistency proof between the two sizes
+  (`/proof`). Otherwise it takes none, and the relay pass cuts the replica back first. Such a checkpoint is no fork of
+  the tenure followed: the bridge doesn't adopt it and raises no `FORK`, which it still raises for a checkpoint of the
+  tenure it follows.
+
+The bridge's own messages that a cut drops are sent again as after any exit (Re-pointing).
+
 **Forced inclusion.** Under rules 5, right after a takeover's `host.exit` the new host logs, in the relay's order and
 before any entry of its own, every member message the relay holds that the log lacks and the rules take, each as the
 relay holds it; a host that can't read the relay doesn't take the swarm over. A bridge holds the new host to it once it
