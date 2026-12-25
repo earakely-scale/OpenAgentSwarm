@@ -48,11 +48,20 @@ func TestFederationThroughTheIndex(t *testing.T) {
 		if ptask == "" {
 			t.Fatal("the parent has no task accepted on a citation")
 		}
+		// checked says the index has read enough of the child's log to check each of the parent's anchors of it.
+		checked := func(c index.FedChild) bool {
+			for _, a := range append([]*index.FedAnchor{c.Anchor, c.Settled}, ptrs(c.Pending)...) {
+				if a != nil && a.Log == "unchecked" {
+					return false
+				}
+			}
+			return true
+		}
 		var pv, cv index.FederationView
-		waitFor(t, "the index to read the citation in the parent and to follow the child", func() bool {
+		waitFor(t, "the index to read the citation in the parent, to follow the child and to check its anchors", func() bool {
 			pv, cv = index.FederationView{}, index.FederationView{}
 			return get("/v1/swarms/"+f.parentID+"/federation", &pv) && len(pv.Cited) == 1 && len(pv.Children) == 1 &&
-				pv.Children[0].Swarm.Followed && pv.Children[0].Swarm.Mutual &&
+				pv.Children[0].Swarm.Followed && pv.Children[0].Swarm.Mutual && checked(pv.Children[0]) &&
 				get("/v1/swarms/"+f.childID+"/federation", &cv) && cv.Parent != nil && cv.Parent.Mutual
 		})
 
@@ -75,12 +84,17 @@ func TestFederationThroughTheIndex(t *testing.T) {
 		same := func(what string, got *index.FedAnchor, want *state.ChildAnchor) {
 			if got == nil || want == nil || got.Size != want.Size || got.Root != want.Root || got.State != want.State ||
 				got.Entry != want.Entry || got.Round != want.Round || got.Settles != want.Settles || got.At == "" ||
-				got.SettlesAt == "" || got.Dropped {
+				got.SettlesAt == "" || got.Dropped || got.Log != "matches" {
 				t.Fatalf("the child's %s anchor is %+v; the parent's state holds %+v", what, got, want)
 			}
 		}
 		same("settled", c.Settled, want.Settled)
 		same("newest", c.Anchor, want.Anchor)
+		for i, p := range c.Pending {
+			if p.Log != "matches" {
+				t.Fatalf("the child's pending anchor %d is %+v, which the child's log as the index reads it doesn't match", i, p)
+			}
+		}
 		if len(c.Pending) != len(want.Pending) || c.Fork != nil || c.Cited != 1 || c.Delegated != 0 {
 			t.Fatalf("the child's pending anchors, fork and counts are %v, %v, %d cited, %d delegated", c.Pending, c.Fork,
 				c.Cited, c.Delegated)
@@ -130,4 +144,13 @@ func TestFederationThroughTheIndex(t *testing.T) {
 			t.Fatalf("the child's task reads %+v", ct.Task)
 		}
 	})
+}
+
+// ptrs points at each of xs.
+func ptrs[T any](xs []T) []*T {
+	out := make([]*T, len(xs))
+	for i := range xs {
+		out[i] = &xs[i]
+	}
+	return out
 }

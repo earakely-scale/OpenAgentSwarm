@@ -108,6 +108,7 @@ type FedAnchor struct {
 	Settles   uint64 `json:"settles,omitempty"`
 	SettlesAt string `json:"settles_at,omitempty"`
 	Dropped   bool   `json:"dropped,omitempty"`
+	Log       string `json:"log,omitempty"`
 }
 
 // FedDelegated is a task delegated to a child: the entry and round of its task.delegate.
@@ -167,7 +168,45 @@ func (x *Index) Federation(id string) (FederationView, bool) {
 		}
 		return nil
 	})
+	checkAnchors(&v, func(id string) func(int64) (string, bool) {
+		if b := links[id]; b != nil && b.Shared().SwarmID == id {
+			return b.LogRootAt
+		}
+		return nil
+	})
 	return v, true
+}
+
+// checkAnchors compares each child's anchors with the child's log as this index holds it, where it follows the child:
+// rootAt(child) gives the root of the log's first size entries, ok false while it holds fewer. A dropped anchor isn't
+// checked, as an exit or a fork can leave the child's log without it; and a mismatch is no fork, since an exit that cut
+// below a pending anchor gives one until the next anchor replaces it.
+func checkAnchors(v *FederationView, rootAt func(child string) func(size int64) (string, bool)) {
+	for i := range v.Children {
+		c := &v.Children[i]
+		at := rootAt(c.Swarm.ID)
+		if at == nil {
+			continue
+		}
+		check := func(a *FedAnchor) {
+			if a == nil || a.Dropped {
+				return
+			}
+			switch root, ok := at(a.Size); {
+			case !ok:
+				a.Log = "unchecked"
+			case root == a.Root:
+				a.Log = "matches"
+			default:
+				a.Log = "differs"
+			}
+		}
+		check(c.Anchor)
+		check(c.Settled)
+		for j := range c.Pending {
+			check(&c.Pending[j])
+		}
+	}
 }
 
 // federationOf is a swarm's federation view from its state, link naming each swarm it links.
