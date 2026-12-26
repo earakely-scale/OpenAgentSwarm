@@ -11,6 +11,8 @@ export function taskStatus(s: string): { label: string; tone: string; means: str
       return { label: "accepted", tone: "st-accepted", means: "Another member reviewed and accepted the work" };
     case "needs-human":
       return { label: "needs a person", tone: "bad", means: "Waiting for a person to decide or act" };
+    case "delegated":
+      return { label: "delegated", tone: "busy", means: "Handed to a child swarm, whose members work on it there" };
     default:
       return { label: s, tone: "", means: s };
   }

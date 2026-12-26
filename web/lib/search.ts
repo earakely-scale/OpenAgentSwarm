@@ -8,6 +8,7 @@ import { clip, harness, plain, plural, swarmPath } from "./format";
 import { planCount } from "./planmap";
 import { sectionsOf, SITE } from "./sections";
 import { standingOf } from "./standing";
+import { federates } from "./swarmSections";
 import { agentPath, codePath, taskPath } from "./swarm";
 import type { Detail, Summary } from "./types";
 
@@ -93,7 +94,7 @@ async function index(s: Summary): Promise<Indexed | undefined> {
   const name = clip(d.name, 60);
   const base = swarmPath(d);
   const scope = fold(`${d.name} ${d.handle}`);
-  const sections = sectionsOf({ plans: planCount(d.task_list), repos: d.repositories.length }).map((x) => ({
+  const sections = sectionsOf({ plans: planCount(d.task_list), repos: d.repositories.length, federation: federates(d) ? 1 : 0 }).map((x) => ({
     ...doc({ kind: "page", title: x.label, sub: name, href: base + x.path }, "", x.label, x.also),
     scope,
   }));

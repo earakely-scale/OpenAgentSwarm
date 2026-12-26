@@ -17,7 +17,8 @@ import { TaskStory } from "@/components/TaskStory";
 import { Thread } from "@/components/Thread";
 import { Nothing } from "@/components/states/Nothing";
 import { PartFailed } from "@/components/states/PartFailed";
-import { getDiff, getTask, getTaskDiff } from "@/lib/api";
+import { TaskFed } from "@/components/federation/TaskFed";
+import { getDiff, getSwarms, getTask, getTaskDiff } from "@/lib/api";
 import { scholarTags } from "@/lib/citation";
 import { workNode } from "@/lib/citeLd";
 import { taskWork } from "@/lib/citeWork";
@@ -95,6 +96,7 @@ export default async function TaskPage({ params }: Props) {
   if (!task) notFound();
   const d = r.data;
   const ctx = { d, ...(await textContext(d)) };
+  const fed = task.delegated_to || task.cited_from || task.uncited || task.done_for ? await getSwarms() : undefined;
   const credited = (task.reviewers ?? []).filter((r) => r.credits).map((r) => r.id);
   const workerRow = d.member_list.find((m) => m.id === task.worker);
   const earning = !!workerRow && !workerRow.voter; // a worker who left is in no list and earns nothing
@@ -186,6 +188,7 @@ export default async function TaskPage({ params }: Props) {
         {task.retractions?.length ? <Retracted d={d} task={task} /> : null}
         {task.replay ? <Replayed d={d} replay={task.replay} /> : null}
         {task.waits && task.status === "submitted" ? <WaitsNotice d={d} waits={task.waits} /> : null}
+        {fed && <TaskFed t={task} swarms={fed.ok ? fed.data : []} />}
         {(reviewable || work) && (
           <p className="task-actions" style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 8 }}>
             {reviewable && (

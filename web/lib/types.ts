@@ -7,6 +7,8 @@ export type TaskCounts = {
   accepted: number;
   needs_human: number;
   starter_open: number;
+  /** Under rules 6, the tasks delegated to a child swarm now. */
+  delegated?: number;
 };
 
 export type Week = { accepted: number; accepted_by_voters: number; contributors: number };
@@ -34,6 +36,10 @@ export type Summary = {
   /** While the host has stopped the swarm's clock, the time of the round it stopped at: a lease, a proposal or an upgrade
    * waits on the clock, and drand has moved ten minutes or more past the host's last tick. */
   clock_stalled_since?: string;
+  /** Under rules 6, the swarm its state names as its parent: its own claim, which the parent's state may not hold. */
+  parent?: string;
+  /** Under rules 6, the child swarms it holds and hasn't retired. */
+  children?: number;
 };
 
 export type Member = {
@@ -101,6 +107,14 @@ export type Task = {
   repairs?: string;
   /** Under rules 7, the case whose hold on its worker's principal its submission waits for. */
   waits?: string;
+  /** Under rules 6, while it is delegated, the child swarm it is delegated to. */
+  delegated_to?: string;
+  /** Under rules 6, the child's accepted task it was accepted on, proved by a settled anchor of that size: no reviewer. */
+  cited_from?: { child: string; task: string; size: number; state: string; entry: number };
+  /** Under rules 6, how many citations of it were taken back. */
+  uncited?: number;
+  /** Under rules 6, in a child swarm, the parent's task it was done for. */
+  done_for?: { swarm: string; task: string };
 };
 
 export type Proposal = {
@@ -655,3 +669,92 @@ export type RepoMap = {
   files: { path: string; size: number; task?: string; author?: string; imports?: string[] }[];
   truncated?: boolean;
 };
+
+/** A swarm's place in a federation (rules 6), as its own state holds it: the parent it names, the children it holds with
+ * what it anchored of each, and the work it handed them. What it says of a child is what the parent's log holds, not
+ * the child's own log. */
+export type FederationView = {
+  swarm: string;
+  rules?: number;
+  entries: number;
+  round: number;
+  parent?: FedSwarm;
+  /** Left out before rules 6. */
+  policy?: FedPolicy;
+  children: FedChild[];
+  delegated: FedDelegated[];
+  cited: FedCited[];
+  uncited: FedUncited[];
+  /** How many children and tasks the index's bounds left out. */
+  more?: number;
+};
+
+/** A swarm the view names by id. Mutual: its own state holds the link too, and the parent hasn't retired the child. */
+export type FedSwarm = {
+  id: string;
+  followed: boolean;
+  host?: string;
+  handle?: string;
+  url?: string;
+  name?: string;
+  mutual?: boolean;
+  /** For a parent, the status of its record of this swarm. */
+  status?: FedStatus;
+  entries?: number;
+};
+
+export type FedStatus = "active" | "forked" | "retired";
+
+export type FedFloor = { jurors: number; audit_rate_permille?: number; auditors_permille?: number; protected?: Record<string, string[]> };
+
+export type FedPolicy = { settle_rounds: number; anchor_standbys: number; pending_anchors: number; max_children: number; floor?: FedFloor };
+
+export type ChildGovernance = {
+  adjudicator?: string;
+  jurors?: number;
+  audit_rate_permille?: number;
+  auditors_permille?: number;
+  protected?: Record<string, string[]>;
+  since?: number;
+};
+
+export type FedAnchor = {
+  size: number;
+  root: string;
+  state: string;
+  tenure?: number;
+  entry: number;
+  round: number;
+  at?: string;
+  settles?: number;
+  settles_at?: string;
+  /** A fork or a retirement dropped it while it waited to settle: it never settles. */
+  dropped?: boolean;
+};
+
+export type FedChild = {
+  swarm: FedSwarm;
+  /** The name the parent knows it by: the child's own text. */
+  name: string;
+  status: FedStatus;
+  /** Under rules 7, what the parent's floor holds against it, in the rules' words: the child's own text inside. */
+  held?: string;
+  proposal?: string;
+  created_round?: number;
+  created?: string;
+  tenure: number;
+  witnesses: string[];
+  witness_quorum: number;
+  standbys: string[];
+  anchor?: FedAnchor;
+  pending?: FedAnchor[];
+  settled?: FedAnchor;
+  fork?: { size: number; entry: number };
+  governance?: ChildGovernance;
+  delegated?: number;
+  cited?: number;
+};
+
+export type FedDelegated = { task: string; title: string; child: string; entry: number; at?: string };
+export type FedCited = { task: string; title: string; child: string; child_task: string; size: number; entry: number; at?: string };
+export type FedUncited = { task: string; title: string; child: string; child_task: string; cited: number; size: number; entry: number; at?: string };

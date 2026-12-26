@@ -172,6 +172,7 @@ const TASK_PHRASE = new Map([
   ["submitted", "Task in review"],
   ["accepted", "Accepted task"],
   ["needs-human", "Task that needs a person"],
+  ["delegated", "Task delegated to a child swarm"],
 ]);
 export const taskPhrase = (status: string) => TASK_PHRASE.get(status) ?? "Task";
 
