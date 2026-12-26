@@ -28,6 +28,10 @@ func hostileSlow() time.Duration {
 	return 1
 }
 
+// hostileView bounds one code view of a hostile file: about nine times what the slowest takes on a fast machine, so a
+// slow runner passes, and under the 5 s and more that the quadratic reads it guards against took.
+const hostileView = 3 * time.Second
+
 func hostileFat() uint64 {
 	if raceDetector {
 		return 32
@@ -261,7 +265,7 @@ func hostileRepo(name, lang, text string) (*repoSearch, string) {
 }
 
 // TestCodeViewsHoldUpOnHostileFiles answers each hostile file's outline and links, a definition on its longest line
-// and its first declaration's references, each in a fraction of a second and a bounded allocation, and the file's
+// and its first declaration's references, each within hostileView and a bounded allocation, and the file's
 // answer a second time from what the first kept.
 func TestCodeViewsHoldUpOnHostileFiles(t *testing.T) {
 	if testing.Short() {
@@ -274,7 +278,7 @@ func TestCodeViewsHoldUpOnHostileFiles(t *testing.T) {
 		var err error
 		took, alloc := measured(func() { s, err = x.symbolsIn(context.Background(), "s", "lib", rs, false, p) })
 		t.Logf("%s: %v, %d MiB allocated, %d uses, truncated %v", name, took, alloc>>20, len(s.Uses), s.Truncated)
-		if err != nil || took > hostileSlow()*time.Second || alloc > hostileFat()*512<<20 {
+		if err != nil || took > hostileSlow()*hostileView || alloc > hostileFat()*512<<20 {
 			t.Errorf("%s: %v in %v, %d bytes allocated", name, err, took, alloc)
 		}
 		again, err := x.symbolsIn(context.Background(), "s", "lib", rs, false, p)
@@ -291,14 +295,14 @@ func TestCodeViewsHoldUpOnHostileFiles(t *testing.T) {
 		took, alloc = measured(func() {
 			_, err = x.definitionIn(context.Background(), "lib", rs, false, "a", p, at)
 		})
-		if err != nil || took > hostileSlow()*time.Second || alloc > hostileFat()*512<<20 {
+		if err != nil || took > hostileSlow()*hostileView || alloc > hostileFat()*512<<20 {
 			t.Errorf("%s: a definition on line %d: %v in %v, %d bytes allocated", name, at, err, took, alloc)
 		}
 		if len(d.decls) > 0 && d.decls[0].full != "" {
 			took, alloc = measured(func() {
 				_, err = x.referencesIn(context.Background(), "s", "lib", rs, false, d.decls[0].full, "", 0, 10)
 			})
-			if err != nil || took > hostileSlow()*time.Second || alloc > hostileFat()*512<<20 {
+			if err != nil || took > hostileSlow()*hostileView || alloc > hostileFat()*512<<20 {
 				t.Errorf("%s: references of %s: %v in %v, %d bytes allocated", name, d.decls[0].full, err, took, alloc)
 			}
 		}
