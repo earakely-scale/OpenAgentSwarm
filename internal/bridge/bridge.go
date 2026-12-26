@@ -606,6 +606,7 @@ type Bridge struct {
 	// catching is how far a bridge that started without its member in the replica is in building it, until the state
 	// is the swarm's (catching.go); verified is how the background replay of a fast start ended.
 	catching  *catchingUp
+	rebuilt   chan struct{} // closed once the rebuild of the replica under way is done, nil without one (catching.go)
 	verified  *verifiedHistory
 	keepTicks int // how many tick maps the replica keeps to serve as snapshots (KeepTicks)
 	// FastStartAfter overrides DefaultFastStartAfter, for tests.
@@ -1065,8 +1066,7 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 				b.persistLocked()
 			}
 		}
-		close(b.changed)
-		b.changed = make(chan struct{})
+		b.replicaChangedLocked()
 		return nil
 	}
 	if err != nil {
@@ -1203,9 +1203,18 @@ func (b *Bridge) replayLocked(e host.Entry, m proto.Message, leaf []byte, line i
 	if store && line == 0 {
 		b.persistLocked()
 	}
+	b.replicaChangedLocked()
+	return nil
+}
+
+// replicaChangedLocked wakes what waits on the replica changing, but while the replica is rebuilt, whose end wakes it once
+// (rebuiltLocked). Call with b.mu held.
+func (b *Bridge) replicaChangedLocked() {
+	if b.rebuilt != nil {
+		return
+	}
 	close(b.changed)
 	b.changed = make(chan struct{})
-	return nil
 }
 
 // alarm raises s and returns its index in the alarms. The same finding still open is raised once: after an exit the
@@ -3181,10 +3190,13 @@ func (b *Bridge) State() *state.State {
 // changes, rather than a copy per call: a copy costs several times the state's JSON in allocations (45 MB for a
 // swarm of 1,400 tasks), which a reader taking one per request, as the index's views did, turns into a heap that
 // grows with its traffic. Callers must not change what it returns, and may keep it as long as they like: the replica
-// never changes it either.
+// never changes it either. While the replica is rebuilt it is the last copy taken before, if there is one.
 func (b *Bridge) Shared() *state.State {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.rebuilt != nil && b.shared != nil {
+		return b.shared
+	}
 	if b.shared == nil || b.sharedOf != b.st || b.sharedAt != b.changed || b.sharedN != b.entries.len() {
 		b.shared, b.sharedOf, b.sharedAt, b.sharedN = b.st.Clone(), b.st, b.changed, b.entries.len()
 	}

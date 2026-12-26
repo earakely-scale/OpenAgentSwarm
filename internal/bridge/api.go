@@ -1406,6 +1406,20 @@ func (b *Bridge) api() http.Handler {
 		if r.Header.Get(PassiveHeader) == "" {
 			b.noteUse()
 		}
+		// Every answer but status, which says how far a rebuild is, and wait, which its end wakes, is read from the
+		// whole replica. A send waits as long as its caller does.
+		if r.URL.Path != "/status" && r.URL.Path != "/wait" {
+			limit := rebuildWait
+			if r.Method == http.MethodPost {
+				limit = 0
+			}
+			if err := b.awaitWhole(r.Context(), limit); err != nil {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+				return
+			}
+		}
 		// A bridge frozen on newer rules refuses every send but a leave before a handler reads the stale state.
 		if r.Method == http.MethodPost && !localPosts[r.URL.Path] {
 			b.mu.Lock()

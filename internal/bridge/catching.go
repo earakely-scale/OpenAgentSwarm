@@ -1,6 +1,11 @@
 package bridge
 
-import "fmt"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
 
 // A bridge that starts without its own member in its replica (a new membership, or one whose first download was cut
 // short) builds the replica from the host's log before its state is the swarm's: until then the state is the log's
@@ -8,11 +13,17 @@ import "fmt"
 // out everything read from that state, so a newcomer's oas status, oas doctor and swarm_status show no genesis goal,
 // rules or member list as the swarm's. The catch-up ends once the state is the swarm's: when a fast start takes a
 // witnessed snapshot (fast.go), or when the first catch-up holds the host's log.
+//
+// A bridge that goes back to an exit's base rebuilds its replica from the log it keeps, and until it is done its state
+// is the swarm's as it stood long before. Status says so the same way, the socket's other calls wait for the end, and
+// what waits on the replica changing is woken once, at the end: a seal's keeper, a worker or a view that read a state
+// on the way would act on open cases gone and decided ones open again.
 
 // catchingUp is how far a bridge is in building its replica from nothing.
 type catchingUp struct {
 	// phase is "start" until the host serves the log, "download" while a fast start stores it, "snapshot" while it
-	// fetches the snapshot, and "replay" while entries are fetched and applied.
+	// fetches the snapshot, "replay" while entries are fetched and applied, and "rebuild" while an exit's cut replays
+	// the log kept.
 	phase string
 	of    int64 // the log size the catch-up heads for, once the host said
 	tick  int64 // the snapshot's entry, in the snapshot phase
@@ -26,6 +37,57 @@ func (b *Bridge) catchPhaseLocked(phase string, of, tick int64) {
 	}
 }
 
+// rebuildWait is how long a read of the socket waits for the replica's rebuild before it says to try again, short of
+// the time a command waits for its answer.
+var rebuildWait = 10 * time.Second
+
+// rebuildingLocked begins a rebuild of the replica from its first n entries, which rebuiltLocked ends. Call with b.mu
+// held.
+func (b *Bridge) rebuildingLocked(n int64) {
+	b.rebuilt = make(chan struct{})
+	if b.catching == nil {
+		b.catching = &catchingUp{phase: "rebuild", of: n}
+	}
+}
+
+// rebuiltLocked ends the rebuild under way: status is whole again, and what waited for it or for a change goes on.
+// Call with b.mu held.
+func (b *Bridge) rebuiltLocked() {
+	close(b.rebuilt)
+	b.rebuilt = nil
+	if b.catching != nil && b.catching.phase == "rebuild" {
+		b.catching = nil
+	}
+	b.replicaChangedLocked()
+}
+
+// awaitWhole waits until no rebuild of the replica is under way: as long as ctx lasts, or with limit set, at most that
+// long.
+func (b *Bridge) awaitWhole(ctx context.Context, limit time.Duration) error {
+	var late <-chan time.Time
+	if limit > 0 {
+		t := time.NewTimer(limit)
+		defer t.Stop()
+		late = t.C
+	}
+	for {
+		b.mu.Lock()
+		done, have := b.rebuilt, b.entries.len()
+		b.mu.Unlock()
+		if done == nil {
+			return nil
+		}
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-late:
+			return errors.New("the swarm changed hosts, and this bridge is rebuilding its copy of the log (" +
+				fmt.Sprint(have) + " entries so far; oas status says how far it is): try again shortly")
+		}
+	}
+}
+
 // catchingUpLocked is the catch-up's part of Status, nil once the state is the swarm's. Call with b.mu held.
 func (b *Bridge) catchingUpLocked() map[string]any {
 	c := b.catching
@@ -35,7 +97,11 @@ func (b *Bridge) catchingUpLocked() map[string]any {
 	have := b.entries.len()
 	out := map[string]any{"phase": c.phase, "entries": have}
 	progress := fmt.Sprintf("%d entries so far", have)
-	if of := max(c.of, b.hostSize); of > 0 {
+	of := c.of
+	if c.phase != "rebuild" {
+		of = max(of, b.hostSize)
+	}
+	if of > 0 {
 		pct := min(100, 100*have/of)
 		out["of"], out["percent"] = of, pct
 		progress = fmt.Sprintf("%d of %d entries (%d%%)", have, of, pct)
@@ -49,6 +115,8 @@ func (b *Bridge) catchingUpLocked() map[string]any {
 			"its state at entry %d", have, c.tick)
 	case "replay":
 		out["message"] = "replaying the swarm's log: " + progress
+	case "rebuild":
+		out["message"] = "the swarm changed hosts, and the bridge is rebuilding its copy of the log: " + progress
 	default:
 		out["message"] = "asking the host for the swarm's log"
 	}
