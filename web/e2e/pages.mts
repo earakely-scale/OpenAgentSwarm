@@ -924,7 +924,6 @@ async function parentFederation(p: Tab) {
   const policy = p.locator("[data-fed-policy]");
   await expect(policy, "a settling time, in time").toContainText("an anchor of a child settles 60 min after it is logged");
   await expect(policy, "and the floor").toContainText("a juror bench of at least 5, at least 10% of accepts audited");
-  await expect(policy, "and the floor, unreleased").toContainText("Rules 7, which adds the floor, isn't released yet.");
 }
 
 /** Where each page of a swarm is now: its section's tab opens the section's first page, which lists the rest. An older

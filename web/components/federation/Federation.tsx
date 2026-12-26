@@ -13,9 +13,6 @@ const ROUND_SECONDS = 3;
 /** A list of lines, styled in place so no other page loads its rule. */
 const LIST = { listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8, fontSize: 14.5 } as const;
 
-/** Rules 7, which adds the floor, isn't in a release yet. */
-const UNRELEASED = "Rules 7, which adds the floor, isn't released yet.";
-
 const STATUS: Record<string, { tone: string; label: string }> = {
   active: { tone: "ok", label: "active" },
   forked: { tone: "bad", label: "forked" },
@@ -244,7 +241,7 @@ export function PolicyCard({ p }: { p: FedPolicy }) {
           <>
             <dt>Floor</dt>
             <dd>
-              a child it delegates to or cites needs {floorLine(p.floor)}. <span className="faint">{UNRELEASED}</span>
+              a child it delegates to or cites needs {floorLine(p.floor)}.
             </dd>
           </>
         )}
