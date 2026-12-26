@@ -88,6 +88,13 @@ function anchorLine(a: FedAnchor, settled: boolean) {
   return `${size}; settles ${left || "at the next tick"}`;
 }
 
+/** What this index found when it set an anchor against the child's own log, where it follows the child. */
+const LOG_CHECK = {
+  matches: "Matches the child's log as this index reads it.",
+  differs: "Differs from the child's log as this index reads it. That isn't a fork: an exit that cut the log below a waiting anchor does this until the next anchor replaces it.",
+  unchecked: "Not checked yet: this index's copy of the child's log doesn't reach this anchor right now, as happens while it catches up or rebuilds.",
+} as const;
+
 function AnchorRow({ label, a, settled }: { label: string; a: FedAnchor; settled: boolean }) {
   return (
     <>
@@ -100,10 +107,17 @@ function AnchorRow({ label, a, settled }: { label: string; a: FedAnchor; settled
             · <Ago iso={a.at} prefix="anchored" />
           </span>
         )}
+        {a.log && (
+          <span className={a.log === "differs" ? undefined : "faint"} data-anchor-log={a.log} style={{ display: "block", fontSize: 13.5, marginTop: 2 }}>
+            {LOG_CHECK[a.log]}
+          </span>
+        )}
       </dd>
     </>
   );
 }
+
+const differing = (as: FedAnchor[]) => as.filter((a) => a.log === "differs").length;
 
 /** What a child's own state says of the link, read where this index follows it. */
 function childLink(c: FedChild) {
@@ -153,7 +167,10 @@ export function ChildCard({ d, c }: { d: Where; c: FedChild }) {
         {(c.pending?.length ?? 0) > 0 && (
           <>
             <dt>Waiting</dt>
-            <dd>{plural(c.pending!.length, "anchor")} waiting to settle</dd>
+            <dd>
+              {plural(c.pending!.length, "anchor")} waiting to settle
+              {differing(c.pending!) > 0 && `; ${differing(c.pending!)} of them ${differing(c.pending!) === 1 ? "differs" : "differ"} from the child's log as this index reads it`}
+            </dd>
           </>
         )}
         {!newest && !c.settled && (c.pending?.length ?? 0) === 0 && (

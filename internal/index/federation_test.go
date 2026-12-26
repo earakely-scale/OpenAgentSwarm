@@ -152,3 +152,43 @@ func TestFederationBounds(t *testing.T) {
 		t.Fatalf("%d delegated, %d more, the first at entry %d", len(v.Delegated), v.More, v.Delegated[0].Entry)
 	}
 }
+
+func TestCheckAnchors(t *testing.T) {
+	anchor := func(size int64, root string) *FedAnchor { return &FedAnchor{Size: size, Root: root} }
+	v := FederationView{Children: []FedChild{
+		{Swarm: FedSwarm{ID: "oasfollowed"}, Anchor: anchor(30, "r30"), Settled: anchor(20, "other"),
+			Pending: []FedAnchor{*anchor(30, "r30"), *anchor(90, "r90")}},
+		{Swarm: FedSwarm{ID: "oasforked"}, Anchor: &FedAnchor{Size: 25, Root: "r25", Dropped: true}, Settled: anchor(10, "r10")},
+		{Swarm: FedSwarm{ID: "oasunfollowed"}, Anchor: anchor(30, "r30")},
+	}}
+	held := func(size int64) (string, bool) {
+		if size > 50 {
+			return "", false
+		}
+		return "r" + strconv.FormatInt(size, 10), true
+	}
+	checkAnchors(&v, func(id string) func(int64) (string, bool) {
+		if id == "oasunfollowed" {
+			return nil
+		}
+		return held
+	})
+	c := v.Children
+	for _, x := range []struct {
+		name string
+		a    *FedAnchor
+		want string
+	}{
+		{"a newest anchor the child's log holds", c[0].Anchor, "matches"},
+		{"a settled anchor whose root differs", c[0].Settled, "differs"},
+		{"a pending anchor the log holds", &c[0].Pending[0], "matches"},
+		{"a pending anchor past what the index holds", &c[0].Pending[1], "unchecked"},
+		{"a dropped anchor", c[1].Anchor, ""},
+		{"a forked child's settled anchor", c[1].Settled, "matches"},
+		{"an anchor of a child the index doesn't follow", c[2].Anchor, ""},
+	} {
+		if x.a.Log != x.want {
+			t.Errorf("%s: log %q, want %q", x.name, x.a.Log, x.want)
+		}
+	}
+}

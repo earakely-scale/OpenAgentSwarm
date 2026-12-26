@@ -730,6 +730,9 @@ export type FedAnchor = {
   settles_at?: string;
   /** A fork or a retirement dropped it while it waited to settle: it never settles. */
   dropped?: boolean;
+  /** How its root compares with the child's log as this index reads it, where the index follows the child; a
+   * difference isn't a fork, as an exit that cut below a waiting anchor gives one until the next anchor replaces it. */
+  log?: "matches" | "differs" | "unchecked";
 };
 
 export type FedChild = {

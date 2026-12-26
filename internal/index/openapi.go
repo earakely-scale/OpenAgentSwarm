@@ -331,6 +331,7 @@ var enums = map[string][]string{
 	"PersonSignature.kind":      {"vote.cast", "proposal.create"},
 	"FedChild.status":           {"active", "forked", "retired"},
 	"FedSwarm.status":           {"active", "forked", "retired"},
+	"FedAnchor.log":             {"matches", "differs", "unchecked"},
 
 	"GovernancePolicy.preset":      {"small-trusted", "open-public", "research", "base"},
 	"GovernancePolicy.adjudicator": {"electorate", "panel", "jurors", "panel+jurors"},
@@ -1638,6 +1639,7 @@ var fieldDocs = map[string]string{
 	"FedAnchor.settles":                   "The round it settles at, fixed when it was anchored. Left out when it was dropped.",
 	"FedAnchor.settles_at":                "That round's time.",
 	"FedAnchor.dropped":                   "Set on a child's newest anchor that a fork or a retirement dropped while it waited to settle: it is neither waiting nor settled, and never settles.",
+	"FedAnchor.log":                       "How the anchor's root compares with the child's log as this index holds it: matches; differs, which isn't a fork, as an exit that cut below a waiting anchor gives one until the next anchor replaces it; or unchecked while the index's copy of the child's log doesn't reach the anchor, as happens while it catches up or rebuilds. Left out when this index doesn't follow the child, and on a dropped anchor, which the child's log may no longer hold.",
 	"ChildFork.size":                      "The smaller checkpoint's size, in the child's entries.",
 	"ChildFork.entry":                     "The parent's entry of the child.fork.",
 	"ChildGovernance.adjudicator":         "Who decides the child's removals, retractions and resets.",
