@@ -1298,13 +1298,14 @@ func (b *Bridge) laterTenureLocked(cp *tlog.Checkpoint) (int, bool) {
 
 // hostExtends checks, before a catch-up or an event stream takes the host's entries from index n on, that the host
 // this membership follows serves a log holding the replica's first n entries, when its newest checkpoint is of a later
-// tenure of a committee's swarm than the one the membership follows: by the checkpoint's root at n, else by the host's
-// consistency proof between the checkpoint and n. A committee member the swarm left by an exit, and handed the log back
-// to since, serves another log past that exit's base, where a replica stopped across both exits still holds the
-// entries the first one superseded: taken on top of them, the replica held the later tenure's entries after ones it
-// superseded, found that tenure's checkpoints a FORK and its entries against the rules, for good. The relay pass cuts
-// the replica back to each exit's base in turn (progressExit), and the catch-up takes the log then. A checkpoint of the
-// tenure the membership follows, or none, is left to the checks every catch-up has. Call with catchMu held.
+// tenure of a committee's swarm than the one the membership follows: by the checkpoint's root, when the replica holds
+// that many entries, else by the host's consistency proof between the checkpoint and n. A committee member the swarm
+// left by an exit, and handed the log back to since, serves another log past that exit's base, where a replica that
+// followed neither exit yet still holds the entries the first one superseded: taken on top of them, the replica held
+// the later tenure's entries after ones it superseded, found that tenure's checkpoints a FORK and its entries against
+// the rules, for good. The relay pass cuts the replica back to each exit's base in turn (progressExit), and the
+// catch-up takes the log then. A checkpoint of the tenure the membership follows, or none, is left to the checks every
+// catch-up has. Call with catchMu held.
 func (b *Bridge) hostExtends(ctx context.Context, n int64) error {
 	b.mu.Lock()
 	vkey, committee, tenure := b.cfg.HostVKey, b.st.Policy.Committee != nil, b.st.Tenure
@@ -1348,6 +1349,16 @@ func (b *Bridge) holdsCheckpoint(ctx context.Context, n int64, cp *tlog.Checkpoi
 	}
 	if cp.Size == n {
 		return mine == cp.Root
+	}
+	if cp.Size < n {
+		// The replica's own root at the checkpoint's size answers first: a host whose log hasn't reached n entries, as
+		// one that just took the swarm over again hasn't, serves no proof to n.
+		b.mu.Lock()
+		at, err := b.tree.Root(cp.Size)
+		b.mu.Unlock()
+		if err == nil && at != cp.Root {
+			return false
+		}
 	}
 	lo, hi := min(n, cp.Size), max(n, cp.Size)
 	resp, err := b.get(ctx, fmt.Sprintf("/proof?from=%d&to=%d", lo, hi))

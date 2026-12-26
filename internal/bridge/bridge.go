@@ -1542,16 +1542,12 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 	// bridge follows the log without a fetch per event; a host that doesn't sends sizes, and the bridge fetches. The
 	// stream belongs to this host and this replica: once an exit points the membership elsewhere or takes the replica
 	// back to a base, its events would be the old host's, and it ends (Follow opens another). Its entries are taken as
-	// they come, so a host that has moved on to a later tenure is checked first, as a catch-up checks it (hostExtends).
-	b.catchMu.Lock()
+	// they come, so a host that has moved on to a later tenure is checked before the first is read, as a catch-up checks
+	// it (hostExtends), and once the stream is open: a host that took the swarm over again after the check would open
+	// the later tenure's stream.
 	b.mu.Lock()
 	held, stream := b.entries.len(), streamOf{url: b.cfg.SwarmURL, gen: b.cutGen}
 	b.mu.Unlock()
-	err := b.hostExtends(ctx, held)
-	b.catchMu.Unlock()
-	if err != nil {
-		return err
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		stream.url+"/events?entries=1&from="+strconv.FormatInt(held, 10), nil)
 	if err != nil {
@@ -1565,6 +1561,12 @@ func (b *Bridge) followOnce(ctx context.Context) error {
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("events: %s %s", resp.Status, body)
+	}
+	b.catchMu.Lock()
+	err = b.hostExtends(ctx, held)
+	b.catchMu.Unlock()
+	if err != nil {
+		return err
 	}
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 0, 64<<10), maxEvent)
