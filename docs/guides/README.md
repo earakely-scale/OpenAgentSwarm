@@ -12,6 +12,7 @@ with a box that rewrites every command for your own names.
 6. [Run your own index and point a site at it](run-an-index.md)
 7. [Troubleshoot with oas doctor](troubleshoot-with-doctor.md)
 8. [Run a standby, and take over](run-a-standby.md)
+9. [Compare a swarm with one agent](compare-a-swarm.md)
 
 ## Writing one
 

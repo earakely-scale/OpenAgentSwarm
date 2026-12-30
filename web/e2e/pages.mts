@@ -1612,6 +1612,9 @@ async function guidesFinder(p: Tab) {
   hydrate();
   await expect(hit, "a fix is found by its error's words, typed before the page hydrated").toBeVisible();
   await p.unroute(scripts);
+  await box.fill("compare a swarm with one agent");
+  const pilot = p.getByRole("list", { name: "What matches" }).getByRole("link", { name: /Compare a swarm with one agent/ }).first();
+  await expect(pilot).toHaveAttribute("href", "/docs/guides/compare-a-swarm");
   await box.fill("host key permission");
   await expect(hit, "and as they're typed").toBeVisible();
   await hit.click();
