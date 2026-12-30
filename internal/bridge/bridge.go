@@ -3840,10 +3840,11 @@ func (b *Bridge) KeepTicks(n int) {
 	b.st.KeepTicks(n)
 }
 
-// TicksChecked is how many of the log's first n entries a host taking the swarm over on this machine may take the ticks
-// of as checked (host.Import): those before the ticks whose maps this replica keeps, if it has applied every entry
-// itself and the rules refused none. The host still checks the kept ones, one after a restart, against the state it
-// comes to. It is 0 while the state rests on a snapshot.
+// TicksChecked is how many of the log's first n entries another replay of this replica's log on this machine may take
+// the ticks of as checked (a host taking the swarm over, host.Import; the index's governance replay): those before the
+// ticks whose maps this replica keeps, if it has applied every entry itself and the rules refused none. That replay
+// still checks the kept ones, one after a restart, against the state it comes to. It is 0 while the state rests on a
+// snapshot.
 func (b *Bridge) TicksChecked(n int64) int64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
