@@ -952,12 +952,11 @@ func auditVectors() []vector {
 			w.appoint("m06", "m07")
 			tid, _ := w.acceptLogged(w.by["m00"])
 			x := w.by[w.drawn(tid).Auditor]
+			workers := []string{"m01", "m02", "m03", "m04", "m05", "m08", "m09"}
 			var others []string
-			for _, worker := range []string{"m01", "m02", "m03", "m04", "m05", "m08", "m09"} {
-				if len(others) == maxFilings {
-					break
-				}
-				o, _ := w.acceptLogged(w.by[worker])
+			// The keys are random, so the auditor may be drawn to review any number of these, and may challenge none it did.
+			for i := 0; len(others) < maxFilings && w.st.Tasks[tid].Audit.open(); i++ {
+				o, _ := w.acceptLogged(w.by[workers[i%len(workers)]])
 				if !slices.Contains(w.st.taskParties(w.st.Tasks[o]), w.principal(x)) {
 					others = append(others, o)
 				}
