@@ -286,10 +286,13 @@ func seconds(a, b uint64) *uint64 {
 	return &s
 }
 
-// reset starts the replay over from the genesis, on rules up to those the replica applies.
-func (g *govReplay) reset(supports int) {
+// reset starts the replay over from the genesis, on rules up to those the replica applies, taking the ticks of the
+// first checked entries as checked: the replica applied them itself, and checking a tick's root and beacon signature
+// is most of what a replay costs, more so after a start that took them as checked and left the beacon's memory empty.
+func (g *govReplay) reset(supports int, checked int64) {
 	g.st = state.New()
 	g.st.SupportRules(supports)
+	g.st.TicksChecked(checked)
 	g.next, g.last, g.stuck, g.acc = 0, "", false, newGovAcc()
 }
 
@@ -309,7 +312,7 @@ func (g *govReplay) advance(b *bridge.Bridge, supports int, until time.Time) {
 	n := b.EntryCount()
 	tenure, _ := b.Tenure()
 	if g.st == nil || g.next > 0 && (n < g.next || tenure != g.tenure) && g.lastID(b) != g.last {
-		g.reset(supports)
+		g.reset(supports, b.TicksChecked(n))
 	}
 	g.tenure = tenure
 	if g.stuck {
