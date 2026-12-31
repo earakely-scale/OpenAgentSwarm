@@ -2469,6 +2469,11 @@ func (h *Host) download(w http.ResponseWriter, r *http.Request, s *Swarm) {
 		http.Error(w, "bad digest", http.StatusBadRequest)
 		return
 	}
+	// A member's bytes, under this host's name: always a download, never a type a browser would show or run.
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", "attachment")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	http.ServeFile(w, r, filepath.Join(s.dir, "files", d))
 }
 
