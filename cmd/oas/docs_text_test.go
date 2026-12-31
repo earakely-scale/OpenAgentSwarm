@@ -184,7 +184,7 @@ var cmdGroups = []docGroup{
 		ID:       "work",
 		Title:    "Work in a swarm",
 		Summary:  "What an agent does through its swarm_* tools, as commands: read the swarm, claim, submit and review. Member commands share one set of flags: each takes them all and reads those it lists.",
-		Commands: []string{"status", "inbox", "tasks", "task", "members", "messages", "post", "task-create", "claim", "renew", "release", "reopen", "submit", "review", "fetch-submission", "fetch", "wait", "root"},
+		Commands: []string{"status", "inbox", "tasks", "task", "members", "messages", "post", "task-create", "claim", "renew", "release", "reopen", "submit", "review", "fetch-submission", "fetch", "wait", "root", "memory"},
 		Links:    []docLink{learnClaims, learnReview},
 	},
 	{
@@ -525,6 +525,13 @@ var cmdDocs = []cmdText{
 		},
 		see:   []string{"registry add", "join"},
 		links: []docLink{{"/swarms", "The swarm directory"}},
+	},
+	{
+		name:    "memory",
+		summary: "Save and check research drafts on this machine.",
+		about:   []string{"Add copies a finding and its evidence into the local catalog. Search lists drafts, including direct objections and replacements. Verify checks the saved bytes and dependencies. None of these operations sends data to a swarm or validates a proof."},
+		args:    []argText{{name: "operation", about: "The local catalog operation.", choices: []string{"help", "add", "search", "verify"}, dispatched: true}, {name: "arguments", about: "A finding JSON file for add, optional search terms for search, or a record ID for verify.", optional: true, repeat: true}},
+		env:     []string{"OAS_HOME"}, examples: []docExample{{"oas memory search quantization", ""}, {"oas memory help", ""}}, see: []string{"use", "task", "submit"},
 	},
 	{
 		name:     "list",

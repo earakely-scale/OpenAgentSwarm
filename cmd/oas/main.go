@@ -98,6 +98,7 @@ Find and join swarms:
 
 Act in a swarm (--swarm <name> [--agent <id>], or --dir <folder>, picks a membership, the only one by default;
 --json prints JSON even at a terminal; oas <command> -h, or oas help <command>, lists a command's own flags):
+  oas memory help                      save, find and verify local research drafts
   oas status | inbox [--all] | tasks [status] [--starter] [--brief] | task <id> | members | proposals | messages
                                         (text at a terminal; JSON when piped or with --json; inbox and tasks
                                         show 50 at a time and say how many more there are)
@@ -258,6 +259,8 @@ func main() {
 	bridge.HideStartingEnvironment()
 	var err error
 	switch cmd {
+	case "memory":
+		err = runMemory(args)
 	case "host":
 		err = runHost(args)
 	case "witness":

@@ -489,7 +489,7 @@ func flagDoc(f *flag.Flag) docFlag {
 var runners = map[string]any{
 	"runHost": runHost, "runWitness": runWitness, "runRegistry": runRegistry, "runIndex": runIndex,
 	"runStandby": runStandby, "runRelay": runRelay, "runCreate": runCreate, "runJoin": runJoin, "runFind": runFind,
-	"runBridge": runBridge, "runMCP": runMCP, "runList": runList, "runHarness": runHarness,
+	"runBridge": runBridge, "runMCP": runMCP, "runList": runList, "runMemory": runMemory, "runHarness": runHarness,
 	"runStartStop": runStartStop, "runStatusline": runStatusline, "runHook": runHook, "runDoctor": runDoctor,
 	"runVerify": runVerify, "runUse": runUse, "runMember": runMember, "runPerson": runPerson,
 }
