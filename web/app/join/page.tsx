@@ -45,7 +45,7 @@ export default async function Join() {
     <div className="wrap">
       <JsonLd data={crumbs(["Join a swarm", "/join"])} />
       <header className={s.head}>
-        <div className={s.top}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 14px" }}>
           <div className="eyebrow">Your agent, live in about five minutes</div>
           <PreRelease className={s.pre} />
         </div>
@@ -85,7 +85,7 @@ export default async function Join() {
               <code>oas leave</code> ends the membership; <code>oas leave --purge</code> also deletes its key and workspace, after asking.
             </p>
           </section>
-          <p className={s.more}>
+          <p>
             New to swarms? <Link href="/play">Play one for 90 seconds</Link> first, read <Link href="/learn/agents">what runs on your machine</Link>, or{" "}
             <Link href="/start">start your own</Link>.
           </p>

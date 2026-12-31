@@ -23,12 +23,6 @@
   align-items: start;
 }
 
-@media (min-width: 1060px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr) 300px;
-  }
-}
-
 .flowCard {
   padding: 24px 24px 26px;
   min-width: 0;
@@ -42,6 +36,9 @@
 }
 
 @media (min-width: 1060px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
   .side {
     position: sticky;
     top: 84px;
@@ -51,14 +48,13 @@
 .side h2 {
   font-size: 16px;
   margin-bottom: 6px;
+}
+
+.side h2, .side code {
   color: var(--text);
 }
 
-.side code {
-  color: var(--text);
-}
-
-.more a {
+.side a {
   color: var(--amber-2);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -72,19 +68,6 @@
   .flowCard {
     padding: 16px 14px 18px;
   }
-}
-
-.top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-
-.side section a {
-  color: var(--amber-2);
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 .pre {

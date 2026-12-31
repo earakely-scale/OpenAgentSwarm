@@ -1,0 +1,66 @@
+[
+  {
+    "id": "262fc25485bcb65580abbfb7508d9d66990073e4e5fa96fd260d9685e2245056",
+    "version": 1,
+    "kind": "hypothesis",
+    "claim": "Any three consecutive odd numbers sum to a square.",
+    "conditions": "A conjecture about positive odd numbers.",
+    "method": "Test a sequence starting above one.",
+    "tags": [
+      "arithmetic"
+    ],
+    "evidence": [
+      "calculation.txt"
+    ],
+    "depends_on": [
+      "f67e3812d364c3cdf60747c9ff8cc9e9ce5b3f99d01e85192e07ebbe1ff2b76c"
+    ],
+    "license": "CC0",
+    "split": "research",
+    "source": {},
+    "files": {
+      "calculation.txt": "3fe82338a9bb03d0d3b30eb934c38accdaedae9c8893bd71f0a5090273058867"
+    }
+  },
+  {
+    "id": "f67e3812d364c3cdf60747c9ff8cc9e9ce5b3f99d01e85192e07ebbe1ff2b76c",
+    "version": 1,
+    "kind": "observation",
+    "claim": "The first three positive odd numbers sum to nine.",
+    "conditions": "Three terms starting at one.",
+    "method": "Add 1 + 3 + 5 = 9.",
+    "tags": [
+      "arithmetic"
+    ],
+    "evidence": [
+      "calculation.txt"
+    ],
+    "license": "CC0",
+    "split": "research",
+    "source": {},
+    "files": {
+      "calculation.txt": "025056a25319a63c749cb81038d75426ce309e97131e80c037789dadd0a27139"
+    }
+  },
+  {
+    "id": "90fc1a7fc977dc4f75fa84825e8d24548d648b569f09583c1031c6aec7c84014",
+    "version": 1,
+    "kind": "counterexample",
+    "claim": "The next three sum to fifteen, which is not a square.",
+    "conditions": "Three terms starting at three.",
+    "method": "Add 3 + 5 + 7 = 15. This lies between 9 and 16.",
+    "tags": [
+      "arithmetic"
+    ],
+    "evidence": [
+      "calculation.txt"
+    ],
+    "contradicts": "262fc25485bcb65580abbfb7508d9d66990073e4e5fa96fd260d9685e2245056",
+    "license": "CC0",
+    "split": "research",
+    "source": {},
+    "files": {
+      "calculation.txt": "bf15982342ac92b4783aa195a3d9cb2694fa0a7faf338b35358514df7c9ee2e1"
+    }
+  }
+]

@@ -230,6 +230,7 @@ export default async function OpenData() {
             </p>
           </div>
         </div>
+        <p>Have a local research catalog? <Link href="/research/memory">Explore research memory →</Link></p>
       </section>
     </div>
   );
