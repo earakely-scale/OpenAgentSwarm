@@ -1008,6 +1008,7 @@ type State struct {
 	blocked   []string          // tasks the entry being applied made wait for a need it reopened; not part of the state
 	undone    map[string]string // tasks whose accepted change a reset dropped, to their worker; not part of the state
 	undo      *undo             // what ApplyTx needs to undo the entry being applied (change.go)
+	admitted  bool              // the entry being applied continues a current member's chain (effect8.go); not state
 	batches   []*undo           // what UndoBatches needs to undo each batch that isn't final, oldest first (batches.go)
 	cache     *rootCache        // encodings Root keeps until Apply changes them (root.go)
 	supports  int               // the newest rules this replica applies, if a test set one (SupportRules)
@@ -1319,6 +1320,7 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		return eff, fmt.Errorf("author chain broken for %s: got n=%d prev=%s, want n=%d prev=%s", mem.ID, meta.N,
 			meta.Prev, mem.N+1, mem.Last)
 	}
+	s.admitted = true
 	if act.Kind == "msg.post" || act.Kind == "member.leave" {
 		if err := s.read(act, &struct{}{}); err != nil { // rules 4 checks its oas, though nothing else is read
 			return eff, err
