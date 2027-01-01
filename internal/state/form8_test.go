@@ -362,24 +362,53 @@ func TestATextCountsTowardItsEntry(t *testing.T) {
 	}
 }
 
-// A person who opens a proposal signs its text.
+// A person who opens a proposal signs its text, and the head of the log that they knew.
 func TestAPersonSignsTheText(t *testing.T) {
 	f := newFounding(t)
 	h := f.start(nil)
 	s, a := h.st, h.founder
 	act := map[string]any{"oas": "proposal.create", "text": words("1", 40), "change": map[string]any{"type": "goal.set", "value": ""}}
-	st := s.ProposalSigStatement(s.Members[a.id].Principal, "goal.set", "", "", nil, s.Round)
-	key := founderSigner()
-	act["person_sig"] = personSig(key, st)
-	if h.raw(a, act, nil) == nil {
-		t.Error("a signature that names no text counts")
+	signed := func(text, seen string) map[string]any {
+		return proposalSig(s, founderSigner(), s.Members[a.id].Principal, "goal.set", "", text, seen)
 	}
-	st.Text = words("1", 40)["hash"].(string)
-	act["person_sig"] = personSig(key, st)
+	text := words("1", 40)["hash"].(string)
+	for name, sig := range map[string]map[string]any{
+		"that names no text":               signed("", testSeen),
+		"that names no head":               signed(text, ""),
+		"of someone who knew another log":  signed(text, Head(1, [32]byte{2})),
+		"of someone who knew a longer log": signed(text, Head(1<<30, [32]byte{1})),
+	} {
+		if act["person_sig"] = sig; h.raw(a, act, nil) == nil {
+			t.Errorf("a signature %s counts", name)
+		}
+	}
+	other := signed(text, testSeen)
+	other["seen"] = Head(2, [32]byte{1})
+	if act["person_sig"] = other; s.Entries < 3 || h.raw(a, act, nil) == nil {
+		t.Error("a signature counts for another head than it names")
+	}
+	act["person_sig"] = signed(text, testSeen)
 	mustOK(t, h.raw(a, act, nil))
 	act["text"] = words("2", 40)
 	if h.raw(a, act, nil) == nil {
 		t.Error("a signature of another text counts")
+	}
+}
+
+// A person's signature counts only for entries that the person knew, whatever the agent that sends it knows by now.
+func TestWhatAPersonKnew(t *testing.T) {
+	s := hold(defaultWorld(t).allocWorld(1)).st
+	s.log = &finalLog{size: 9, root: testRoots}
+	head := Head(5, [32]byte{1})
+	if err := s.personKnew(head, []int64{0, 4}); err != nil {
+		t.Errorf("entries the person knew: %v", err)
+	}
+	if s.personKnew(head, []int64{0, 5}) == nil {
+		t.Error("an entry the person didn't know may be cited")
+	}
+	s.MemberHeld = false
+	if err := s.personKnew("", []int64{5}); err != nil {
+		t.Errorf("under a host: %v", err)
 	}
 }
 

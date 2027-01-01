@@ -54,6 +54,9 @@ type Statement struct {
 	Rationale string `json:"rationale,omitempty"`
 	// Text is the hash of the text that a proposal.create names, where members hold the log.
 	Text string `json:"text,omitempty"`
+	// Seen is the final head of the log that its person knew, there and on what they sign about a seat. It counts in that
+	// log only, which another that grew apart from it isn't.
+	Seen string `json:"seen,omitempty"`
 	// Evidence are the entries a proposal.create cites, by log index, in the order it names them.
 	Evidence []int64 `json:"evidence,omitempty"`
 	Choice   string  `json:"choice,omitempty"`
@@ -115,8 +118,8 @@ const seatRules = 8
 
 // SeatStatement is what a person signs about their seat in a swarm whose members hold its log: that a machine with a
 // seat key signs for them, or, naming neither, that they leave the seat or cancel the key. Each has the place's next
-// number, so none counts twice, and the round from which on it has no effect.
-func SeatStatement(kind, swarm, principal string, number, until uint64, machine, seatKey string) Statement {
+// number, so none counts twice, the round from which on it has no effect, and the final head that the person knew.
+func SeatStatement(kind, swarm, principal string, number, until uint64, machine, seatKey, seen string) Statement {
 	return Statement{Kind: kind, Swarm: swarm, Rules: seatRules, Principal: principal, Machine: machine,
-		SeatKey: seatKey, Number: number, Until: until}
+		SeatKey: seatKey, Number: number, Until: until, Seen: seen}
 }

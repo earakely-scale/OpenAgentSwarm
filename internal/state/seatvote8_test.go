@@ -32,7 +32,20 @@ func (w seated) run(rounds uint64) {
 
 func (w seated) proposing(a *actor, p, typ, value string) LoggedEntry {
 	return w.say(a, map[string]any{"oas": "proposal.create", "change": map[string]string{"type": typ, "value": value},
-		"person_sig": personSig(w.person(p), w.st.ProposalSigStatement(p, typ, value, "", nil, w.st.Round))})
+		"person_sig": w.signs(w.person(p), p, typ, value)})
+}
+
+// signs is the person's signature on a proposal, at the head every entry names.
+func (w seated) signs(key persontest.Signer, principal, typ, value string) map[string]any {
+	return proposalSig(w.st, key, principal, typ, value, "", testSeen)
+}
+
+func proposalSig(s *State, key persontest.Signer, principal, typ, value, text, seen string) map[string]any {
+	st := s.ProposalSigStatement(principal, typ, value, "", nil, s.Round)
+	st.Text, st.Seen = text, seen
+	sig := personSig(key, st)
+	sig["seen"] = seen
+	return sig
 }
 
 // notice opens a vote in place i's name and returns its proposal.
@@ -235,7 +248,7 @@ func TestWhatASeatVoteRefuses(t *testing.T) {
 	}
 	w.none("takes no re-confirm", w.say(a(2), map[string]any{"oas": "proposal.create", "reconfirms": q.ID,
 		"change":     map[string]string{"type": seatsSet, "value": value},
-		"person_sig": personSig(w.person(w.at[2]), w.st.ProposalSigStatement(w.at[2], seatsSet, value, "", nil, w.st.Round))}))
+		"person_sig": w.signs(w.person(w.at[2]), w.at[2], seatsSet, value)}))
 	w.toClose(p)
 	w.none("is rejected", w.ballot(0, p, "yes"))
 }
@@ -583,7 +596,7 @@ func TestTheTimesOfASeatVote(t *testing.T) {
 	}
 	w.none("takes no re-confirm", w.say(w.by[w.at[2]], map[string]any{"oas": "proposal.create", "reconfirms": p.ID,
 		"change":     map[string]string{"type": "rules.set", "value": "9"},
-		"person_sig": personSig(w.person(w.at[2]), w.st.ProposalSigStatement(w.at[2], "rules.set", "9", "", nil, w.st.Round))}))
+		"person_sig": w.signs(w.person(w.at[2]), w.at[2], "rules.set", "9")}))
 }
 
 // A yes that gives today's vote its quorum late makes a rules.set go on, the seats' count with it.

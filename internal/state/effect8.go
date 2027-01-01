@@ -48,6 +48,7 @@ func (s *State) ApplyLogged(index int64, id string, m proto.Message) (eff Effect
 	mem := s.Members[meta.Author]
 	s.touchMember(mem)
 	mem.N, mem.Last = meta.N, id
+	s.spend(err)
 	s.Entries = index + 1
 	s.commit()
 	return Effect{Kind: eff.Kind, Author: eff.Author, To: eff.To, Thread: eff.Thread}, err, nil

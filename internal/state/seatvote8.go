@@ -33,6 +33,8 @@ type SeatsChange struct {
 	RestartAfter *uint64      `json:"restart_after_rounds,omitempty"`
 	SeatsMin     *int         `json:"seats_min,omitempty"`
 	KeyLosses    *int         `json:"key_losses,omitempty"`
+	DirectSize   *int         `json:"direct_size_bytes,omitempty"`
+	DirectDays   *int         `json:"direct_days,omitempty"`
 	Voting       *string      `json:"voting,omitempty"`
 	Directories  *[]Directory `json:"directories,omitempty"`
 }
