@@ -100,7 +100,7 @@ func (s *State) past(end uint64) bool {
 // the clock has reached was closed by its tick, and a draw keeps its next round, but those after it, and those still to
 // be set, are set one at a time from here on. The places in seats hold the first epoch's.
 func (s *State) holdByMembers(seats map[string]*Seat) {
-	s.MemberHeld, s.ClosedRound = true, s.Round
+	s.MemberHeld, s.ClosedRound, s.HeldFrom = true, s.Round, s.Entries+1
 	s.Seats, s.Epoch = seats, &SeatEpoch{Number: 1, Changed: s.Round}
 	s.Epoch.Most = len(s.SeatHolders())
 	for _, t := range s.Tasks {

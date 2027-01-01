@@ -285,10 +285,10 @@ func TestEveryRoundIsPlaced(t *testing.T) {
 		"RepoReset.Round", "Retraction.Round", "State.GoalChangedRound", "State.Round", "State.TermRound", "State.ClosedRound", "Day.Round",
 		"Delegation.Round", "Handoff.Round", "Person.First", "Person.Round", "PersonKey.Round", "RoleHolder.Since", "SignedVote.Round",
 		"Uncite.Round", "Verdict.Seen", "Seat.Renewed", "SeatEpoch.Changed", "Stall.Rounds"}
-	waits := []string{"Seat.Out", "State.Shelved", "State.CloseFrom", "Stall.Until"}
+	waits := []string{"Seat.Out", "State.Shelved", "State.CloseFrom", "Stall.Until", "Forked.Until"}
 	others := []string{"CasePanel.Window", "ChildGovernance.AuditRate", "ChildGovernance.Auditors", "Draw.AuditRate",
 		"Draw.Weights", "EndClock.Extend", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "State.HostN",
-		"DayCount.Day", "Seat.Number", "Seat.Used", "SeatEpoch.Number", "SeatSettings.AwayAfter", "SeatSettings.DropAfter",
+		"DayCount.Day", "PastKey.Last", "Seat.Number", "Seat.Used", "SeatEpoch.Number", "SeatSettings.AwayAfter", "SeatSettings.DropAfter",
 		"SeatSettings.RestartAfter"}
 	known := slices.Concat(moves, draws, past, waits, others)
 	seen, found := map[reflect.Type]bool{}, map[string]bool{}
