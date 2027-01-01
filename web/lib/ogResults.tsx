@@ -28,7 +28,7 @@ export function ogResults({ eyebrow, title, note, stats, bars, more }: { eyebrow
           <div style={{ display: "flex", fontSize: 20, color: "#7a8698", letterSpacing: 2, marginLeft: 120, marginBottom: 4 }}>MOST WORKED ON, BY RESULTS</div>
           {bars.map((b) => (
             <div key={b.label} style={{ display: "flex", alignItems: "center", gap: 16 }}>
-              <span style={{ display: "flex", width: 104, justifyContent: "flex-end", fontSize: 26, fontFamily: t.head, fontWeight: 800, color: "#c9d2de" }}>{b.label}</span>
+              <span style={{ display: "flex", width: 104, justifyContent: "flex-end", fontSize: 26, fontFamily: t.head, fontWeight: 800, color: "#c9d2de" }}>{t.s(b.label)}</span>
               <div style={{ display: "flex", flex: 1, height: 26 }}>
                 <div style={{ display: "flex", width: `${Math.max(2, (b.n / max) * 100)}%`, height: 26, background: "#f5b83d", borderRadius: 5, opacity: 0.9 }} />
               </div>
@@ -69,8 +69,8 @@ export function ogProblem({ eyebrow, title, line, stats, days, start, end, leade
             ))}
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: "#7a8698", marginTop: 8 }}>
-            <span>{start}</span>
-            <span>{end}</span>
+            <span>{t.s(start)}</span>
+            <span>{t.s(end)}</span>
           </div>
           {leaders && <div style={{ display: "flex", fontSize: 21, color: "#a9b4c3", marginTop: 14 }}>{t.s(clip(leaders, 70))}</div>}
         </div>
