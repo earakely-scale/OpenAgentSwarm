@@ -73,14 +73,14 @@ jobs:
         if: contains(matrix.run, 'race')
         # -short on macOS, whose runners are slower: the slowest tests do fewer rounds there, all of them on Linux. For
         # the same reason a package gets 1200 s there (internal/bridge's took 590 to 815 s in seven runs, and went past
-        # 900 s once, with no test stuck); the packages run side by side either way. On Linux a package gets 600 s, a
-        # budget for the sum of its tests rather than a wait on any one: internal/bridge's took 435 s and
-        # internal/state's 393 s on main on hosted runners, whose CPUs differ from job to job, and each grows with the
-        # tests it gains; rules 6's exact reading of every entry adds to both. On Linux those two run in the race-bridge
-        # and race-state legs, so that neither shares its runner with the other packages.
+        # 900 s once, with no test stuck). On Linux a package gets 600 s, a budget for the sum of its tests rather than a
+        # wait on any one: internal/bridge's took 435 s and internal/state's 393 s on main on hosted runners, whose CPUs
+        # differ from job to job, and each grows with the tests it gains; rules 6's exact reading of every entry adds to
+        # both. Packages run side by side, but internal/state's has the race-state legs to itself (on macOS it took
+        # 1100 s beside the others, then went past 1200 s), and on Linux internal/bridge's the race-bridge leg.
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
-            go test -race -timeout 1200s -short ./...
+            go test -race -timeout 1200s -short $(go list ./... | grep -v '/internal/state$')
           else
             go test -race -timeout 600s $(go list ./... | grep -v -e '/internal/bridge$' -e '/internal/state$')
           fi
@@ -92,7 +92,7 @@ jobs:
         # Split in two by the order go test lists its tests, a leg each: whole, it neared its 600 s and went past it once.
         run: |
           tests=$(go test -list . ./internal/state/ | grep -E '^(Test|Fuzz|Example)' | awk -v s=${{ matrix.part == 'race-state-2' && 1 || 0 }} 'NR % 2 == s' | paste -sd'|' -)
-          go test -race -timeout 900s -run "^(${tests})\$" ./internal/state/
+          go test -race -timeout 900s $([ "$RUNNER_OS" = macOS ] && echo -short) -run "^(${tests})\$" ./internal/state/
       - name: chaos
         # The committee's chaos tests run on Linux: their epochs on the fake drand are too short for macOS's runners under
         # -race, where a successor's first entry can come after the test's wait.
@@ -243,6 +243,8 @@ jobs:
         include:
           # The race leg runs at 24 to 29 minutes, and its slowest package may take 20 of them.
           - { part: race, run: [lint, race, chaos, conformance], minutes: 40 }
+          - { part: race-state-1, run: [race-state] }
+          - { part: race-state-2, run: [race-state] }
           - { part: property, run: [property, release], minutes: 35 }
     steps: *go
   test-linux:
