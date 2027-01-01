@@ -127,26 +127,53 @@ func (p *Program) folder(id Identity, uid int) (string, error) {
 	return filepath.Join(p.Dir, strconv.Itoa(uid), id.Swarm, id.Agent), nil
 }
 
-// Add gives the program an agent's first key, from a program of user uid, whose programs alone have it sign.
-func (p *Program) Add(id Identity, key ed25519.PrivateKey, uid int) error {
+// Add gives the program an agent's keys, from a program of user uid, whose programs alone have it sign: the key the
+// swarm knows and, where there is one, the key before it, which the swarm knows again if an exit drops the rotation.
+// The program takes keys only once; a command that was cut short can be run again, with the keys it still has.
+func (p *Program) Add(id Identity, keys []ed25519.PrivateKey, uid int) error {
 	dir, err := p.folder(id, uid)
 	if err != nil {
 		return err
 	}
+	if len(keys) < 1 || len(keys) > 2 {
+		return &Refused{Why: "an agent comes with one key, or two"}
+	}
+	given := make(map[string]ed25519.PrivateKey, len(keys))
+	for _, k := range keys {
+		given[didOf(k)] = k
+	}
 	p.files.Lock()
 	defer p.files.Unlock()
-	switch held, err := p.keys(dir); {
-	case err != nil:
+	held, err := p.keys(dir)
+	if err != nil {
 		return err
-	case held[didOf(key)] != nil:
-		return nil // given before, by a command that was cut short
-	case len(held) > 0:
-		return &Refused{Why: fmt.Sprintf("the program already holds another key for %s in %s", id.Agent, id.Swarm)}
 	}
-	if all, err := filepath.Glob(filepath.Join(p.Dir, strconv.Itoa(uid), "*", "*")); err != nil || len(all) >= maxAgents {
+	fresh := 0
+	for did := range given {
+		if held[did] == nil {
+			fresh++
+		}
+	}
+	if fresh == 0 {
+		return nil
+	}
+	for did := range held {
+		if given[did] == nil {
+			return &Refused{Why: fmt.Sprintf("the program already holds another key for %s in %s", id.Agent, id.Swarm)}
+		}
+	}
+	if all, err := filepath.Glob(filepath.Join(p.Dir, strconv.Itoa(uid), "*", "*")); err != nil ||
+		len(held) == 0 && len(all) >= maxAgents {
 		return &Refused{Why: fmt.Sprintf("this user has %d agents here, and no more fit", len(all))}
 	}
-	return p.store(dir, key)
+	for did, k := range given {
+		if held[did] == nil {
+			if err := p.store(dir, k); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // store writes key into dir under a name of its own.

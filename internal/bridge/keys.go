@@ -10,12 +10,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
-	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -28,6 +28,9 @@ type Rotation struct {
 	Key string `json:"key"`         // the new key's did:key
 	N   uint64 `json:"n,omitempty"` // the highest author-chain position a rotation to Key was signed at
 }
+
+// programPoll is how often the bridge asks its signing program for a key the owner had it make.
+var programPoll = time.Minute
 
 const (
 	nextKeyFile = "agent.key.next"
@@ -75,26 +78,32 @@ func writeKeyFile(path string, k ed25519.PrivateKey) error {
 // signerLocked is the key the swarm holds for this member now: agent.key, or agent.key.next once the log shows the
 // rotation to it. A member whose key the log gave to neither (rotated from another of the principal's agents, or by a
 // thief of the old key) signs nothing, since the rules would refuse it. Call with b.mu held.
-func (b *Bridge) signerLocked() (ed25519.PrivateKey, error) {
+func (b *Bridge) signerLocked() (memberKey, error) {
 	b.settleKeysLocked(false)
 	mem := b.st.Members[b.cfg.Agent]
 	if mem == nil {
-		return b.key, nil
+		return b.keysLocked()[0], nil
 	}
 	want := mem.Key
 	if f := b.frozen; f != nil && f.chains[b.cfg.Agent] != nil {
 		want = f.chains[b.cfg.Agent].key // past the frozen state, the key the log's entries show (frozen.go)
 	}
+	if b.prog != nil {
+		if slices.Contains(b.prog.keys.Keys, want) {
+			return memberKey{prog: b.prog, did: want}, nil
+		}
+		return memberKey{}, b.keyLostLocked()
+	}
 	if want == didOf(b.key) {
-		return b.key, nil
+		return fileKey(b.key), nil
 	}
 	if b.next != nil && want == didOf(b.next) {
-		return b.next, nil
+		return fileKey(b.next), nil
 	}
 	if b.prev != nil && want == didOf(b.prev) {
-		return b.prev, nil
+		return fileKey(b.prev), nil
 	}
-	return nil, b.keyLostLocked()
+	return memberKey{}, b.keyLostLocked()
 }
 
 func (b *Bridge) keyLostLocked() error {
@@ -104,6 +113,12 @@ func (b *Bridge) keyLostLocked() error {
 		by = fmt.Sprintf(" (%s rotated it at entry %d)", b.keyRotatedBy, b.keyRotatedAt)
 	} else if b.keyRotatedAt > 0 {
 		by = fmt.Sprintf(" (rotated at entry %d)", b.keyRotatedAt)
+	}
+	if b.prog != nil {
+		return fmt.Errorf("KEY: the swarm holds key %s for %s%s, and the signing program at %s doesn't: nothing it signs "+
+			"is accepted. Someone else holds this agent's key, unless another of its principal's agents recovered it: "+
+			"have the principal's voting agent recover it with oas rotate-key --member %s", mem.Key, b.cfg.Agent, by,
+			b.prog.path, b.cfg.Agent)
 	}
 	return fmt.Errorf("KEY: the swarm holds key %s for %s%s, and this membership holds %s: nothing it signs is "+
 		"accepted. If the principal's voting agent recovered this agent's key, put the key it gave you in %s, where "+
@@ -118,6 +133,10 @@ func (b *Bridge) keyLostLocked() error {
 // membership doesn't hold raises the KEY alarm; it is resolved when the keys agree again. Call with b.mu held.
 func (b *Bridge) settleKeysLocked(caughtUp bool) {
 	if rotateHook("settle") != nil {
+		return
+	}
+	if b.prog != nil {
+		b.settleProgramLocked(caughtUp)
 		return
 	}
 	mem := b.st.Members[b.cfg.Agent]
@@ -284,7 +303,18 @@ func (b *Bridge) RotateKey(ctx context.Context) (RotateResult, error) {
 	if err != nil {
 		return RotateResult{}, err
 	}
-	if fresh {
+	if b.prog != nil {
+		if err := b.refreshKeys(ctx); err != nil {
+			return RotateResult{}, err
+		}
+		b.mu.Lock()
+		fresh = b.rotationLocked() == ""
+		b.mu.Unlock()
+		if fresh {
+			return RotateResult{}, fmt.Errorf("the signing program holds this agent's key and makes the new one when the "+
+				"owner asks: on this machine, run sudo oas signer rotate %s, then oas rotate-key again", b.cfg.Agent)
+		}
+	} else if fresh {
 		k := proto.NewKey()
 		if err := rotateHook("generated"); err != nil {
 			return RotateResult{}, err
@@ -316,7 +346,7 @@ func (b *Bridge) RotateKey(ctx context.Context) (RotateResult, error) {
 	for {
 		done, err := b.finishRotation(ctx)
 		b.mu.Lock()
-		res, rot := RotateResult{Key: didOf(b.key), Done: done}, b.cfg.Rotation
+		res, rot := RotateResult{Key: b.didLocked(), Done: done}, b.rotationLocked()
 		b.mu.Unlock()
 		if done {
 			return res, nil
@@ -324,11 +354,15 @@ func (b *Bridge) RotateKey(ctx context.Context) (RotateResult, error) {
 		if errors.Is(err, errRotationEnded) {
 			return res, unwrapEnded(err)
 		}
-		if rot == nil {
+		if rot == "" {
 			return res, err
 		}
 		res.Note = fmt.Sprintf("the new key %s is kept in %s and recorded in config.json; the bridge keeps sending "+
-			"the rotation and switches agent.key once the log takes it (oas status shows it)", rot.Key, nextKeyFile)
+			"the rotation and switches agent.key once the log takes it (oas status shows it)", rot, nextKeyFile)
+		if b.prog != nil {
+			res.Note = fmt.Sprintf("the signing program holds the new key %s; the bridge keeps sending the rotation until "+
+				"the log takes it (oas status shows it)", rot)
+		}
 		if err != nil {
 			res.Note += ". Last: " + err.Error()
 		}
@@ -388,6 +422,9 @@ func (b *Bridge) rotateRefusalLocked() error {
 func (b *Bridge) finishRotation(ctx context.Context) (bool, error) {
 	if err := rotateHook("resume"); err != nil {
 		return false, err
+	}
+	if b.prog != nil {
+		return b.finishProgramRotation(ctx)
 	}
 	if err := b.catchUp(ctx); err != nil {
 		return false, fmt.Errorf("%w: %v", errUnreachable, err)
@@ -515,9 +552,20 @@ func (b *Bridge) keyLoop(ctx context.Context) {
 	backoff := 2 * time.Second
 	for ctx.Err() == nil {
 		b.mu.Lock()
-		pending := b.cfg.Rotation != nil
+		pending := b.rotationLocked() != ""
 		b.mu.Unlock()
 		wait := time.Hour
+		if b.prog != nil { // the owner can have the program make a key at any time
+			wait = programPoll
+			if !pending {
+				if err := b.refreshKeys(ctx); err != nil && ctx.Err() == nil {
+					b.logf("key: %v", err)
+				}
+				b.mu.Lock()
+				pending = b.rotationLocked() != ""
+				b.mu.Unlock()
+			}
+		}
 		if pending {
 			b.rotMu.Lock()
 			done, err := b.finishRotation(ctx)
@@ -556,10 +604,7 @@ func (b *Bridge) kickRotation() {
 // recovery only by reading with it, so with no pending key a refusal is tried again with that file's.
 func (b *Bridge) do(c *http.Client, req *http.Request) (*http.Response, error) {
 	b.mu.Lock()
-	keys := []ed25519.PrivateKey{b.key}
-	if b.next != nil {
-		keys = append(keys, b.next)
-	}
+	keys := b.keysLocked()
 	agent := b.cfg.Agent
 	b.mu.Unlock()
 	for i := 0; i < len(keys); i++ {
@@ -575,14 +620,18 @@ func (b *Bridge) do(c *http.Client, req *http.Request) (*http.Response, error) {
 				r.Body = body
 			}
 		}
-		r.Header.Set("OAS-Auth", host.AuthHeader(agent, k, r.Method, r.URL.RequestURI(), time.Now()))
+		auth, err := k.auth(r.Context(), agent, r.Method, r.URL.RequestURI())
+		if err != nil {
+			return nil, err
+		}
+		r.Header.Set("OAS-Auth", auth)
 		resp, err := c.Do(r)
 		if err != nil || resp.StatusCode != http.StatusUnauthorized {
 			return resp, err
 		}
 		if len(keys) == 1 {
-			if k, _ := readKeyFile(filepath.Join(b.Dir, nextKeyFile)); k != nil && didOf(k) != didOf(keys[0]) {
-				keys = append(keys, k)
+			if k, _ := readKeyFile(filepath.Join(b.Dir, nextKeyFile)); k != nil && didOf(k) != keys[0].did {
+				keys = append(keys, fileKey(k))
 			}
 		}
 		if i == len(keys)-1 {
@@ -593,11 +642,26 @@ func (b *Bridge) do(c *http.Client, req *http.Request) (*http.Response, error) {
 	return nil, errors.New("no key")
 }
 
-// signingKey is agent.key as the bridge holds it now, for messages outside the author chain.
-func (b *Bridge) signingKey() ed25519.PrivateKey {
+// signingKey is agent.key as the bridge holds it now, for messages outside the author chain, or the key of its signing
+// program that the log names.
+func (b *Bridge) signingKey() (memberKey, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.key
+	if b.prog != nil {
+		return b.signerLocked()
+	}
+	return fileKey(b.key), nil
+}
+
+// didLocked is the did:key this member signs with. Call with b.mu held.
+func (b *Bridge) didLocked() string {
+	if b.prog == nil {
+		return didOf(b.key)
+	}
+	if k, err := b.signerLocked(); err == nil {
+		return k.did
+	}
+	return b.keysLocked()[0].did
 }
 
 // RecoverResult is what oas rotate-key --member reports.
@@ -633,6 +697,10 @@ func (b *Bridge) RecoverKey(ctx context.Context, member, out string) (RecoverRes
 			return RecoverResult{}, fmt.Errorf("%s's membership isn't on this machine (no %s): name a new file for "+
 				"its key with --out, and move that file to %s's membership folder as %s", member, sib, member,
 				nextKeyFile)
+		}
+		if cfg.Signer != "" {
+			return RecoverResult{}, fmt.Errorf("the signing program at %s holds %s's key, and doesn't take a recovered "+
+				"one yet", cfg.Signer, member)
 		}
 		if cfg.Rotation != nil {
 			return RecoverResult{}, fmt.Errorf("%s has a key rotation of its own pending (oas status in its "+
@@ -673,6 +741,9 @@ func (b *Bridge) recoverRefusalLocked(member string) error {
 	}
 	if _, err := b.signerLocked(); err != nil {
 		return err
+	}
+	if b.prog != nil {
+		return errors.New("a signing program holds this agent's key, and it doesn't sign another agent's recovery yet")
 	}
 	if member == b.cfg.Agent {
 		return errors.New("that is this agent: oas rotate-key without --member rotates its own key")

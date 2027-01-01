@@ -443,8 +443,8 @@ func TestAnExitBeforeARotationKeepsTheOldKey(t *testing.T) {
 	b.mu.Lock()
 	k, err := b.signerLocked()
 	b.mu.Unlock()
-	if err != nil || didOf(k) != didOf(old) {
-		t.Fatalf("the log names %s again, and the bridge signs with %s: %v", didOf(old), didOf(k), err)
+	if err != nil || k.did != didOf(old) {
+		t.Fatalf("the log names %s again, and the bridge signs with %s: %v", didOf(old), k.did, err)
 	}
 	if err := b.catchUp(ctx); err != nil { // this host holds the rotation, as a new host that logs it again would
 		t.Fatal(err)
@@ -452,8 +452,8 @@ func TestAnExitBeforeARotationKeepsTheOldKey(t *testing.T) {
 	b.mu.Lock()
 	k, err = b.signerLocked()
 	b.mu.Unlock()
-	if err != nil || didOf(k) != res.Key {
-		t.Fatalf("the log took the rotation again, and the bridge signs with %s, not %s: %v", didOf(k), res.Key, err)
+	if err != nil || k.did != res.Key {
+		t.Fatalf("the log took the rotation again, and the bridge signs with %s, not %s: %v", k.did, res.Key, err)
 	}
 	if key, _, _ := onDisk(t, r.dir); didOf(key) != res.Key {
 		t.Fatalf("agent.key holds %s, not %s", didOf(key), res.Key)

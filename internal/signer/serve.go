@@ -71,7 +71,7 @@ func (p *Program) Serve(ctx context.Context, l net.Listener) error {
 
 type keyRequest struct {
 	Identity
-	Seed []byte `json:"seed"`
+	Seeds [][]byte `json:"seeds"`
 }
 
 type authRequest struct {
@@ -102,10 +102,14 @@ func (p *Program) handler() http.Handler {
 	}))
 	mux.HandleFunc("POST /keys", anyone(func(id Identity, uid int) (any, error) { return p.Keys(id, uid) }))
 	mux.HandleFunc("POST /add", anyone(func(k keyRequest, uid int) (any, error) {
-		if len(k.Seed) != ed25519.SeedSize {
-			return nil, &Refused{Why: "that isn't a key"}
+		keys := make([]ed25519.PrivateKey, len(k.Seeds))
+		for i, seed := range k.Seeds {
+			if len(seed) != ed25519.SeedSize {
+				return nil, &Refused{Why: "that isn't a key"}
+			}
+			keys[i] = ed25519.NewKeyFromSeed(seed)
 		}
-		return struct{}{}, p.Add(k.Identity, ed25519.NewKeyFromSeed(k.Seed), uid)
+		return struct{}{}, p.Add(k.Identity, keys, uid)
 	}))
 	mux.HandleFunc("POST /agents", owner(func(struct{}) (any, error) { return p.Agents() }))
 	mux.HandleFunc("POST /rotate", owner(func(h Held) (any, error) { return p.Rotate(h.Identity, h.UID) }))
@@ -219,9 +223,13 @@ func (c *Client) Keys(ctx context.Context, id Identity) (k Keys, err error) {
 	return k, err
 }
 
-// Add gives the program id's first key.
-func (c *Client) Add(ctx context.Context, id Identity, key ed25519.PrivateKey) error {
-	return c.call(ctx, "add", keyRequest{id, key.Seed()}, &struct{}{})
+// Add gives the program id's keys.
+func (c *Client) Add(ctx context.Context, id Identity, keys ...ed25519.PrivateKey) error {
+	seeds := make([][]byte, len(keys))
+	for i, k := range keys {
+		seeds[i] = k.Seed()
+	}
+	return c.call(ctx, "add", keyRequest{id, seeds}, &struct{}{})
 }
 
 // Agents lists every agent the program holds keys for.

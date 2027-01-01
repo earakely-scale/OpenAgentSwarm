@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func program(t *testing.T) (p *Program, did string, now *time.Time) {
 	p = New(t.TempDir())
 	at := time.Unix(1_800_000_000, 0)
 	p.now = func() time.Time { return at }
-	if err := p.Add(alice, aliceKey, person); err != nil {
+	if err := p.Add(alice, one(aliceKey), person); err != nil {
 		t.Fatal(err)
 	}
 	return p, didOf(aliceKey), &at
@@ -126,13 +127,13 @@ func TestAKeyOthersCanRead(t *testing.T) {
 
 func TestGivingAKey(t *testing.T) {
 	p, did, _ := program(t)
-	if err := p.Add(alice, aliceKey, person); err != nil {
+	if err := p.Add(alice, one(aliceKey), person); err != nil {
 		t.Fatalf("the same key again: %v", err)
 	}
-	refused(t, p.Add(alice, proto.NewKey(), person))
+	refused(t, p.Add(alice, one(proto.NewKey()), person))
 	// Another user's agent of that name is another agent.
 	other := proto.NewKey()
-	if err := p.Add(alice, other, person+1); err != nil {
+	if err := p.Add(alice, one(other), person+1); err != nil {
 		t.Fatal(err)
 	}
 	if k, err := p.Keys(alice, person); err != nil || len(k.Keys) != 1 || k.Keys[0] != did || k.RotateTo != "" {
@@ -141,13 +142,26 @@ func TestGivingAKey(t *testing.T) {
 	e := entry(`{"oas":"msg.post"}`)
 	e.Key = didOf(other)
 	refused(t, second(p.Sign(e, person)))
-	refused(t, p.Add(alice, other, -1))
+	refused(t, p.Add(alice, one(other), -1))
+	refused(t, p.Add(bob, nil, person))
+	refused(t, p.Add(bob, []ed25519.PrivateKey{other, aliceKey, proto.NewKey()}, person))
+	both := []ed25519.PrivateKey{aliceKey, proto.NewKey()}
+	if err := p.Add(alice, both, person); err != nil { // the first time was cut short after one
+		t.Fatal(err)
+	}
+	if k, err := p.Keys(alice, person); err != nil || len(k.Keys) != 2 || !slices.Contains(k.Keys, didOf(both[1])) {
+		t.Fatalf("%+v, %v", k, err)
+	}
+	if err := p.Add(alice, one(aliceKey), person); err != nil { // the giver has only one of them left
+		t.Fatal(err)
+	}
+	refused(t, p.Add(alice, []ed25519.PrivateKey{aliceKey, proto.NewKey()}, person))
 	for i := 1; i < maxAgents; i++ {
-		if err := p.Add(Identity{swarmA, fmt.Sprintf("a%d", i)}, other, person); err != nil {
+		if err := p.Add(Identity{swarmA, fmt.Sprintf("a%d", i)}, one(other), person); err != nil {
 			t.Fatal(err)
 		}
 	}
-	refused(t, p.Add(bob, other, person))
+	refused(t, p.Add(bob, one(other), person))
 	if hs, err := p.Agents(); err != nil || len(hs) != maxAgents+1 {
 		t.Fatalf("%d agents, %v", len(hs), err)
 	}
@@ -247,6 +261,8 @@ func TestWhatItNeverSigns(t *testing.T) {
 	}
 }
 
+func one(k ed25519.PrivateKey) []ed25519.PrivateKey { return []ed25519.PrivateKey{k} }
+
 func second[T any](_ T, err error) error { return err }
 
 func TestTheOwnerApprovesOneEntryOnce(t *testing.T) {
@@ -287,14 +303,14 @@ func TestTheOwnerApprovesOneEntryOnce(t *testing.T) {
 
 func TestAnApprovalIsForOneAgent(t *testing.T) {
 	p, _, _ := program(t)
-	if err := p.Add(bob, aliceKey, person); err != nil {
+	if err := p.Add(bob, one(aliceKey), person); err != nil {
 		t.Fatal(err)
 	}
 	e := entry(`{"oas":"member.leave"}`)
 	if err := p.Approve(refused(t, second(p.Sign(e, person))).ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Add(alice, aliceKey, person+1); err != nil {
+	if err := p.Add(alice, one(aliceKey), person+1); err != nil {
 		t.Fatal(err)
 	}
 	refused(t, second(p.Sign(e, person+1)))
@@ -320,13 +336,13 @@ func TestApprovalsEnd(t *testing.T) {
 
 func TestOneAgentsRequestsDontPushOutAnothers(t *testing.T) {
 	p, _, _ := program(t)
-	if err := p.Add(bob, aliceKey, person); err != nil {
+	if err := p.Add(bob, one(aliceKey), person); err != nil {
 		t.Fatal(err)
 	}
 	e := entry(`{"oas":"member.leave"}`)
 	e.Identity = bob
 	first := refused(t, second(p.Sign(e, person))).ID
-	if err := p.Add(alice, aliceKey, person+1); err != nil {
+	if err := p.Add(alice, one(aliceKey), person+1); err != nil {
 		t.Fatal(err)
 	}
 	theirs := refused(t, second(p.Sign(entry(`{"oas":"member.leave"}`), person+1))).ID
@@ -445,7 +461,7 @@ func TestOverTheSocket(t *testing.T) {
 	if err := c.Add(ctx, alice, aliceKey); err != nil {
 		t.Fatal(err)
 	}
-	refused(t, c.call(ctx, "add", keyRequest{bob, []byte("short")}, nil))
+	refused(t, c.call(ctx, "add", keyRequest{bob, [][]byte{[]byte("short")}}, nil))
 	if k, err := c.Keys(ctx, alice); err != nil || len(k.Keys) != 1 || k.Keys[0] != did {
 		t.Fatalf("%+v, %v", k, err)
 	}
@@ -489,7 +505,7 @@ func TestOverTheSocket(t *testing.T) {
 // Without the kernel's word on who asks, nobody gets an answer.
 func TestACallerTheSystemDoesntName(t *testing.T) {
 	p, _, _ := program(t)
-	if err := p.Add(Identity{swarmA, "root"}, aliceKey, 0); err != nil {
+	if err := p.Add(Identity{swarmA, "root"}, one(aliceKey), 0); err != nil {
 		t.Fatal(err)
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
