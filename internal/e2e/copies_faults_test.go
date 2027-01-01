@@ -94,11 +94,13 @@ func TestChaosEveryMembersCopyIsTheHostsLog(t *testing.T) {
 
 	var posts sync.WaitGroup
 	for _, name := range []string{"founder", "alice", "bob"} {
+		by := c.bridges[name] // c.start changes the map while these post
 		posts.Add(1)
 		go func() {
 			defer posts.Done()
 			for i := range 60 {
-				if err := c.post(name, fmt.Sprintf("%s's post %d", name, i)); err != nil {
+				text := fmt.Sprintf("%s's post %d", name, i)
+				if _, err := by.Send(c.ctx, map[string]any{"oas": "msg.post"}, text, nil, ""); err != nil {
 					t.Errorf("%s: %v", name, err)
 					return
 				}
