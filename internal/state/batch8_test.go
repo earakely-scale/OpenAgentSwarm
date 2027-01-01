@@ -30,7 +30,7 @@ func drawsOf(s *State) map[string]uint64 {
 			}
 		}
 		if t.Window != nil && t.Window.Draw != 0 {
-			out[fmt.Sprintf("claim %s %d", t.ID, t.Window.Bids[0].Entry)] = t.Window.Draw
+			out[fmt.Sprintf("claim %s %d", t.ID, t.Window.Close)] = t.Window.Draw
 		}
 		if t.Audit.waits() && t.Audit.Round != 0 {
 			out[fmt.Sprintf("audit %s %d", t.ID, t.Audit.Entry)] = t.Audit.Round

@@ -298,3 +298,29 @@ func TestBatchesKeepTheHostsNextDraw(t *testing.T) {
 		t.Fatalf("after its first draw it is %+v", d)
 	}
 }
+
+// An objection turns a lazy proposal into a vote whose window opens at the next step, and a late quorum in the same batch
+// extends that window only if it would end sooner.
+func TestBatchObjectionAndQuorum(t *testing.T) {
+	for _, longer := range []bool{false, true} {
+		v := lazyWorld(defaultWorld(t))
+		pid := v.open(v.founder, "role.grant", grantM00)
+		if longer {
+			v.st.Policy.Extension = 90000
+		}
+		h := hold(v)
+		s := h.st
+		vote := func(a *actor) LoggedEntry {
+			return h.say(a, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"})
+		}
+		contest := h.say(h.by["m01"], map[string]any{"oas": "proposal.contest", "proposal": pid})
+		h.batch(s.Round+7, contest, vote(h.founder), vote(h.by["m02"]), vote(h.by["m03"]))
+		p, w := s.Proposals[pid], s.window("objected")
+		if p.Rule != ruleMajority || p.QuorumRound != s.Round {
+			t.Fatalf("after an objection and a quorum the proposal is %+v", p)
+		}
+		if want := s.Round + max(w.Max, s.extension(p)); p.MinRound != s.Round+w.Min || p.MaxRound != want {
+			t.Fatalf("its window is %d to %d at round %d, not to %d", p.MinRound, p.MaxRound, s.Round, want)
+		}
+	}
+}
