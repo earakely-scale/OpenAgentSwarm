@@ -26,7 +26,11 @@ func (h held) say(a *actor, action any) LoggedEntry {
 }
 
 func (h held) on(a *actor, kind, tid string) LoggedEntry {
-	return h.say(a, map[string]any{"oas": kind, "task": tid})
+	act := map[string]any{"oas": kind}
+	if tid != "" {
+		act["task"] = tid
+	}
+	return h.say(a, act)
 }
 
 // batch logs es, each of which must have an effect, then brings the clock to now, or leaves it if it is there.

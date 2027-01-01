@@ -976,7 +976,7 @@ func (s *State) taskOrigin(act proto.Action) (*TaskOrigin, error) {
 	if s.Parent == "" || o.Origin.Swarm != s.Parent {
 		return nil, errors.New("a task's origin is a task of the swarm's parent")
 	}
-	if len(o.Origin.Task) != 12 && (len(o.Origin.Task) != 34 || s.RulesIn() < 8) || o.Origin.Task[:2] != "t-" {
+	if len(o.Origin.Task) != 12 || o.Origin.Task[:2] != "t-" {
 		return nil, errors.New("a task's origin names a task id")
 	}
 	return o.Origin, nil

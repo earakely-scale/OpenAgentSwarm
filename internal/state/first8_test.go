@@ -238,8 +238,8 @@ func TestCheckFirst(t *testing.T) {
 		t.Errorf("signed by everyone under rules 7: %v", err)
 	}
 	if _, err := CheckFirst(firstEntry(t, key, with("name", strings.Repeat("o", 64<<10)), nil)); err == nil ||
-		!strings.Contains(err.Error(), "at most 65536") {
-		t.Errorf("an entry over 64 KiB: %v", err)
+		!strings.Contains(err.Error(), "at most 30720") {
+		t.Errorf("an entry over 30 KiB: %v", err)
 	}
 	for what, action := range map[string]map[string]any{
 		"older rules":                        with("rules", 7),
@@ -400,7 +400,10 @@ func TestRegistryReceipt(t *testing.T) {
 		t.Helper()
 		res, err := s.ApplyBatch(s.Entries, Batch{Roots: testRoots, Entries: []LoggedEntry{h.say(h.founder, map[string]any{"oas": registryReceipt,
 			"receipt": receipt})}})
-		mustOK(t, err)
+		if err != nil {
+			h.founder.n, h.founder.last = s.Members[h.founder.id].N, s.Members[h.founder.id].Last
+			return err
+		}
 		return res.Entries[0].Refused
 	}
 	const name = "registry.example"

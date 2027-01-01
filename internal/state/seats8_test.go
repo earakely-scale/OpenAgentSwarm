@@ -385,7 +385,7 @@ func TestSeatKeysAreNobodyElses(t *testing.T) {
 	// Nor is one named that didn't sign for this place and number: a key seen in someone else's entry doesn't count.
 	full := w.signed(seatMachine, p, 0, 2)
 	for field, text := range map[string]string{"key_sig": "key_sig", "machine_sig": "machine_sig"} {
-		for _, sig := range []any{"", w.signed(seatMachine, w.at[2], 0, 2)[field], full["person_sig"]} {
+		for _, sig := range []any{"x", w.signed(seatMachine, w.at[2], 0, 2)[field], full["person_sig"]} {
 			x := maps.Clone(full)
 			x[field] = sig
 			w.none(text, w.say(w.founder, x))

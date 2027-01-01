@@ -12,7 +12,7 @@ import (
 // signed is an entry for place n of a's chain, by any key and for any swarm, that isn't sent.
 func (h held) signed(a *actor, key ed25519.PrivateKey, n uint64, seen, swarm, title string) proto.Message {
 	h.t.Helper()
-	m, err := newMessage(swarm, map[string]any{"oas": "task.create", "title": title}, "")
+	m, err := newMessage(swarm, inText(map[string]any{"oas": "task.create", "title": title}, ""), "")
 	mustOK(h.t, err)
 	mustOK(h.t, proto.Sign(&m, proto.Meta{Swarm: swarm, Author: a.id, N: n, Prev: "sha256:x", Seen: seen}, key))
 	return m
@@ -153,10 +153,10 @@ func TestWhatProvesNoFork(t *testing.T) {
 			h.signed(&actor{id: "nobody"}, other, n, now, s.SwarmID, "two")),
 	} {
 		refused, err := h.one(h.knowing(by, now, p))
-		mustOK(t, err)
-		if refused == nil || s.Members[a.id].Forked != nil {
+		if refused == nil && err == nil || s.Members[a.id].Forked != nil {
 			t.Errorf("a proof with %s counts", what)
 		}
+		by.n, by.last = s.Members[by.id].N, s.Members[by.id].Last
 	}
 	// A place that is long taken counts too, and so does a head from just after the members took the log over.
 	if refused, err := h.one(h.knowing(by, now, proof(h.signed(a, a.key, 2, headAt(from), s.SwarmID, "one"),

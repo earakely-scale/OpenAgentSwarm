@@ -19,9 +19,11 @@ const (
 	// arrive while its notes are fresh.
 	MaxBytes     = 4 << 20
 	MaxStepBytes = 512 << 10
-	// MaxEntry bounds an entry's own bytes, and MaxJoin a join's, which anyone may send.
-	MaxEntry = 64 << 10
-	MaxJoin  = 4 << 10
+	// MaxEntry bounds an entry with its text, and MaxJoin a join, which anyone may send. MaxSigned bounds an entry
+	// without its text, so that any two that one author signed for one place fit into the proof of it.
+	MaxEntry  = 64 << 10
+	MaxSigned = 30 << 10
+	MaxJoin   = 4 << 10
 )
 
 // Faulty is how many of an epoch's seats may fail or lie without harm.

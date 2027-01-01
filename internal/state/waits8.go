@@ -23,6 +23,11 @@ func (s *State) Waits(id string, m proto.Message) (order.Waiting, error) {
 	if !ok {
 		return order.Waiting{}, errors.New("message carries no swarm action")
 	}
+	if s.byMembers() {
+		if _, _, err := inForm(m); err != nil {
+			return order.Waiting{}, err
+		}
+	}
 	size, err := entrySize(m)
 	if err != nil {
 		return order.Waiting{}, err
@@ -221,9 +226,14 @@ func entrySize(m proto.Message) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	most := order.MaxEntry
+	most, signed := order.MaxEntry, order.MaxSigned
 	if act, ok := m.Action(); ok && act.Kind == "member.join" {
 		most = order.MaxJoin
+	} else if ok && act.Kind == authorForked {
+		signed = order.MaxEntry
+	}
+	if len(c) > signed {
+		return 0, fmt.Errorf("without its text it is %d bytes long, and at most %d are allowed", len(c), signed)
 	}
 	size := len(c) + textSize(m)
 	if size > most {

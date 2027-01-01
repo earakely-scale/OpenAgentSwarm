@@ -8,23 +8,22 @@ import (
 
 // Under rules 8 an entry is judged twice. It may be logged if it continues a current member's chain; what it does is
 // up to every other rule. An entry those refuse stays in the log with no effect, and its author's chain still moves on,
-// so one lost race doesn't break everything the author signed after it.
+// so one lost race doesn't break everything the author signed after it. Where members hold the log, an entry that isn't
+// written as its kind is (form8.go) can't be logged either, so that no words get into the log.
 
 // ApplyLogged applies an entry of a batch. An entry that may not be logged returns an error, and the state is as it
 // was, entry count included. One that may be logged but has no effect returns the reason in refused: its author's
 // chain and the entry count advance, and nothing else changes, its author's last activity included.
 func (s *State) ApplyLogged(index int64, id string, m proto.Message) (eff Effect, refused, err error) {
-	s.admitted = false
-	s.begin()
-	var words error
 	if s.byMembers() {
-		s.text, words = inForm(m)
+		if m, s.text, err = inForm(m); err != nil {
+			return Effect{}, nil, err
+		}
 		defer func() { s.text = nil }()
 	}
+	s.admitted = false
+	s.begin()
 	eff, err = s.Apply(index, id, m)
-	if words != nil {
-		err = words
-	}
 	if err == nil {
 		if s.byMembers() {
 			renewed := ""
