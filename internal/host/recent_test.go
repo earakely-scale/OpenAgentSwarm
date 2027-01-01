@@ -60,7 +60,7 @@ func TestWriteEntriesMatchesTheEncoder(t *testing.T) {
 		{Index: 7, ID: "sha256:ff", Message: json.RawMessage(`{"kind":"msg","text":"<p>&</p>"}`)},
 	}
 	rec := httptest.NewRecorder()
-	writeEntries(rec, out)
+	WriteEntries(rec, out)
 	var got []Entry
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("%v: %s", err, rec.Body.String())
@@ -71,7 +71,7 @@ func TestWriteEntriesMatchesTheEncoder(t *testing.T) {
 		}
 	}
 	empty := httptest.NewRecorder()
-	writeEntries(empty, nil)
+	WriteEntries(empty, nil)
 	if strings.TrimSpace(empty.Body.String()) != "[]" {
 		t.Fatalf("an empty page: %q", empty.Body.String())
 	}

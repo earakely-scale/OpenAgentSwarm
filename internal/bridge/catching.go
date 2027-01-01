@@ -1,9 +1,13 @@
 package bridge
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"time"
 )
 
@@ -45,6 +49,7 @@ var rebuildWait = 10 * time.Second
 // held.
 func (b *Bridge) rebuildingLocked(n int64) {
 	b.rebuilt = make(chan struct{})
+	b.rebuilds++
 	if b.catching == nil {
 		b.catching = &catchingUp{phase: "rebuild", of: n}
 	}
@@ -62,8 +67,8 @@ func (b *Bridge) rebuiltLocked() {
 }
 
 // awaitWhole waits until no rebuild of the replica is under way: as long as ctx lasts, or with limit set, at most that
-// long.
-func (b *Bridge) awaitWhole(ctx context.Context, limit time.Duration) error {
+// long. It says how many began so far.
+func (b *Bridge) awaitWhole(ctx context.Context, limit time.Duration) (int64, error) {
 	var late <-chan time.Time
 	if limit > 0 {
 		t := time.NewTimer(limit)
@@ -72,18 +77,51 @@ func (b *Bridge) awaitWhole(ctx context.Context, limit time.Duration) error {
 	}
 	for {
 		b.mu.Lock()
-		done, have := b.rebuilt, b.entries.len()
+		done, began, have := b.rebuilt, b.rebuilds, b.entries.len()
 		b.mu.Unlock()
 		if done == nil {
-			return nil
+			return began, nil
 		}
 		select {
 		case <-done:
 		case <-ctx.Done():
-			return ctx.Err()
+			return began, ctx.Err()
 		case <-late:
-			return errors.New("the swarm changed hosts, and this bridge is rebuilding its copy of the log (" +
+			return began, errors.New("the swarm changed hosts, and this bridge is rebuilding its copy of the log (" +
 				fmt.Sprint(have) + " entries so far; oas status says how far it is): try again shortly")
+		}
+	}
+}
+
+// heldAnswer keeps a read's answer until it is known to come from a whole replica.
+type heldAnswer struct {
+	header http.Header
+	code   int
+	body   bytes.Buffer
+}
+
+func (a *heldAnswer) Header() http.Header         { return a.header }
+func (a *heldAnswer) WriteHeader(code int)        { a.code = cmp.Or(a.code, code) }
+func (a *heldAnswer) Write(p []byte) (int, error) { return a.body.Write(p) }
+
+// readWhole answers a read that changes nothing from the whole replica. A rebuild can begin after the wait for the last
+// one, so the answer is held, and read again when one did.
+func (b *Bridge) readWhole(w http.ResponseWriter, r *http.Request, read http.Handler) error {
+	for {
+		began, err := b.awaitWhole(r.Context(), rebuildWait)
+		if err != nil {
+			return err
+		}
+		a := &heldAnswer{header: http.Header{}}
+		read.ServeHTTP(a, r)
+		b.mu.Lock()
+		whole := b.rebuilds == began
+		b.mu.Unlock()
+		if whole {
+			maps.Copy(w.Header(), a.header)
+			w.WriteHeader(cmp.Or(a.code, http.StatusOK))
+			w.Write(a.body.Bytes())
+			return nil
 		}
 	}
 }
