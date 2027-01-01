@@ -981,9 +981,13 @@ type State struct {
 	Seats   map[string]*Seat `json:"seats,omitempty"`
 	Epoch   *SeatEpoch       `json:"epoch,omitempty"`
 	Seating *SeatSettings    `json:"seating,omitempty"`
-	// Shelved are entries the members can't get through, by id, with the round until which no batch holds them (waits8.go).
-	// The map is replaced, never changed in place.
+	// What came of entries the members couldn't get through (waits8.go): the joins among them by id, each with the round
+	// until which no batch holds it; whose entries were set aside in the last day, by principal, and how many joins; and
+	// the round from which on closing goes on. The maps are replaced, never changed in place.
 	Shelved     map[string]uint64 `json:"shelved,omitempty"`
+	Stalls      map[string]*Stall `json:"stalls,omitempty"`
+	JoinStall   *Stall            `json:"join_stall,omitempty"`
+	CloseFrom   uint64            `json:"close_from,omitempty"`
 	Entries     int64             `json:"entries"`
 	Messages    int64             `json:"messages"`
 	AcceptedLog []AcceptRecord    `json:"accepted_log"`

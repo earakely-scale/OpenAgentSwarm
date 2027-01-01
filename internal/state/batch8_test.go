@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/order"
 )
 
 // signedRounds are the steps a batch that brings s to round now carries.
@@ -142,11 +144,21 @@ func TestBatchesOnRandomLogs(t *testing.T) {
 	})
 	t.Log(did)
 	for _, what := range slices.Sorted(maps.Keys(map[string]bool{"review": true, "claim": true, "panel": true, "audit": true,
-		"assigned": true, "refused": true, "effective": true, "parts": true, "partly": true})) {
+		"assigned": true, "refused": true, "aside": true, "effective": true, "parts": true, "partly": true})) {
 		if !raceEnabled && did[what] == 0 {
 			t.Errorf("no log had %s", what)
 		}
 	}
+}
+
+// passable says whether an entry of author's can be set aside by a batch of es, and for the first time in a day, so that
+// the generator, which doesn't know that its entries may have to wait, can go on.
+func passable(s *State, author string, es []LoggedEntry) bool {
+	m := s.Members[author]
+	return m != nil && !m.Left && !m.Removed && s.Stalls[m.Principal] == nil && !slices.ContainsFunc(es, func(e LoggedEntry) bool {
+		meta, err := e.Message.SwarmMeta()
+		return err != nil || meta.Author == author
+	})
 }
 
 // batchesOn is TestBatchesOnRandomLogs for one log. It counts what happened.
@@ -181,6 +193,7 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 	apply := func(b Batch) BatchResult {
 		t.Helper()
 		before, draws, last, closed := viewOf(s), drawsOf(s), s.Round, s.ClosedRound
+		waits := b.Unclosed || s.Round < s.CloseFrom || len(b.Aside) > 0 && s.IsVoter(b.Aside[0].Author)
 		if len(b.Steps) > 1 { // a batch that leaves a signature out isn't valid, nor is one with another
 			bad := b
 			i := r.IntN(len(b.Steps) - 1)
@@ -243,16 +256,16 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 			}
 		}
 		switch {
-		case b.Unclosed && s.ClosedRound != closed:
+		case waits && s.ClosedRound != closed:
 			fail("it closed what it must leave")
-		case b.Ends != 0 && s.ClosedRound < last:
+		case !waits && b.Ends != 0 && s.ClosedRound < last:
 			if !s.CloseDue() || s.ClosedRound == closed {
 				fail("it closed up to round %d of %d and says that it finished", s.ClosedRound, last)
 			}
 			did["partly"]++
-		case b.Unclosed && !s.CloseDue():
+		case waits && s.CloseDue() != (s.Round >= s.CloseFrom):
 			fail("it leaves closing out, and says that it finished")
-		case !b.Unclosed && s.ClosedRound != last:
+		case !waits && s.ClosedRound != last:
 			fail("it closed up to round %d, not %d", s.ClosedRound, last)
 		}
 		if err := s.UndoBatches(1); err != nil {
@@ -296,8 +309,12 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 		if !b.Unclosed && r.IntN(4) == 0 {
 			b.Ends = 1 + r.IntN(2)
 		}
-		if r.IntN(8) == 0 {
-			b.Aside = []string{fmt.Sprintf("sha256:%064x", s.Entries)}
+		if id := fmt.Sprintf("sha256:%064x", s.Entries); r.IntN(8) == 0 && s.JoinStall == nil {
+			b.Aside = []order.Place{{ID: id, Author: "nobody", N: 1}}
+		} else if a := g.members[r.IntN(len(g.members))]; r.IntN(8) == 0 && passable(s, a.id, b.Entries) {
+			a.n, a.last = a.n+1, id
+			b.Aside = []order.Place{{ID: id, Author: a.id, N: a.n}}
+			did["aside"]++
 		}
 		g.batch = nil
 		if _, err := s.ApplyBatch(s.Entries, b); err != nil { // steps go by what the entries and the close leave

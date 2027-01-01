@@ -121,7 +121,7 @@ func TestSmallestBatch(t *testing.T) {
 	check("it closes, and has a step", n, Contents{Ends: 1, Steps: true}, nil, false)
 	check("it closes two", n, Contents{Ends: 2}, nil, false)
 	check("a step while something is to be closed", n, Contents{Steps: true}, nil, false)
-	n.Aside = []string{"v1"}
+	n.Aside = []Place{{ID: "v1", Author: "nobody", N: 2}}
 	check("it closes, since the entry is set aside", n, end, ws, true)
 	check("an entry that is set aside", n, entry, nil, false)
 	n.CloseDue = false
@@ -213,7 +213,8 @@ func TestCheckFindsWhatALeaderChanged(t *testing.T) {
 		}
 		l, aside := After([]int{4}, turns(0, "", slices.Repeat([]int{2}, r.IntN(5))...))
 		if len(ws) > 0 && r.IntN(3) == 0 {
-			aside = append(aside, ws[r.IntN(len(ws))].ID)
+			w := ws[r.IntN(len(ws))]
+			aside = append(aside, Place{ID: w.ID, Author: w.Author, N: w.N})
 		}
 		n := Need{Parent: sha256.Sum256(fmt.Append(nil, i)), Next: next, Limits: l, Aside: aside, CloseDue: r.IntN(2) == 0}
 		c := n.Fill(ws, r.IntN(2) == 0)
@@ -285,5 +286,24 @@ func TestList(t *testing.T) {
 	}
 	if most := slices.Max(slices.Collect(maps.Values(of))); most > 4 {
 		t.Errorf("%d entries of one person", most)
+	}
+}
+
+// The author's next entry can be in the batch that sets the one before it aside. A join set aside leaves its place free.
+func TestTheNextAfterOneSetAside(t *testing.T) {
+	ws := by("v", Voters, "...")
+	n := Need{Next: func(string) uint64 { return 5 }, Limits: Limits{Entries: 256, Ends: 64}}
+	for i := range ws {
+		ws[i].N = uint64(5 + i)
+	}
+	n.Aside = []Place{{ID: ws[0].ID, Author: ws[0].Author, N: 5}}
+	if got := n.Fill(ws, false); ids(got.Entries) != "v2 v3" {
+		t.Errorf("after the first is set aside: %s", ids(got.Entries))
+	}
+	j := by("j", Joins, "..")
+	j[1].N = 1
+	n.Next, n.Aside = first, []Place{{ID: j[0].ID, Author: j[0].Author, N: 1}}
+	if got := n.Fill(j, false); ids(got.Entries) != "j2" {
+		t.Errorf("after a join is set aside: %s", ids(got.Entries))
 	}
 }

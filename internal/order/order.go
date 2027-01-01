@@ -209,17 +209,33 @@ type Need struct {
 	Parent   [32]byte
 	Next     func(author string) uint64
 	Limits   Limits
-	Aside    []string
+	Aside    []Place
 	CloseDue bool
 }
 
+func (n Need) aside(id string) bool {
+	return slices.ContainsFunc(n.Aside, func(e Place) bool { return e.ID == id })
+}
+
+// next is an author's next place once what the batch sets aside has taken its own, which comes first. A join has no chain
+// to take a place in yet, and is the only entry at place 1.
+func (n Need) next(author string) uint64 {
+	at := n.Next(author)
+	for _, e := range n.Aside {
+		if e.Author == author && e.N == at && at > 1 {
+			return at + 1
+		}
+	}
+	return at
+}
+
 func (n Need) pick(waiting []Waiting, steps bool) []Waiting {
-	waiting = slices.DeleteFunc(slices.Clone(waiting), func(w Waiting) bool { return slices.Contains(n.Aside, w.ID) })
+	waiting = slices.DeleteFunc(slices.Clone(waiting), func(w Waiting) bool { return n.aside(w.ID) })
 	most := MaxBytes
 	if steps {
 		most = MaxStepBytes
 	}
-	return Select(n.Parent, n.Next, waiting, n.Limits.Entries, most, PerPerson)
+	return Select(n.Parent, n.next, waiting, n.Limits.Entries, most, PerPerson)
 }
 
 // Fill is what a leader proposes who holds the entries waiting. steps says that it has steps to add.
@@ -242,7 +258,7 @@ func (n Need) Check(c Contents, owed []Waiting) error {
 	in, at := map[string]bool{}, map[string]bool{}
 	place := func(w Waiting) string { return fmt.Sprintf("%d %s", w.N, w.Author) }
 	for _, w := range c.Entries {
-		if slices.Contains(n.Aside, w.ID) {
+		if n.aside(w.ID) {
 			return fmt.Errorf("the batch holds entry %s, which is set aside", w.ID)
 		}
 		if at[place(w)] {

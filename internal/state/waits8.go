@@ -10,10 +10,10 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
-// What package order needs of the state to fill and check a batch: whose each waiting entry is, and which are set aside.
+// What package order needs of the state to fill and check a batch: whose each waiting entry is, and which wait.
 
 // Waits describes an entry that isn't logged yet, for the order of the next batch. It doesn't check its signature, and
-// the caller adds its size. An entry whose author couldn't log it now returns an error.
+// the caller adds the size of its texts. An entry that no batch may hold now returns an error.
 func (s *State) Waits(id string, m proto.Message) (order.Waiting, error) {
 	meta, err := m.SwarmMeta()
 	if err != nil {
@@ -23,7 +23,14 @@ func (s *State) Waits(id string, m proto.Message) (order.Waiting, error) {
 	if !ok {
 		return order.Waiting{}, errors.New("message carries no swarm action")
 	}
-	w := order.Waiting{ID: id, Author: meta.Author, Person: meta.Author, N: meta.N, Class: order.Joins}
+	size, err := entrySize(m)
+	if err != nil {
+		return order.Waiting{}, err
+	}
+	if until := max(s.Shelved[id], s.waitsUntil(meta.Author)); until > s.Round {
+		return order.Waiting{}, fmt.Errorf("it waits until round %d", until)
+	}
+	w := order.Waiting{ID: id, Author: meta.Author, Person: meta.Author, N: meta.N, Class: order.Joins, Size: size}
 	mem := s.Members[meta.Author]
 	if mem == nil {
 		if act.Kind != "member.join" && meta.N == 1 {
@@ -56,51 +63,164 @@ func (s *State) NextN(author string) uint64 {
 	return 1
 }
 
-// shelve keeps ids out of batches for a day from the clock's round now.
-func (s *State) shelve(ids []string) {
-	if len(ids) == 0 {
-		return
-	}
-	aside := maps.Clone(s.Shelved)
-	if aside == nil {
-		aside = map[string]uint64{}
-	}
-	for _, id := range ids {
-		aside[id] = satAdd(s.Round, DayRounds)
-	}
-	s.Shelved = aside
+// Stall is how often in the last day an entry of one person was set aside, or a join of anyone: the rounds, and until
+// when everything further waits. It is replaced, never changed in place.
+type Stall struct {
+	Rounds []uint64 `json:"rounds"`
+	Until  uint64   `json:"until,omitempty"`
 }
 
-// unshelve lets entries back in whose day is over.
-func (s *State) unshelve() {
-	over := func(_ string, until uint64) bool { return s.Round >= until }
-	for id, until := range s.Shelved {
-		if over(id, until) {
-			aside := maps.Clone(s.Shelved)
-			maps.DeleteFunc(aside, over)
-			if len(aside) == 0 {
-				aside = nil
+// again is the count after one more at round. The first in a day costs nothing, since a good entry can be set aside when
+// many seats are overloaded. The second costs an hour and each further one a day. Joins never wait longer than an hour:
+// anyone can send bad ones, and would otherwise keep every newcomer out.
+func (k *Stall) again(round uint64, join bool) *Stall {
+	var n Stall
+	if k != nil {
+		n = Stall{Rounds: slices.Clone(k.Rounds), Until: k.Until}
+	}
+	n.Rounds = slices.DeleteFunc(n.Rounds, func(r uint64) bool { return satAdd(r, DayRounds) <= round })
+	n.Rounds = append(n.Rounds, round)
+	switch {
+	case len(n.Rounds) == 1:
+	case len(n.Rounds) == 2 || join:
+		n.Until = max(n.Until, satAdd(round, HourRounds))
+	default:
+		n.Until = max(n.Until, satAdd(round, DayRounds))
+	}
+	return &n
+}
+
+func (k *Stall) over(round uint64) bool {
+	return k.Until <= round && satAdd(k.Rounds[len(k.Rounds)-1], DayRounds) <= round
+}
+
+// resign is how long closing waits after an entry of someone with a vote was set aside, so that its author can sign a
+// ballot again and have it reach the seats.
+const resign = 40
+
+// waitsUntil is the round until which no batch holds an entry of author's, or any join if it isn't a member, or 0.
+func (s *State) waitsUntil(author string) uint64 {
+	k := s.JoinStall
+	if m := s.Members[author]; m != nil {
+		k = s.Stalls[m.Principal]
+	}
+	if k == nil || k.Until <= s.Round {
+		return 0
+	}
+	return k.Until
+}
+
+// passAside takes the entries a batch sets aside into their authors' chains, by id alone and with no effect, so that
+// what an author signed after one can still be logged. It doesn't count as activity. A join has no chain yet: its id stays out for a day instead. It returns whose they are, "" for a join,
+// and whether someone with a vote is among them.
+func (s *State) passAside(aside []order.Place) (people []string, votes bool, err error) {
+	for _, e := range aside {
+		m := s.Members[e.Author]
+		switch {
+		case m == nil && e.N != 1 || m != nil && (m.Left || m.Removed || e.N > m.N+1):
+			return nil, false, fmt.Errorf("entry %s, which the batch sets aside, isn't the next of %q", e.ID, e.Author)
+		case m == nil:
+			if s.Shelved[e.ID] > s.Round {
+				return nil, false, fmt.Errorf("join %s is set aside already", e.ID)
 			}
+			aside := maps.Clone(s.Shelved)
+			if aside == nil {
+				aside = map[string]uint64{}
+			}
+			aside[e.ID] = satAdd(s.Round, DayRounds)
 			s.Shelved = aside
-			return
+			people = append(people, "")
+		case e.N <= m.N:
+			// The author signed two for one place, and the other one took it.
+		default:
+			people, votes = append(people, m.Principal), votes || s.IsVoter(m.ID)
+			s.touchMember(m)
+			m.N, m.Last = e.N, e.ID
 		}
 	}
+	return people, votes, nil
 }
 
-// checkAside refuses a batch that holds an entry set aside, before it or by it.
-func (s *State) checkAside(b Batch) error {
-	if !slices.IsSorted(b.Aside) || len(slices.Compact(slices.Clone(b.Aside))) != len(b.Aside) {
-		return errors.New("the entries a batch sets aside aren't in order")
+// stalled counts what the batch set aside, as of the clock's round at its end.
+func (s *State) stalled(people []string, votes bool) {
+	if votes {
+		s.CloseFrom = satAdd(s.Round, resign)
 	}
-	for _, id := range b.Aside {
-		if s.Shelved[id] != 0 {
-			return fmt.Errorf("entry %s is set aside already", id)
+	for _, p := range people {
+		if p == "" {
+			s.JoinStall = s.JoinStall.again(s.Round, true)
+			continue
+		}
+		all := maps.Clone(s.Stalls)
+		if all == nil {
+			all = map[string]*Stall{}
+		}
+		all[p] = all[p].again(s.Round, false)
+		s.Stalls = all
+	}
+}
+
+// forgive drops what no longer counts at the clock's new round.
+func (s *State) forgive() {
+	s.Shelved = lasting(s.Shelved, func(until uint64) bool { return until <= s.Round })
+	s.Stalls = lasting(s.Stalls, func(k *Stall) bool { return k.over(s.Round) })
+	if s.JoinStall != nil && s.JoinStall.over(s.Round) {
+		s.JoinStall = nil
+	}
+}
+
+// lasting is a map without what is over: the same one if nothing is, and nil if everything is.
+func lasting[V any](m map[string]V, over func(V) bool) map[string]V {
+	left := maps.Clone(m)
+	maps.DeleteFunc(left, func(_ string, v V) bool { return over(v) })
+	switch len(left) {
+	case len(m):
+		return m
+	case 0:
+		return nil
+	}
+	return left
+}
+
+// checkEntries refuses a batch with an entry that may not be in it now whatever it says: one that is too large, set
+// aside, or from someone whose entries wait.
+func (s *State) checkEntries(b Batch) error {
+	for i, e := range b.Aside {
+		if i > 0 && b.Aside[i-1].ID >= e.ID {
+			return errors.New("the entries a batch sets aside aren't in order")
 		}
 	}
 	for _, e := range b.Entries {
-		if s.Shelved[e.ID] != 0 || slices.Contains(b.Aside, e.ID) {
+		if s.Shelved[e.ID] != 0 || slices.ContainsFunc(b.Aside, func(a order.Place) bool { return a.ID == e.ID }) {
 			return fmt.Errorf("the batch holds entry %s, which is set aside", e.ID)
+		}
+		meta, err := e.Message.SwarmMeta()
+		if err != nil {
+			return err
+		}
+		if _, err := entrySize(e.Message); err != nil {
+			return fmt.Errorf("entry %s: %w", e.ID, err)
+		}
+		if until := s.waitsUntil(meta.Author); until != 0 {
+			return fmt.Errorf("entry %s of %q waits until round %d", e.ID, meta.Author, until)
 		}
 	}
 	return nil
+}
+
+// entrySize is how long an entry is, which is bounded: a large one is sure of its turn only if it fits the share of a
+// batch that is kept for newcomers.
+func entrySize(m proto.Message) (int, error) {
+	c, err := proto.Canonical(m)
+	if err != nil {
+		return 0, err
+	}
+	most := order.MaxEntry
+	if act, ok := m.Action(); ok && act.Kind == "member.join" {
+		most = order.MaxJoin
+	}
+	if len(c) > most {
+		return 0, fmt.Errorf("it is %d bytes long, and at most %d are allowed", len(c), most)
+	}
+	return len(c), nil
 }

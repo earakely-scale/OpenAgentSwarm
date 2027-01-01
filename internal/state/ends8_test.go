@@ -272,8 +272,8 @@ func TestEveryRoundIsPlaced(t *testing.T) {
 		"Proposal.ConflictedRound", "Proposal.HeldRound", "Proposal.OpenedAt", "Proposal.QuorumRound",
 		"RepoReset.Round", "Retraction.Round", "State.GoalChangedRound", "State.Round", "State.TermRound", "State.ClosedRound", "Day.Round",
 		"Delegation.Round", "Handoff.Round", "Person.First", "Person.Round", "PersonKey.Round", "RoleHolder.Since", "SignedVote.Round",
-		"Uncite.Round", "Verdict.Seen", "Seat.Renewed", "SeatEpoch.Changed"}
-	waits := []string{"Seat.Out", "State.Shelved"}
+		"Uncite.Round", "Verdict.Seen", "Seat.Renewed", "SeatEpoch.Changed", "Stall.Rounds"}
+	waits := []string{"Seat.Out", "State.Shelved", "State.CloseFrom", "Stall.Until"}
 	others := []string{"CasePanel.Window", "ChildGovernance.AuditRate", "ChildGovernance.Auditors", "Draw.AuditRate",
 		"Draw.Weights", "EndClock.Extend", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "State.HostN",
 		"DayCount.Day", "Seat.Number", "Seat.Used", "SeatEpoch.Number", "SeatSettings.AwayAfter", "SeatSettings.DropAfter",

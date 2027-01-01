@@ -11,7 +11,7 @@ import (
 // who did, with entry e alone in the batch, led by a new leader each time.
 func turns(epoch int, e string, refused ...int) (out []Turn) {
 	for i, n := range refused {
-		out = append(out, Turn{Epoch: epoch, View: uint64(i + 1), Leader: fmt.Sprint("p", i), Only: e, Refused: n})
+		out = append(out, Turn{Epoch: epoch, View: uint64(i + 1), Leader: fmt.Sprint("p", i), Only: lone(e), Refused: n})
 	}
 	return out
 }
@@ -50,7 +50,7 @@ func TestLimitsFall(t *testing.T) {
 
 func TestSetAside(t *testing.T) {
 	by := func(epoch int, view uint64, leader, only string, refused int) Turn {
-		return Turn{Epoch: epoch, View: view, Leader: leader, Only: only, Refused: refused}
+		return Turn{Epoch: epoch, View: view, Leader: leader, Only: lone(only), Refused: refused}
 	}
 	for _, c := range []struct {
 		name  string
@@ -70,9 +70,14 @@ func TestSetAside(t *testing.T) {
 		{"another log's epoch", []int{4}, []Turn{by(0, 1, "a", "x", 2), by(1, 1, "b", "x", 2)}, nil},
 		{"two at once", []int{1}, []Turn{by(0, 1, "a", "y", 1), by(0, 2, "a", "x", 1)}, []string{"x", "y"}},
 	} {
-		if _, got := After(c.seats, c.turns); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		if _, aside := After(c.seats, c.turns); !slices.Equal(names(aside), c.want) {
+			t.Errorf("%s: %v, want %v", c.name, aside, c.want)
 		}
+	}
+	liar := by(0, 2, "b", "x", 2)
+	liar.Only.N++
+	if _, aside := After([]int{4}, []Turn{by(0, 1, "a", "x", 2), liar}); aside != nil {
+		t.Errorf("leaders who name its place differently: %v", aside)
 	}
 }
 
@@ -88,7 +93,7 @@ func TestMoreTurnsNeverRaiseALimit(t *testing.T) {
 		for e, n := range seats {
 			for v := range r.IntN(8) {
 				all = append(all, Turn{Epoch: e, View: uint64(v + 1), Leader: fmt.Sprint(r.IntN(n)),
-					Only: []string{"", "x", "y"}[r.IntN(3)], Refused: r.IntN(n + 1)})
+					Only: lone([]string{"", "x", "y"}[r.IntN(3)]), Refused: r.IntN(n + 1)})
 			}
 		}
 		r.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
@@ -100,9 +105,23 @@ func TestMoreTurnsNeverRaiseALimit(t *testing.T) {
 			}
 			for _, id := range fewer {
 				if !slices.Contains(aside, id) {
-					t.Fatalf("seats %v, turns %+v: %s is set aside only with fewer", seats, all, id)
+					t.Fatalf("seats %v, turns %+v: %v is set aside only with fewer", seats, all, id)
 				}
 			}
 		}
 	}
+}
+
+func lone(id string) Place {
+	if id == "" {
+		return Place{}
+	}
+	return Place{ID: id, Author: id, N: 2}
+}
+
+func names(aside []Place) (out []string) {
+	for _, e := range aside {
+		out = append(out, e.ID)
+	}
+	return out
 }

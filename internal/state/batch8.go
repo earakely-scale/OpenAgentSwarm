@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/order"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
@@ -33,14 +34,14 @@ type LoggedEntry struct {
 // Batch is what the state needs of a batch: its entries in order; its steps, ascending, the last of them the clock's new
 // round; what its notes say of the seats; and whether closing waits because a ballot owed to it didn't fit. Ends is the
 // most different ends it closes, when that is fewer than maxEnds because closing them takes the members too long. Aside
-// are the entries, sorted, that the turns before it set aside because the members can't get through them.
+// are the entries, sorted by id, that the turns before it set aside because the members can't get through them.
 type Batch struct {
 	Entries  []LoggedEntry
 	Steps    []SignedRound
 	Notes    SeatNotes
 	Unclosed bool
 	Ends     int
-	Aside    []string
+	Aside    []order.Place
 }
 
 // Outcome is what one entry of a batch did: its effect, and why it had none, if so.
@@ -137,7 +138,7 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	if b.Ends < 0 || b.Ends > maxEnds || b.Unclosed && b.Ends != 0 {
 		return res, fmt.Errorf("a batch closes at most %d ends, or says that it closes none", maxEnds)
 	}
-	if err := s.checkAside(b); err != nil {
+	if err := s.checkEntries(b); err != nil {
 		return res, err
 	}
 	s.OpenBatch()
@@ -150,6 +151,14 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	s.keyGone = b.Notes.KeyGone
 	defer func() { s.keyGone = nil }()
 	day := s.Day
+	s.begin()
+	people, votes, err := s.passAside(b.Aside)
+	if err != nil {
+		s.rollback()
+		return res, err
+	}
+	s.commit()
+	wait := b.Unclosed || votes || s.Round < s.CloseFrom
 	for i, e := range b.Entries {
 		eff, refused, err := s.ApplyLogged(index, e.ID, e.Message)
 		if err != nil {
@@ -162,8 +171,8 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 		s.Ordered = true
 	}
 	s.begin()
-	s.Closing = b.Unclosed
-	if !b.Unclosed {
+	s.Closing = wait
+	if !wait {
 		s.closeEnds(index, cmp.Or(b.Ends, maxEnds))
 		s.markFresh("")
 	}
@@ -181,7 +190,7 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 		s.takeEffects(&res.Stepped)
 	}
 	s.begin()
-	s.shelve(b.Aside)
+	s.stalled(people, votes)
 	if res.Ended, err = s.settleSeats(b.Notes, len(b.Steps) > 0, s.Day != day); err != nil {
 		s.rollback()
 		return res, err
@@ -243,6 +252,9 @@ func (s *State) nextEnd() (end uint64, ok bool) {
 // CloseDue says whether a batch is due at once to close something: an end has come, or the last batch didn't finish.
 // What it left may no longer be an end, as when a step gives a claim to someone else, but the rest waits all the same.
 func (s *State) CloseDue() bool {
+	if s.Round < s.CloseFrom {
+		return false
+	}
 	if s.Closing {
 		return true
 	}
@@ -355,6 +367,9 @@ func (s *State) StepDue() (round uint64, ok bool) {
 	for _, r := range s.drawRounds() {
 		due(r)
 	}
+	if s.Closing && s.CloseFrom > s.Round {
+		due(s.CloseFrom)
+	}
 	if s.Ordered {
 		due(s.Round - s.Round%DayRounds + DayRounds)
 	}
@@ -423,7 +438,7 @@ func (s *State) step(steps []SignedRound) error {
 	faulty := faultyOf(len(s.SeatHolders()))
 	s.Round = now
 	s.stepEnds(last, now, faulty)
-	s.unshelve()
+	s.forgive()
 	// What waits has been fixed by an entry before this step; what this step's draws open waits for the next.
 	s.setRounds(drawDelay(faulty))
 	for i, g := range steps {
