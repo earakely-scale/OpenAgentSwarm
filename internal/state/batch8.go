@@ -34,7 +34,8 @@ type LoggedEntry struct {
 // Batch is what the state needs of a batch: its entries in order; its steps, ascending, the last of them the clock's new
 // round; what its notes say of the seats; and whether closing waits because a ballot owed to it didn't fit. Ends is the
 // most different ends it closes, when that is fewer than maxEnds because closing them takes the members too long. Aside
-// are the entries, sorted by id, that the turns before it set aside because the members can't get through them.
+// are the entries, sorted by id, that the turns before it set aside because the members can't get through them. Roots are the log's
+// roots, for the heads that the entries name.
 type Batch struct {
 	Entries  []LoggedEntry
 	Steps    []SignedRound
@@ -42,6 +43,7 @@ type Batch struct {
 	Unclosed bool
 	Ends     int
 	Aside    []order.Place
+	Roots    Roots
 }
 
 // Outcome is what one entry of a batch did: its effect, and why it had none, if so.
@@ -138,6 +140,9 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	if b.Ends < 0 || b.Ends > maxEnds || b.Unclosed && b.Ends != 0 {
 		return res, fmt.Errorf("a batch closes at most %d ends, or says that it closes none", maxEnds)
 	}
+	if len(b.Entries) > 0 && b.Roots == nil {
+		return res, errNoRoots
+	}
 	if err := s.checkEntries(b); err != nil {
 		return res, err
 	}
@@ -149,7 +154,8 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 		}
 	}()
 	s.keyGone = b.Notes.KeyGone
-	defer func() { s.keyGone = nil }()
+	s.log = &finalLog{size: index, root: b.Roots}
+	defer func() { s.keyGone, s.log = nil, nil }()
 	day := s.Day
 	s.begin()
 	people, votes, err := s.passAside(b.Aside)

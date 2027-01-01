@@ -407,6 +407,9 @@ func (s *State) caseFiling(mem *Member, typ, value, reconfirms string, ev []int6
 	if err := caseEvidence(typ, ev, index); err != nil {
 		return err
 	}
+	if err := s.citesFinal(ev); err != nil {
+		return err
+	}
 	if n := s.openFilings(mem.ID); n >= maxFilings {
 		return fmt.Errorf("you have %d challenges and cases open, the most a member has at a time", n)
 	}

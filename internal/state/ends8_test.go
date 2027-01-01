@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -40,6 +41,17 @@ func endsOf(s *State) map[string]uint64 {
 	}
 	return out
 }
+
+// shortIDs has the ends by ids as they are under a host.
+func shortIDs(ends map[string]uint64) map[string]uint64 {
+	out := map[string]uint64{}
+	for id, at := range ends {
+		out[longID.ReplaceAllString(id, "$1")] = at
+	}
+	return out
+}
+
+var longID = regexp.MustCompile(`([tpc]-[0-9a-f]{10})[0-9a-f]{22}`)
 
 func voteState(round, minRound, maxRound uint64) *State {
 	s := New()
@@ -327,7 +339,11 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 	for seed := range uint64(logs) {
 		r := rand.New(rand.NewPCG(seed, 99))
 		s := New()
-		for i, e := range randomLog7(seed+1, 150).log {
+		g := newGen4(seed+1, 7)
+		for g.seen = true; len(g.log) < 150; {
+			g.randomStep()
+		}
+		for i, e := range g.log {
 			if s.SwarmID != "" && s.RulesIn() == 7 && !slices.Contains(hostKinds, kindOf(e)) && r.IntN(4) == 0 {
 				view := viewOf(s)
 				s.OpenBatch()
@@ -338,6 +354,7 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 				}
 				s.OpenBatch()
 				s.Rules, s.supports, s.MemberHeld, s.ClosedRound = 8, 8, true, s.Round
+				s.log = &finalLog{size: int64(i), root: testRoots}
 				old := endsOf(s)
 				s.begin()
 				eff, err := s.Apply(int64(i), e.id, e.m)
@@ -368,7 +385,7 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 					if act.Kind != "rules.support" && !strings.Contains(string(act.Raw), `"rules.set"`) {
 						t.Fatalf("seed %d, entry %d (%s): %v, under rules 7 %v", seed, i, act.Kind, err, todayErr)
 					}
-				} else if !maps.Equal(same, today) {
+				} else if !maps.Equal(shortIDs(same), today) {
 					t.Fatalf("seed %d, entry %d (%s): the ends are %v, under rules 7 %v", seed, i, kindOf(e), same, today)
 				}
 				if err := s.UndoBatches(1); err != nil {

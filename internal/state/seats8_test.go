@@ -139,9 +139,9 @@ func (w seated) action(kind, p string, m, key int, n uint64) map[string]any {
 func (w seated) noted(now uint64, n SeatNotes, es ...LoggedEntry) (BatchResult, error) {
 	w.t.Helper()
 	w.st.keyGone = n.KeyGone
-	_, err := w.st.ApplyBatch(w.st.Entries, Batch{Entries: es})
+	_, err := w.st.ApplyBatch(w.st.Entries, Batch{Roots: testRoots, Entries: es})
 	mustOK(w.t, err)
-	b := Batch{Entries: es, Notes: n, Steps: signedRounds(w.st, now)}
+	b := Batch{Roots: testRoots, Entries: es, Notes: n, Steps: signedRounds(w.st, now)}
 	mustOK(w.t, w.st.UndoBatches(1))
 	before := viewOf(w.st)
 	res, err := w.st.ApplyBatch(w.st.Entries, b)
@@ -176,7 +176,7 @@ func (w seated) bad(text string, now uint64, n SeatNotes, es ...LoggedEntry) {
 // none wants the entry logged with no effect, for a reason that holds text.
 func (w seated) none(text string, e LoggedEntry) {
 	w.t.Helper()
-	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Entries: []LoggedEntry{e}})
+	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Roots: testRoots, Entries: []LoggedEntry{e}})
 	mustOK(w.t, err)
 	if r := res.Entries[0].Refused; r == nil || !strings.Contains(r.Error(), text) {
 		w.t.Fatalf("the entry gives %v, not a reason with %q", r, text)
@@ -312,7 +312,7 @@ func TestSeatsLeave(t *testing.T) {
 	w.none("nobody to sign", w.entry(seatCancel, w.at[0], 0, 0))
 	w.ok(3*DayRounds, SeatNotes{Back: one})
 	// Of two that leave in one batch the second stays.
-	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Entries: []LoggedEntry{
+	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Roots: testRoots, Entries: []LoggedEntry{
 		w.entry(seatLeave, w.at[0], 1, 0), w.entry(seatLeave, w.at[1], 1, 0)}})
 	mustOK(t, err)
 	if res.Entries[0].Refused != nil || res.Entries[1].Refused == nil {
@@ -450,7 +450,7 @@ func TestSeatCounts(t *testing.T) {
 		t.Fatalf("a first key counts as a new one: %+v", c)
 	}
 	n := w.st.Seats[p].Used
-	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Entries: []LoggedEntry{
+	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Roots: testRoots, Entries: []LoggedEntry{
 		w.numbered(seatLeave, p, 1, 0, n+1), w.numbered(seatLeave, p, 1, 0, n+2)}})
 	mustOK(t, err)
 	if c := w.st.Seats[p]; res.Entries[1].Refused == nil || c.Left.Times != 1 {
@@ -630,7 +630,7 @@ func TestSeatEntriesSayNoMore(t *testing.T) {
 		"machine": machine, "key": old,
 		"person_sig": w.person(q).SignStatement(person.SeatStatement(seatMachine, w.st.SwarmID, q, 2, until, machine, old))}
 	w.hold(take, map[string]string{"machine_sig": "machine", "key_sig": w.at[0] + "/seat-1"}, machine, old)
-	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Entries: []LoggedEntry{w.entry(seatMachine, w.at[0], 0, 2),
+	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Roots: testRoots, Entries: []LoggedEntry{w.entry(seatMachine, w.at[0], 0, 2),
 		w.say(w.founder, take)}})
 	mustOK(t, err)
 	if res.Entries[0].Refused != nil || res.Entries[1].Refused == nil {
@@ -775,7 +775,7 @@ func seatsOn(t *testing.T, r *rand.Rand, seed uint64) {
 				notes.Ready = notes.Back
 			}
 		}
-		b := Batch{Entries: es, Notes: notes}
+		b := Batch{Roots: testRoots, Entries: es, Notes: notes}
 		if now > 0 {
 			b.Steps = signedRounds(w.st, now)
 		}
@@ -838,7 +838,7 @@ func seatsOn(t *testing.T, r *rand.Rand, seed uint64) {
 }
 
 func (w seated) applyAgain(action map[string]any) error {
-	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Entries: []LoggedEntry{w.say(w.m[0], action)}})
+	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Roots: testRoots, Entries: []LoggedEntry{w.say(w.m[0], action)}})
 	mustOK(w.t, err)
 	return res.Entries[0].Refused
 }

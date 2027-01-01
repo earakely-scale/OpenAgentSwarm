@@ -48,14 +48,14 @@ func TestBatchSetsAnEntryAside(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatal("undone, the batch that set it aside leaves something")
 	}
-	h.refuses("holds the entry it sets aside", Batch{Entries: []LoggedEntry{e}, Aside: []order.Place{at}})
+	h.refuses("holds the entry it sets aside", Batch{Roots: testRoots, Entries: []LoggedEntry{e}, Aside: []order.Place{at}})
 	h.refuses("names a place after the next", Batch{Aside: []order.Place{{ID: at.ID, Author: a.id, N: at.N + 1}}})
 	h.refuses("names a later place of someone who isn't a member", Batch{Aside: []order.Place{{ID: "x", Author: "x", N: 2}}})
 	other := at
 	other.ID += "0"
 	h.refuses("names two out of order", Batch{Aside: []order.Place{other, at}})
 	h.refuses("names one twice", Batch{Aside: []order.Place{at, at}})
-	res, err := s.ApplyBatch(s.Entries, Batch{Entries: []LoggedEntry{e2}, Aside: []order.Place{at, other}})
+	res, err := s.ApplyBatch(s.Entries, Batch{Roots: testRoots, Entries: []LoggedEntry{e2}, Aside: []order.Place{at, other}})
 	mustOK(t, err)
 	if res.Entries[0].Refused != nil || s.Tasks[next] == nil || s.Tasks[tid] != nil {
 		t.Fatalf("its author's next entry: %+v", res.Entries[0])
@@ -63,7 +63,7 @@ func TestBatchSetsAnEntryAside(t *testing.T) {
 	if k := s.Stalls[s.Members[a.id].Principal]; len(k.Rounds) != 1 || k.Until != 0 {
 		t.Fatalf("of two entries for one place, only one could be logged: %+v", k)
 	}
-	h.refuses("holds one that was set aside before", Batch{Entries: []LoggedEntry{e}})
+	h.refuses("holds one that was set aside before", Batch{Roots: testRoots, Entries: []LoggedEntry{e}})
 }
 
 // The second entry of one person that is set aside within a day costs an hour, whichever of its agents sent it, and the
@@ -89,7 +89,7 @@ func TestEntriesSetAsideCount(t *testing.T) {
 			was := *x
 			e := h.on(x, "task.create", "")
 			*x = was
-			h.refuses("holds an entry of someone whose entries wait", Batch{Entries: []LoggedEntry{e}})
+			h.refuses("holds an entry of someone whose entries wait", Batch{Roots: testRoots, Entries: []LoggedEntry{e}})
 			if _, err := s.Waits(e.ID, e.Message); err == nil {
 				t.Error("it waits to be logged")
 			}
@@ -144,7 +144,7 @@ func TestJoinsSetAside(t *testing.T) {
 	x, y := joiner("xavier"), joiner("yvonne")
 	e, e2 := join(x, ""), join(y, "")
 	h.aside(place(x, e))
-	h.refuses("holds a join that is set aside", Batch{Entries: []LoggedEntry{e}})
+	h.refuses("holds a join that is set aside", Batch{Roots: testRoots, Entries: []LoggedEntry{e}})
 	h.refuses("sets a join aside twice", Batch{Aside: []order.Place{place(x, e)}})
 	if _, err := s.Waits(e.ID, e.Message); err == nil {
 		t.Error("a join set aside waits to be logged")
@@ -154,7 +154,7 @@ func TestJoinsSetAside(t *testing.T) {
 	h.aside(place(y, e2))
 	z := joiner("zoe")
 	ez := join(z, "")
-	h.refuses("holds a join while they wait", Batch{Entries: []LoggedEntry{ez}})
+	h.refuses("holds a join while they wait", Batch{Roots: testRoots, Entries: []LoggedEntry{ez}})
 	_, work := h.task()
 	h.batch(first+HourRounds, work)
 	h.batch(0, ez)
@@ -165,7 +165,7 @@ func TestJoinsSetAside(t *testing.T) {
 		t.Fatalf("after the third join %+v", k)
 	}
 	h.batch(first + DayRounds - 1)
-	h.refuses("holds the join before its day is over", Batch{Entries: []LoggedEntry{e2}})
+	h.refuses("holds the join before its day is over", Batch{Roots: testRoots, Entries: []LoggedEntry{e2}})
 	h.batch(first + DayRounds)
 	h.batch(0, e2)
 	h.batch(first + HourRounds + DayRounds)
@@ -228,7 +228,7 @@ func TestEntriesHaveALimit(t *testing.T) {
 			e := pad(c.most - len(raw) + over)
 			w, werr := h.st.Waits(e.ID, e.Message)
 			if over == 1 {
-				h.refuses("holds a "+c.kind+" that is too large", Batch{Entries: []LoggedEntry{e}})
+				h.refuses("holds a "+c.kind+" that is too large", Batch{Roots: testRoots, Entries: []LoggedEntry{e}})
 				if werr == nil {
 					t.Errorf("a %s that is too large waits", c.kind)
 				}

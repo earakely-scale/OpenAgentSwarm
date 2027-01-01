@@ -52,6 +52,7 @@ type genConfig struct {
 }
 
 type gen struct {
+	seen      bool // its entries name a head under a host too
 	r         *rand.Rand
 	cfg       genConfig
 	st        *State
@@ -149,7 +150,11 @@ func (g *gen) messageAt(a *gActor, key ed25519.PrivateKey, ctx string, action an
 		}
 		m.Parts = append(m.Parts, proto.Part{Data: raw})
 	}
-	if err := proto.Sign(&m, proto.Meta{Swarm: g.st.SwarmID, Author: a.id, N: n, Prev: prev}, key); err != nil {
+	meta := proto.Meta{Swarm: g.st.SwarmID, Author: a.id, N: n, Prev: prev}
+	if g.st.byMembers() || g.seen {
+		meta.Seen = Head(g.final(), [32]byte{1})
+	}
+	if err := proto.Sign(&m, meta, key); err != nil {
 		panic(err)
 	}
 	id, _, err := proto.ID(m)
@@ -159,9 +164,13 @@ func (g *gen) messageAt(a *gActor, key ed25519.PrivateKey, ctx string, action an
 	return id, m
 }
 
+// final is how many entries the log had before the batch being made.
+func (g *gen) final() int64 { return g.st.Entries - int64(len(g.batch)) }
+
 // push logs a message and applies it to the generator's replica, advancing its author's chain if accepted.
 func (g *gen) push(a *gActor, id string, m proto.Message) error {
 	if g.step != nil {
+		g.st.log = &finalLog{size: g.final(), root: testRoots}
 		_, refused, err := g.st.ApplyLogged(g.st.Entries, id, m)
 		if err != nil {
 			g.rejected++
