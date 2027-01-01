@@ -3,6 +3,7 @@ package state
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 
@@ -105,7 +106,7 @@ func TestEntriesSetAsideCount(t *testing.T) {
 	h.batch(first + HourRounds - 1)
 	waits(first + HourRounds)
 	h.batch(first + HourRounds)
-	h.batch(0, h.on(a, "member.status", ""))
+	h.batch(0, h.say(a, map[string]any{"oas": "member.status"}))
 	bad(a)
 	waits(first + HourRounds + DayRounds)
 	h.batch(first + HourRounds + DayRounds)
@@ -195,7 +196,7 @@ func TestClosingWaitsAfterAnEntryIsSetAside(t *testing.T) {
 	}
 	h.due(from)
 	h.batch(from - 1)
-	h.batch(0, h.on(h.founder, "member.status", ""))
+	h.batch(0, h.say(h.founder, map[string]any{"oas": "member.status"}))
 	if s.Tasks[tid].Window == nil || s.CloseDue() {
 		t.Fatal("it closed before its time")
 	}
@@ -216,31 +217,54 @@ func TestEntriesHaveALimit(t *testing.T) {
 		a    *actor
 		kind string
 		most int
-	}{{h.founder, "x.note", order.MaxEntry}, {&actor{id: "xavier", key: k}, "member.join", order.MaxJoin}} {
-		for _, over := range []int{0, 1} {
-			was := *c.a
-			pad := func(n int) LoggedEntry {
-				*c.a = was
-				return h.say(c.a, map[string]any{"oas": c.kind, "pad": strings.Repeat("x", n)})
-			}
-			raw, err := proto.Canonical(pad(0).Message)
-			mustOK(t, err)
-			e := pad(c.most - len(raw) + over)
-			w, werr := h.st.Waits(e.ID, e.Message)
-			if over == 1 {
-				h.refuses("holds a "+c.kind+" that is too large", Batch{Roots: testRoots, Entries: []LoggedEntry{e}})
-				if werr == nil {
-					t.Errorf("a %s that is too large waits", c.kind)
-				}
-				continue
-			}
-			mustOK(t, werr)
-			if w.Size != c.most {
-				t.Errorf("a %s of %d bytes has size %d", c.kind, c.most, w.Size)
-			}
-			h.batch(0, e)
+	}{{h.founder, "msg.post", order.MaxEntry}, {&actor{id: "xavier", key: k}, "member.join", order.MaxJoin}} {
+		was := *c.a
+		of := func(size int) LoggedEntry {
+			*c.a = was
+			return h.say(c.a, map[string]any{"oas": c.kind, "text": words("a", size)})
 		}
+		raw, err := proto.Canonical(of(c.most / 2).Message)
+		mustOK(t, err)
+		over := of(c.most - len(raw) + 1)
+		h.refuses("holds a "+c.kind+" that is too large", Batch{Roots: testRoots, Entries: []LoggedEntry{over}})
+		if _, err := h.st.Waits(over.ID, over.Message); err == nil {
+			t.Errorf("a %s that is too large waits", c.kind)
+		}
+		e := of(c.most - len(raw))
+		w, err := h.st.Waits(e.ID, e.Message)
+		mustOK(t, err)
+		if w.Size != c.most {
+			t.Errorf("a %s of %d bytes has size %d", c.kind, c.most, w.Size)
+		}
+		h.batch(0, e)
 	}
+}
+
+// Without its text an entry is short enough that the proof of a fork holds any two.
+func TestTwoEntriesFitTheirProof(t *testing.T) {
+	h := hold(defaultWorld(t).allocWorld(1))
+	a := h.m[0]
+	of := func(kind string, more map[string]any) proto.Message {
+		act := map[string]any{"oas": kind}
+		maps.Copy(act, more)
+		m, err := newMessage(h.st.SwarmID, act, "")
+		mustOK(t, err)
+		mustOK(t, proto.Sign(&m, proto.Meta{Swarm: h.st.SwarmID, Author: a.id, N: a.n + 1, Prev: a.last, Seen: testSeen}, a.key))
+		return m
+	}
+	empty, err := entrySize(of("x.note", map[string]any{"pad": ""}))
+	mustOK(t, err)
+	pad := func(n int) proto.Message {
+		return of("x.note", map[string]any{"pad": strings.Repeat("x", n-empty)})
+	}
+	if _, err := entrySize(pad(order.MaxSigned + 1)); err == nil {
+		t.Error("an entry may be a byte too long")
+	}
+	largest := pad(order.MaxSigned)
+	_, err = entrySize(largest)
+	mustOK(t, err)
+	_, err = entrySize(of(authorForked, map[string]any{"entries": []any{largest, largest}}))
+	mustOK(t, err)
 }
 
 func TestWaits(t *testing.T) {
@@ -259,7 +283,7 @@ func TestWaits(t *testing.T) {
 		{h.m[0], "task.renew", order.Members, true},
 		{h.m[0], "vote.cast", order.Members, false},
 	} {
-		e := h.on(c.by, c.kind, "t-1")
+		e := h.say(c.by, map[string]any{"oas": c.kind})
 		w, err := s.Waits(e.ID, e.Message)
 		mustOK(t, err)
 		if w.ID != e.ID || w.Author != c.by.id || w.Person != s.Members[c.by.id].Principal || w.N != c.by.n || w.Class != c.class ||

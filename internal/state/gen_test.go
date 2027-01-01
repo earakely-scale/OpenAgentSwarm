@@ -140,6 +140,9 @@ func (g *gen) messageAt(a *gActor, key ed25519.PrivateKey, ctx string, action an
 	m := proto.Message{MessageID: fmt.Sprintf("%032x", g.msgs), ContextID: ctx, Role: "ROLE_USER",
 		Extensions: []string{proto.ExtURI}}
 	g.msgs++
+	if g.st.byMembers() {
+		action, text = inText(action, text), ""
+	}
 	if text != "" {
 		m.Parts = append(m.Parts, proto.Part{Text: text})
 	}
@@ -253,7 +256,7 @@ func (g *gen) sealReview(a *gActor, action any) (any, *gSeal) {
 			out[k] = v
 		}
 	}
-	out["commitment"] = VerdictCommitment(tid, seal.entry, a.id, decision, seal.salt, note)
+	out["commitment"] = VerdictCommitment(tid, seal.entry, a.id, decision, seal.salt, g.st.noted(note))
 	return out, seal
 }
 

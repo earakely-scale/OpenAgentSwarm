@@ -139,6 +139,7 @@ func TestCheckFirst(t *testing.T) {
 		"a one-letter handle":      func(g *Genesis8) { g.Name = "o" },
 		"no texts":                 func(g *Genesis8) { g.About = TextRef{} },
 		"a hash in capitals":       func(g *Genesis8) { g.About.Hash = "sha256:" + strings.Repeat("AB", 32) },
+		"texts too long together":  func(g *Genesis8) { g.About.Size, g.Profile.Size = MaxText/2, MaxText/2 },
 		"a text that's too long":   func(g *Genesis8) { g.About.Size = MaxText + 1 },
 		"a text of no length":      func(g *Genesis8) { g.Profile.Size = 0 },
 		"another registry's name":  func(g *Genesis8) { g.Registry = &Registry{Name: "other.example", VKey: g.Registry.VKey} },
@@ -237,8 +238,8 @@ func TestCheckFirst(t *testing.T) {
 		t.Errorf("signed by everyone under rules 7: %v", err)
 	}
 	if _, err := CheckFirst(firstEntry(t, key, with("name", strings.Repeat("o", 64<<10)), nil)); err == nil ||
-		!strings.Contains(err.Error(), "at most 65536") {
-		t.Errorf("an entry over 64 KiB: %v", err)
+		!strings.Contains(err.Error(), "at most 30720") {
+		t.Errorf("an entry over 30 KiB: %v", err)
 	}
 	for what, action := range map[string]map[string]any{
 		"older rules":                        with("rules", 7),
@@ -363,7 +364,7 @@ func TestASwarmStartsWithItsMembersHoldingTheLog(t *testing.T) {
 	}
 	tid, e := h.task()
 	h.batch(0, e)
-	h.batch(3*DayRounds+77, h.on(h.founder, "member.status", ""))
+	h.batch(3*DayRounds+77, h.say(h.founder, map[string]any{"oas": "member.status"}))
 	if s.Tasks[tid] == nil || s.Day == nil || s.Day.Round != 3*DayRounds || len(s.SeatHolders()) != 1 {
 		t.Fatalf("after its first step the day is %+v and the seats %+v", s.Day, s.SeatHolders())
 	}
@@ -399,7 +400,10 @@ func TestRegistryReceipt(t *testing.T) {
 		t.Helper()
 		res, err := s.ApplyBatch(s.Entries, Batch{Roots: testRoots, Entries: []LoggedEntry{h.say(h.founder, map[string]any{"oas": registryReceipt,
 			"receipt": receipt})}})
-		mustOK(t, err)
+		if err != nil {
+			h.founder.n, h.founder.last = s.Members[h.founder.id].N, s.Members[h.founder.id].Last
+			return err
+		}
 		return res.Entries[0].Refused
 	}
 	const name = "registry.example"

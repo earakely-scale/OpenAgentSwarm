@@ -114,8 +114,10 @@ var hex64Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Role is a named set of permissions and the members who hold it.
 type Role struct {
-	Name        string       `json:"name"`
-	Description string       `json:"description,omitempty"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	// Text holds the description of a role that was set while members hold the log.
+	Text        *TextRef     `json:"text,omitempty"`
 	Permissions []string     `json:"permissions"`
 	Holders     []RoleHolder `json:"holders"`
 	// Proposal is the role.create or role.update that made the role as it is, which tells it from a role of the same
@@ -796,7 +798,7 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 	}
 	switch typ {
 	case "goal.set":
-		if strings.TrimSpace(value) == "" || len(value) > 2000 {
+		if s.text == nil && strings.TrimSpace(value) == "" || len(value) > 2000 {
 			return "", "", "", errors.New("goal text out of bounds")
 		}
 		if from := satAdd(s.GoalChangedRound, s.cooldownRounds()); s.GoalChangedRound != 0 && s.Round < from {
@@ -805,7 +807,9 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		}
 		return ruleMajority, typ, "", nil
 	case "charter.set":
-		_, err := parseCharter(value)
+		if s.text == nil {
+			_, err = parseCharter(value)
+		}
 		return ruleMajority, typ, "", err
 	case "role.create", "role.update":
 		r, err := parseRoleSpec(value, s.RulesIn())
@@ -1056,8 +1060,14 @@ func (s *State) leaf(key string) any {
 	kind, rest, _ := strings.Cut(key, "/")
 	switch kind {
 	case "goal":
+		if s.GoalText != nil {
+			return s.GoalText
+		}
 		return s.Goal
 	case "charter":
+		if s.CharterText != nil {
+			return s.CharterText
+		}
 		return map[string]any{"description": s.Description, "tags": s.Tags, "license": s.License, "terms": s.Terms}
 	case "role":
 		name, member, isGrant := strings.Cut(rest, "/")
@@ -1068,6 +1078,9 @@ func (s *State) leaf(key string) any {
 		if r == nil {
 			return nil
 		}
+		if r.Text != nil {
+			return map[string]any{"text": r.Text, "permissions": r.Permissions}
+		}
 		return map[string]any{"description": r.Description, "permissions": r.Permissions}
 	case "member":
 		id, field, _ := strings.Cut(rest, "/")
@@ -1077,6 +1090,9 @@ func (s *State) leaf(key string) any {
 		}
 		switch field {
 		case "description":
+			if m.PeerText != nil {
+				return m.PeerText
+			}
 			return m.PeerDescription
 		case "vote":
 			return map[string]any{"votes": s.IsVoter(id), "sponsor": m.Sponsor, "removed": m.Removed}
@@ -1161,6 +1177,9 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 		if old.Type != typ || old.Value != value {
 			return "", fmt.Errorf("a re-confirm of %s carries its change, %s %q", old.ID, old.Type, old.Value)
 		}
+		if _, words := valueForms[typ]; words && s.text != nil && old.Text != nil && *s.text != *old.Text {
+			return "", fmt.Errorf("a re-confirm of %s names its text, %s", old.ID, old.Text.Hash)
+		}
 		if until := s.ReconfirmUntil(old); s.past(until) {
 			return "", fmt.Errorf("%s conflicted at round %d; a re-confirm could open until round %d", old.ID,
 				old.ConflictedRound, until)
@@ -1186,8 +1205,10 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 	if err != nil {
 		return "", err
 	}
+	_, words := valueForms[typ] // two salted texts are never alike, whatever they say
 	for _, oid := range slices.Sorted(maps.Keys(s.Proposals)) {
-		if other := s.Proposals[oid]; other.Status == "open" && other.Type == typ && other.Value == value && !givesUp {
+		if other := s.Proposals[oid]; other.Status == "open" && other.Type == typ && other.Value == value && !givesUp &&
+			(s.text == nil || !words) {
 			return "", errors.New("an identical proposal is already open")
 		}
 	}
@@ -1197,7 +1218,7 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 		}
 	}
 	pid := s.NewID("p-", id)
-	p := &Proposal{ID: pid, Type: typ, Value: value, Rationale: rationale, Proposer: mem.ID, OpenedAt: s.Round,
+	p := &Proposal{ID: pid, Type: typ, Value: value, Rationale: rationale, Text: s.text, Proposer: mem.ID, OpenedAt: s.Round,
 		Votes: map[string]string{}, Status: "open", Pre: s.GoalVersion, Thread: id, Rule: rule, OpenedEntry: index,
 		Preconditions: s.preconditions(typ, value)}
 	if old != nil {
@@ -1545,11 +1566,19 @@ func (s *State) applyProposal4(p *Proposal) {
 	conflict := ""
 	switch p.Type {
 	case "goal.set":
-		s.Goal = p.Value
+		s.Goal, s.GoalText = p.Value, p.Text
 		s.GoalVersion++
-		s.GoalHistory = append(s.GoalHistory, p.Value)
+		said := p.Value
+		if p.Text != nil {
+			said = p.Text.Hash
+		}
+		s.GoalHistory = append(s.GoalHistory, said)
 		s.GoalChangedRound = s.Round
 	case "charter.set":
+		if p.Value == "" {
+			s.Description, s.Tags, s.License, s.Terms, s.CharterText = "", nil, "", "", p.Text
+			break
+		}
 		c, _ := parseCharter(p.Value)
 		if c.Description != nil {
 			s.Description = *c.Description
@@ -1576,7 +1605,7 @@ func (s *State) applyProposal4(p *Proposal) {
 		if perms == nil {
 			perms = []string{}
 		}
-		role := &Role{Name: r.Name, Description: r.Description, Permissions: perms, Holders: []RoleHolder{},
+		role := &Role{Name: r.Name, Description: r.Description, Text: p.Text, Permissions: perms, Holders: []RoleHolder{},
 			Proposal: p.ID}
 		if old := s.Roles[r.Name]; old != nil {
 			role.Holders = slices.Clone(old.Holders)
@@ -1612,7 +1641,7 @@ func (s *State) applyProposal4(p *Proposal) {
 		d, _ := parseDescription(p.Value)
 		if m := s.Members[d.Member]; m != nil {
 			s.touchMember(m)
-			m.PeerDescription = d.Text
+			m.PeerDescription, m.PeerText = d.Text, p.Text
 		}
 	case "member.remove":
 		if m := s.Members[p.Value]; m != nil {

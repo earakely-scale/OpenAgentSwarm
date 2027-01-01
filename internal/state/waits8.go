@@ -12,8 +12,8 @@ import (
 
 // What package order needs of the state to fill and check a batch: whose each waiting entry is, and which wait.
 
-// Waits describes an entry that isn't logged yet, for the order of the next batch. It doesn't check its signature, and
-// the caller adds the size of its texts. An entry that no batch may hold now returns an error.
+// Waits describes an entry that isn't logged yet, for the order of the next batch. It doesn't check its signature. An
+// entry that no batch may hold now returns an error.
 func (s *State) Waits(id string, m proto.Message) (order.Waiting, error) {
 	meta, err := m.SwarmMeta()
 	if err != nil {
@@ -22,6 +22,11 @@ func (s *State) Waits(id string, m proto.Message) (order.Waiting, error) {
 	act, ok := m.Action()
 	if !ok {
 		return order.Waiting{}, errors.New("message carries no swarm action")
+	}
+	if s.byMembers() {
+		if _, _, err := inForm(m); err != nil {
+			return order.Waiting{}, err
+		}
 	}
 	size, err := entrySize(m)
 	if err != nil {
@@ -214,19 +219,25 @@ func (s *State) checkEntries(b Batch) error {
 	return nil
 }
 
-// entrySize is how long an entry is, which is bounded: a large one is sure of its turn only if it fits the share of a
-// batch that is kept for newcomers.
+// entrySize is how long an entry is with its text, which is bounded: a large one is sure of its turn only if it fits the
+// share of a batch that is kept for newcomers.
 func entrySize(m proto.Message) (int, error) {
 	c, err := proto.Canonical(m)
 	if err != nil {
 		return 0, err
 	}
-	most := order.MaxEntry
+	most, signed := order.MaxEntry, order.MaxSigned
 	if act, ok := m.Action(); ok && act.Kind == "member.join" {
 		most = order.MaxJoin
+	} else if ok && act.Kind == authorForked {
+		signed = order.MaxEntry
 	}
-	if len(c) > most {
-		return 0, fmt.Errorf("it is %d bytes long, and at most %d are allowed", len(c), most)
+	if len(c) > signed {
+		return 0, fmt.Errorf("without its text it is %d bytes long, and at most %d are allowed", len(c), signed)
 	}
-	return len(c), nil
+	size := len(c) + textSize(m)
+	if size > most {
+		return 0, fmt.Errorf("with its text it is %d bytes long, and at most %d are allowed", size, most)
+	}
+	return size, nil
 }

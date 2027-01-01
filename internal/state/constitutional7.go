@@ -133,8 +133,9 @@ func (s *State) openOK7(mem *Member, typ, value, rationale string, ev []int64, p
 		}
 		return false, nil
 	}
-	if _, err := s.personSigned(mem, s.ProposalSigStatement(mem.Principal, typ, value, rationale, ev, ps.Round),
-		ps); err != nil {
+	stmt := s.ProposalSigStatement(mem.Principal, typ, value, rationale, ev, ps.Round)
+	stmt.Text = s.textHash()
+	if _, err := s.personSigned(mem, stmt, ps); err != nil {
 		return false, err
 	}
 	return true, nil

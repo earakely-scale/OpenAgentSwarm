@@ -52,6 +52,8 @@ type Statement struct {
 	Type      string `json:"type,omitempty"`
 	Value     string `json:"value,omitempty"`
 	Rationale string `json:"rationale,omitempty"`
+	// Text is the hash of the text that a proposal.create names, where members hold the log.
+	Text string `json:"text,omitempty"`
 	// Evidence are the entries a proposal.create cites, by log index, in the order it names them.
 	Evidence []int64 `json:"evidence,omitempty"`
 	Choice   string  `json:"choice,omitempty"`

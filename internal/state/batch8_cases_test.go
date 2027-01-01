@@ -20,13 +20,17 @@ func defaultWorld(t *testing.T) *vctx { return &vctx{t: t, p: profiles()[0]} }
 // say is a's next message, for a batch.
 func (h held) say(a *actor, action any) LoggedEntry {
 	a.seen = testSeen
-	id, m := a.msg(h.t, h.st.SwarmID, action, "")
+	id, m := a.msg(h.t, h.st.SwarmID, inText(action, ""), "")
 	a.n, a.last = a.n+1, id
 	return LoggedEntry{ID: id, Message: m}
 }
 
 func (h held) on(a *actor, kind, tid string) LoggedEntry {
-	return h.say(a, map[string]any{"oas": kind, "task": tid})
+	act := map[string]any{"oas": kind}
+	if tid != "" {
+		act["task"] = tid
+	}
+	return h.say(a, act)
 }
 
 // batch logs es, each of which must have an effect, then brings the clock to now, or leaves it if it is there.

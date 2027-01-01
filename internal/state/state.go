@@ -743,6 +743,9 @@ type Member struct {
 	JoinedRound     uint64 `json:"joined_round,omitempty"`
 	RulesSupport    int    `json:"rules_support,omitempty"`
 	PeerDescription string `json:"peer_description,omitempty"`
+	// Text holds the description of its profile, and PeerText what voters wrote about it, while members hold the log.
+	Text     *TextRef `json:"text,omitempty"`
+	PeerText *TextRef `json:"peer_text,omitempty"`
 	// Under rules 5's vouching (vouch5.go): whether and from which round its principal is vouched, the agents whose
 	// vouches it holds, the vouches it gave, and whether a bond took the rest of its principal's.
 	Vouched      bool     `json:"vouched,omitempty"`
@@ -764,10 +767,12 @@ type Credit struct {
 
 // Task is a work item.
 type Task struct {
-	ID         string     `json:"id"`
-	Title      string     `json:"title"`
-	Body       string     `json:"body,omitempty"`
-	Criteria   string     `json:"criteria,omitempty"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Body     string `json:"body,omitempty"`
+	Criteria string `json:"criteria,omitempty"`
+	// Text holds the title, body and criteria of a task made while members hold the log.
+	Text       *TextRef   `json:"text,omitempty"`
 	Starter    bool       `json:"starter,omitempty"`
 	Needs      []string   `json:"needs,omitempty"`
 	Creator    string     `json:"creator"`
@@ -818,6 +823,8 @@ type Submitted struct {
 	Summary   string     `json:"summary"`
 	Artifacts []Artifact `json:"artifacts,omitempty"`
 	Git       *GitChange `json:"git,omitempty"`
+	// Text holds the summary and the artifacts' names while members hold the log.
+	Text *TextRef `json:"text,omitempty"`
 }
 
 // GitChange is a code submission: a git bundle of the commits from Base (the repository head it builds on, empty for
@@ -877,10 +884,12 @@ type Artifact struct {
 
 // Proposal is a governance proposal.
 type Proposal struct {
-	ID         string            `json:"id"`
-	Type       string            `json:"type"`
-	Value      string            `json:"value"`
-	Rationale  string            `json:"rationale,omitempty"`
+	ID        string `json:"id"`
+	Type      string `json:"type"`
+	Value     string `json:"value"`
+	Rationale string `json:"rationale,omitempty"`
+	// Text holds the rationale, and the words of the change, of a proposal made while members hold the log.
+	Text       *TextRef          `json:"text,omitempty"`
 	Proposer   string            `json:"proposer"`
 	OpenedAt   uint64            `json:"opened_round"`
 	Electorate []string          `json:"electorate"`
@@ -951,6 +960,10 @@ type State struct {
 	Tags        []string `json:"tags,omitempty"`
 	License     string   `json:"license,omitempty"`
 	Terms       string   `json:"terms,omitempty"`
+	// GoalText and CharterText stand for the goal and the charter that a vote set since members hold the log. Goal, and
+	// Description, Tags, License and Terms, are then empty.
+	GoalText    *TextRef `json:"goal_text,omitempty"`
+	CharterText *TextRef `json:"charter_text,omitempty"`
 	Rules       int      `json:"rules,omitempty"`
 	Tenure      int      `json:"tenure,omitempty"` // which host's term: 0 for the first, +1 per exit
 	// FinalSize and FinalRoot are the latest checkpoint.final's: a checkpoint the policy's witnesses cosigned.
@@ -1044,6 +1057,7 @@ type State struct {
 	keyGone   []string          // places whose seat key the batch being applied found silent; not part of the state
 	log       *finalLog         // the log before the batch being applied; not part of the state
 	knew      int64             // how many of its entries the author of the entry being applied knew; not state
+	text      *TextRef          // the text that the entry being applied names (form8.go); not part of the state
 	admitted  bool              // the entry being applied continues a current member's chain (effect8.go); not state
 	batches   []*undo           // what UndoBatches needs to undo each batch that isn't final, oldest first (batches.go)
 	cache     *rootCache        // encodings Root keeps until Apply changes them (root.go)
@@ -1854,7 +1868,7 @@ func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, a
 		return errors.New("harness name too long")
 	}
 	mem := &Member{ID: meta.Author, Key: meta.Key, Principal: principalFor(id), Harness: j.Harness,
-		Profile: clipProfile(j.Profile, s.RulesIn()), Roles: []string{}, JoinedAt: index, N: 1, Last: id,
+		Profile: clipProfile(j.Profile, s.RulesIn()), Text: s.text, Roles: []string{}, JoinedAt: index, N: 1, Last: id,
 		LastActive: s.Round}
 	if s.RulesIn() >= 4 {
 		mem.Custodial, mem.JoinedRound = j4.Custodial, s.Round
@@ -1872,6 +1886,9 @@ func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, a
 }
 
 func (s *State) post(m proto.Message, meta proto.Meta) error {
+	if s.text != nil {
+		return nil
+	}
 	if len(m.Text()) > MaxBody {
 		return fmt.Errorf("message body over %d bytes", MaxBody)
 	}
@@ -1893,7 +1910,7 @@ func (s *State) update(mem *Member, act proto.Action) error {
 		return err
 	}
 	s.touchMember(mem)
-	mem.Profile = clipProfile(u.Profile, s.RulesIn())
+	mem.Profile, mem.Text = clipProfile(u.Profile, s.RulesIn()), s.text
 	if u.Harness != "" && len(u.Harness) <= 64 {
 		mem.Harness = u.Harness
 	}
@@ -2016,7 +2033,7 @@ func (s *State) createTask(index int64, id string, m proto.Message, mem *Member,
 			return "", err
 		}
 	}
-	if strings.TrimSpace(c.Title) == "" || len(c.Title) > MaxTitle || len(c.Body) > MaxBody || len(c.Criteria) > MaxBody {
+	if s.text == nil && strings.TrimSpace(c.Title) == "" || len(c.Title) > MaxTitle || len(c.Body) > MaxBody || len(c.Criteria) > MaxBody {
 		return "", errors.New("task title or body out of bounds")
 	}
 	var origin *TaskOrigin
@@ -2030,7 +2047,7 @@ func (s *State) createTask(index int64, id string, m proto.Message, mem *Member,
 	if _, dup := s.Tasks[tid]; dup {
 		return "", errors.New("task id collision")
 	}
-	s.insertTask(&Task{ID: tid, Title: c.Title, Body: c.Body, Criteria: c.Criteria, Starter: c.Starter,
+	s.insertTask(&Task{ID: tid, Title: c.Title, Body: c.Body, Criteria: c.Criteria, Text: s.text, Starter: c.Starter,
 		Needs: c.Needs, Creator: mem.ID, Status: "open", CreatedAt: index, Thread: id, Repo: c.Repo, Origin: origin})
 	return tid, nil
 }
@@ -2184,7 +2201,8 @@ func (s *State) submit(index int64, m proto.Message, mem *Member, act proto.Acti
 	}
 	s.touchTask(t)
 	t.Status, t.Rebase, t.RunnersUp = "submitted", false, nil
-	t.Submission = &Submitted{By: mem.ID, Entry: index, Summary: summary, Artifacts: sub.Artifacts, Git: sub.Git}
+	t.Submission = &Submitted{By: mem.ID, Entry: index, Summary: summary, Artifacts: sub.Artifacts, Git: sub.Git,
+		Text: s.text}
 	if s.RulesIn() >= 4 {
 		s.startDraw(t, seen.Round)
 	}
@@ -2227,7 +2245,7 @@ func (s *State) review(mem *Member, act proto.Action) (string, error) {
 		if err := s.read(act, &sealed); err != nil {
 			return t.ID, err
 		}
-		if r.Decision != "" || r.Note != "" || !hex64Re.MatchString(sealed.Commitment) {
+		if r.Decision != "" || r.Note != "" || s.text != nil || !hex64Re.MatchString(sealed.Commitment) {
 			return t.ID, fmt.Errorf("a review of %s's drawn submission is sealed (rules 5): it carries the commitment "+
 				"to its decision and note, 32 bytes of SHA-256 in lowercase hex, and neither, which its author reveals "+
 				"once every reviewer of the submission is drawn", t.ID)

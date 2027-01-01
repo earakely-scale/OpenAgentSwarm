@@ -13,7 +13,7 @@ var testSeen = Head(1, [32]byte{1})
 // knowing is a's next message, which names seen as the head a knew.
 func (h held) knowing(a *actor, seen string, action any) LoggedEntry {
 	a.seen = seen
-	id, m := a.msg(h.t, h.st.SwarmID, action, "")
+	id, m := a.msg(h.t, h.st.SwarmID, inText(action, ""), "")
 	a.n, a.last = a.n+1, id
 	return LoggedEntry{ID: id, Message: m}
 }
