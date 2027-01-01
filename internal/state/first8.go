@@ -93,8 +93,6 @@ type Genesis8 struct {
 // Policy8 is the part of the voted rules that a swarm whose members hold its log has: no hosts, relays or witnesses.
 type Policy8 struct {
 	Voting       string            `json:"voting,omitempty"`
-	MinOpen      uint64            `json:"min_open_rounds,omitempty"`
-	MaxOpen      uint64            `json:"max_open_rounds,omitempty"`
 	Lease        uint64            `json:"lease_rounds,omitempty"`
 	Windows      map[string]Window `json:"windows,omitempty"`
 	Tenure       uint64            `json:"tenure_rounds,omitempty"`
@@ -264,8 +262,8 @@ func (g Genesis8) policy() Policy {
 	if g.Policy != nil {
 		q = *g.Policy
 	}
-	return Policy{Voting: cmp.Or(q.Voting, "earned"), MinOpen: orDefault(q.MinOpen, DefaultMinOpen),
-		MaxOpen: orDefault(q.MaxOpen, DefaultMaxOpen), Lease: orDefault(q.Lease, LeaseRounds), Windows: q.Windows,
+	return Policy{Voting: cmp.Or(q.Voting, "earned"), MinOpen: DefaultMinOpen,
+		MaxOpen: DefaultMaxOpen, Lease: orDefault(q.Lease, LeaseRounds), Windows: q.Windows,
 		Tenure: q.Tenure, Dormancy: q.Dormancy, SponsorEvery: q.SponsorEvery, GoalCooldown: q.GoalCooldown,
 		Extension: q.Extension, Reconfirm: q.Reconfirm, UpgradeLapse: q.UpgradeLapse, Beacon: q.Beacon,
 		Review: q.Review, Audit: q.Audit, Vouching: q.Vouching, Claims: q.Claims}
@@ -274,9 +272,6 @@ func (g Genesis8) policy() Policy {
 func checkPolicy8(p Policy) error {
 	if p.Voting != "earned" && p.Voting != "all" {
 		return fmt.Errorf("voting must be earned or all, not %q", p.Voting)
-	}
-	if p.MinOpen > p.MaxOpen {
-		return fmt.Errorf("a vote can't be open for at least %d rounds and at most %d", p.MinOpen, p.MaxOpen)
 	}
 	if err := checkGovPolicy(withoutFedWindows(p, rules8)); err != nil {
 		return err

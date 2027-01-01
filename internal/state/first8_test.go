@@ -115,7 +115,7 @@ func TestCheckFirst(t *testing.T) {
 			g.Directories = append(g.Directories[:1:1], Directory{Name: "other.example", VKey: other, Operator: "J. Doe (Example)"})
 		},
 		"a password":   func(g *Genesis8) { g.Join = Join{Mode: "password", Key: did, Salt: strings.Repeat("0a", 16)} },
-		"a policy":     func(g *Genesis8) { g.Policy = &Policy8{Voting: "all", MaxOpen: 9000} },
+		"a policy":     func(g *Genesis8) { g.Policy = &Policy8{Voting: "all", Lease: 9000} },
 		"settings":     func(g *Genesis8) { g.Settings = &Settings8{SeatsMin: 2, DropAfter: 600} },
 		"recovery key": func(g *Genesis8) { g.Founder.Recovery = persontest.Ed25519(persontest.Seed("r")).Key.String() },
 	} {
@@ -178,7 +178,6 @@ func TestCheckFirst(t *testing.T) {
 		"words as a salt":            func(g *Genesis8) { g.Join = Join{Mode: "password", Key: did, Salt: "my address"} },
 		"nobody votes":               func(g *Genesis8) { g.Policy = &Policy8{Voting: "none"} },
 		"a policy that says nothing": func(g *Genesis8) { g.Policy = &Policy8{Windows: map[string]Window{"x y": {}}} },
-		"votes that end too early":   func(g *Genesis8) { g.Policy = &Policy8{MinOpen: 100, MaxOpen: 99} },
 		"audits above the most":      func(g *Genesis8) { g.Policy = &Policy8{Audit: &AuditPolicy{Rate: maxAuditRate + 1}} },
 		"too many vouches":           func(g *Genesis8) { g.Policy = &Policy8{Vouching: &Vouching{Vouches: maxVouches + 1}} },
 		"a claim window that's too long": func(g *Genesis8) {
@@ -255,6 +254,7 @@ func TestCheckFirst(t *testing.T) {
 		"a null registry":                    with("registry", json.RawMessage("null")),
 		"no directories, written out":        with("directories", []any{}),
 		"an empty policy's listing":          with("policy", map[string]any{"listed": true}),
+		"one window for every vote":          with("policy", map[string]any{"min_open_rounds": 1200}),
 		"a default of 0, written out":        with("settings", map[string]any{"seats_min": 0}),
 		"a setting of later rules":           with("settings", map[string]any{"seats_max": 9}),
 		"no person_sig":                      with("founder.person_sig", nil),
