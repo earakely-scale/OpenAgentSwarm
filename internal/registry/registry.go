@@ -115,12 +115,15 @@ type FirstEntry struct {
 // Options configure a registry's writer.
 type Options struct {
 	// Read checks a swarm's first entry (its signature, its handle, its registry and the rest of its format) and
-	// reads it. Without it, every claim is refused.
+	// reads it: ReadFirst, as the swarm's members check it. Without it, every claim is refused.
 	Read func(entry []byte) (FirstEntry, error)
 	// Copy puts the whole records file, all n of its rows, somewhere off the machine that keeps old versions. A row's
 	// receipt is signed, and its row served, only once a copy holding the row is made, so no receipt names a row that a
 	// lost disk takes with it. Without Copy a receipt follows its row at once.
 	Copy func(records []byte, n int64) error
+	// Operator is who runs the registry, as its signed description says at /description. Without it the registry
+	// describes nothing, and oas create takes it as no directory.
+	Operator string
 }
 
 // Registry writes the list. One process writes a registry's folder at a time: Open takes a lock on it.
@@ -230,6 +233,16 @@ func Open(dir, name string, signer *tlog.Signer, opts Options) (*Registry, error
 	}
 	if _, err := os.Stat(filepath.Join(dir, checkpointFile)); errors.Is(err, os.ErrNotExist) {
 		if err := r.writeCheckpoint(r.published); err != nil {
+			r.Close()
+			return nil, err
+		}
+	}
+	if opts.Operator != "" {
+		d, err := describe(signer, opts.Operator)
+		if err == nil {
+			err = durable.WriteFile(filepath.Join(dir, descriptionFile), d, 0o644)
+		}
+		if err != nil {
 			r.Close()
 			return nil, err
 		}

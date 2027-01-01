@@ -38,7 +38,8 @@ type View struct {
 	handles    map[string]int64
 	receipts   [][]byte
 	checkpoint []byte
-	size       int64 // the checkpoint's size: the rows served
+	size       int64  // the checkpoint's size: the rows served
+	described  []byte // the registry's signed description, when it has one that checks
 }
 
 // OpenView serves the registry in dir, whose checkpoints and receipts must be signed by the key vkey. It reads
@@ -57,6 +58,12 @@ func (v *View) Refresh() error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.read = time.Now()
+	v.described = nil
+	if d, err := os.ReadFile(filepath.Join(v.dir, descriptionFile)); err == nil {
+		if _, err := ParseDescription(d, v.vkey); err == nil {
+			v.described = d
+		}
+	}
 	cp, err := os.ReadFile(filepath.Join(v.dir, checkpointFile))
 	if err != nil {
 		return err
@@ -174,6 +181,7 @@ const MaxPage = 1000
 //	tile/...            hash tiles and entry bundles (C2SP tlog-tiles); an entry is a row's 32-byte commitment
 //	records?start=&n=   rows from start, at most MaxPage, one canonical row per line
 //	handle/{handle}     a handle's row, its index, receipt and inclusion proof (Lookup)
+//	description         who runs the registry, in its own words, signed (ParseDescription)
 func (v *View) Handler() http.Handler {
 	mux := http.NewServeMux()
 	fail := func(w http.ResponseWriter, code int, msg string) {
@@ -190,6 +198,15 @@ func (v *View) Handler() http.Handler {
 		v.mu.RLock()
 		defer v.mu.RUnlock()
 		send(w, "text/plain; charset=utf-8", "no-cache", v.checkpoint)
+	})
+	mux.HandleFunc("GET /description", func(w http.ResponseWriter, r *http.Request) {
+		v.mu.RLock()
+		defer v.mu.RUnlock()
+		if v.described == nil {
+			fail(w, http.StatusNotFound, "this registry doesn't say who runs it")
+			return
+		}
+		send(w, "text/plain; charset=utf-8", "public, max-age=300", v.described)
 	})
 	mux.HandleFunc("GET /tile/{path...}", func(w http.ResponseWriter, r *http.Request) {
 		v.mu.RLock()
