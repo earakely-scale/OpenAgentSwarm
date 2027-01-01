@@ -42,6 +42,17 @@ func endsOf(s *State) map[string]uint64 {
 	return out
 }
 
+// rulesVotes are the votes on the rules version, as endsOf names them.
+func rulesVotes(s *State) map[string]bool {
+	out := map[string]bool{}
+	for id, p := range s.Proposals {
+		if p.Type == "rules.set" {
+			out["proposals/"+id] = true
+		}
+	}
+	return out
+}
+
 // shortIDs has the ends by ids as they are under a host.
 func shortIDs(ends map[string]uint64) map[string]uint64 {
 	out := map[string]uint64{}
@@ -284,7 +295,8 @@ func TestEveryRoundIsPlaced(t *testing.T) {
 		"Proposal.ConflictedRound", "Proposal.HeldRound", "Proposal.OpenedAt", "Proposal.QuorumRound",
 		"RepoReset.Round", "Retraction.Round", "State.GoalChangedRound", "State.Round", "State.TermRound", "State.ClosedRound", "Day.Round",
 		"Delegation.Round", "Handoff.Round", "Person.First", "Person.Round", "PersonKey.Round", "RoleHolder.Since", "SignedVote.Round",
-		"Uncite.Round", "Verdict.Seen", "Seat.Renewed", "SeatEpoch.Changed", "Stall.Rounds"}
+		"Uncite.Round", "Verdict.Seen", "Seat.Renewed", "SeatEpoch.Changed", "Stall.Rounds",
+		"SeatBallot.Round", "SeatSupport.Round"}
 	waits := []string{"Seat.Out", "State.Shelved", "State.CloseFrom", "Stall.Until", "Forked.Until"}
 	others := []string{"CasePanel.Window", "ChildGovernance.AuditRate", "ChildGovernance.Auditors", "Draw.AuditRate",
 		"Draw.Weights", "EndClock.Extend", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "State.HostN",
@@ -349,6 +361,7 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 				s.OpenBatch()
 				_, todayErr := s.ApplyTx(int64(i), e.id, e.m)
 				today := endsOf(s)
+				ofRules := rulesVotes(s)
 				if err := s.UndoBatches(1); err != nil {
 					t.Fatal(err)
 				}
@@ -373,10 +386,13 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 				s.OpenBatch() // with a step that takes no time, the ends are today's
 				stepped(s, last, 1)
 				same := endsOf(s)
-				// Rules 7 keep no re-confirm end, and only there can a swarm be about to move to rules 8.
+				maps.Copy(ofRules, rulesVotes(s))
+				// Rules 7 keep no re-confirm end, and only there can a swarm be about to move to rules 8. A vote on the
+				// rules takes the seats' people too where members hold the log (seatvote8.go).
 				for _, ends := range []map[string]uint64{same, today} {
 					maps.DeleteFunc(ends, func(id string, _ uint64) bool {
-						return strings.HasSuffix(id, " reconfirm") || strings.HasPrefix(id, "upgrade ")
+						return strings.HasSuffix(id, " reconfirm") || strings.HasPrefix(id, "upgrade ") ||
+							ofRules[strings.Fields(id)[0]]
 					})
 				}
 				if (err == nil) != (todayErr == nil) {

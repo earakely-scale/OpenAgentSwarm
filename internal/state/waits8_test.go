@@ -291,6 +291,12 @@ func TestWaits(t *testing.T) {
 			t.Errorf("%s's %s: %+v", c.by.id, c.kind, w)
 		}
 	}
+	e := h.say(h.m[0], map[string]any{"oas": "vote.cast", "proposal": "p-1"})
+	s.Proposals["p-1"] = &Proposal{ID: "p-1", Seats: &SeatVote{Held: []string{s.Members[h.m[0].id].Principal}}}
+	if w, err := s.Waits(e.ID, e.Message); err != nil || !w.Urgent {
+		t.Errorf("a ballot in a seat vote: %+v, %v", w, err)
+	}
+	delete(s.Proposals, "p-1")
 	if n := s.NextN(h.m[1].id); n != h.m[1].n+1 {
 		t.Errorf("the next place of %s is %d", h.m[1].id, n)
 	}

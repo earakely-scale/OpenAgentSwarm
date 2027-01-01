@@ -137,6 +137,9 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	if !s.byMembers() {
 		return res, errors.New("the swarm's members don't hold its log, so it has no batches")
 	}
+	if s.RulesIn() > s.Supports() {
+		return res, &NewerRules{Rules: s.RulesIn(), Supported: s.Supports()}
+	}
 	if b.Ends < 0 || b.Ends > maxEnds || b.Unclosed && b.Ends != 0 {
 		return res, fmt.Errorf("a batch closes at most %d ends, or says that it closes none", maxEnds)
 	}
@@ -200,6 +203,13 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	if res.Ended, err = s.settleSeats(b.Notes, len(b.Steps) > 0, s.Day != day); err != nil {
 		s.rollback()
 		return res, err
+	}
+	if res.Ended {
+		s.countSeated()
+		s.startPlan()
+	}
+	if s.Day != day {
+		s.startRules()
 	}
 	s.commit()
 	return res, nil

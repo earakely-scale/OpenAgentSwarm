@@ -1164,6 +1164,13 @@ func (s *State) changedLeaves(p *Proposal) []string {
 
 func (s *State) propose4(index int64, id string, mem *Member, typ, value, rationale, reconfirms string,
 	ps *person.PersonSig, ev []int64) (string, error) {
+	if typ == seatsSet && s.byMembers() {
+		return s.proposeSeats(index, id, mem, value, rationale, reconfirms, ps)
+	}
+	ofRules := typ == "rules.set" && s.byMembers()
+	if ofRules && reconfirms != "" {
+		return "", errors.New("a rules.set takes no re-confirm where members hold the log: propose it again")
+	}
 	givesUp := s.givesUpAudit(mem, typ, value, reconfirms)
 	if !s.canLead(mem) && !s.jurorFiles(mem, typ) && !givesUp {
 		return "", errors.New("proposing needs " + s.earnHint())
@@ -1252,6 +1259,10 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 			p.SubjectSeat = s.subjectSeat(subject)
 		} else {
 			p.Electorate, p.Dormant, p.Third = s.electorate4(seatType(typ, rule), subject, p.MinRound)
+		}
+		if ofRules { // decided once, at its close
+			p.Seats, p.MaxRound = s.openSeatVote(), max(p.MaxRound, satAdd(s.Round, seatVoteRounds))
+			p.MinRound = p.MaxRound
 		}
 	}
 	if s.RulesIn() >= 7 {
@@ -1430,6 +1441,20 @@ func passes4(rule string, yes, no, n int) bool {
 
 // decide4 says whether a rules-4 proposal passes or fails now, or neither.
 func (s *State) decide4(p *Proposal) string {
+	switch {
+	case p.Seats != nil:
+		if !s.reached(p.MaxRound) || p.extending() {
+			return ""
+		}
+		if !s.SeatTally(p).passes() {
+			return "fail"
+		}
+		if p.Rule == ruleSeats {
+			return "pass"
+		}
+	case p.Type == "rules.set" && s.byMembers():
+		return "fail" // opened under a host, without the people's vote that a change of the rules takes here
+	}
 	switch p.Rule {
 	case rulePeople:
 		return s.decide7(p)
@@ -1537,7 +1562,7 @@ func (s *State) closePass4(at int64) (unbound bool) {
 			endPanel(p)
 			aside := s.aside(p)
 			yes, no, abstain, _ := p.tally(aside)
-			p.Status, p.Result = "rejected", fmt.Sprintf("yes %d, no %d", yes, no)
+			p.Status, p.Result = "rejected", s.outcome(p, yes, no)
 			// A case its seats didn't answer is unheard, not dismissed: no side reached Q(N) at max_round.
 			if _, n := s.caseN(p); p.Adjudicator != "" && s.reached(p.MaxRound) && max(yes, no) < Quorum(n) {
 				p.Unheard = true
@@ -1563,8 +1588,15 @@ func (s *State) applyProposal4(p *Proposal) {
 		s.conflicted(p)
 		return
 	}
-	conflict := ""
+	conflict, outcome := "", s.outcome(p, yes, no)
 	switch p.Type {
+	case seatsSet:
+		c, _ := parseSeatsChange(p.Value)
+		if next, err := s.seatPlan(c); err != nil { // other votes changed the rest meanwhile
+			conflict = err.Error()
+		} else {
+			s.Planned = &next
+		}
 	case "goal.set":
 		s.Goal, s.GoalText = p.Value, p.Text
 		s.GoalVersion++
@@ -1750,8 +1782,19 @@ func (s *State) applyProposal4(p *Proposal) {
 	case p.Rule == ruleLazy && !s.reached(p.MaxRound):
 		p.Status, p.Result = "provisional", fmt.Sprintf("applied; final at round %d unless someone objects", p.MaxRound)
 	default:
-		p.Status, p.Result = "applied", fmt.Sprintf("yes %d, no %d", yes, no)
+		p.Status, p.Result = "applied", outcome
 	}
+}
+
+// outcome says how the votes on p stand.
+func (s *State) outcome(p *Proposal, yes, no int) string {
+	switch {
+	case p.Seats == nil:
+		return fmt.Sprintf("yes %d, no %d", yes, no)
+	case p.Rule == ruleSeats:
+		return s.SeatTally(p).String()
+	}
+	return fmt.Sprintf("yes %d, no %d; %v", yes, no, s.SeatTally(p))
 }
 
 // grantVote applies a passed voter grant: the first voter who said yes and may sponsor now sponsors the member, and
@@ -2045,13 +2088,17 @@ func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, erro
 // support records the newest rules version the author's bridge applies (rules 4).
 func (s *State) support(mem *Member, act proto.Action) error {
 	var r struct {
-		Version int `json:"version"`
+		Version int       `json:"version"`
+		Seat    *seatSays `json:"seat"`
 	}
 	if err := s.read(act, &r); err != nil {
 		return err
 	}
 	if r.Version <= s.RulesIn() || r.Version > 1<<20 {
 		return fmt.Errorf("support names a rules version above the swarm's %d", s.RulesIn())
+	}
+	if r.Seat != nil && s.byMembers() {
+		return s.seatSupport(r.Version, *r.Seat)
 	}
 	s.touchMember(mem)
 	mem.RulesSupport = r.Version
@@ -2096,7 +2143,7 @@ func (s *State) activate() {
 		s.Upgrade = nil
 		return
 	}
-	if !s.reached(s.Upgrade.Round) {
+	if s.byMembers() || !s.reached(s.Upgrade.Round) { // members start it at a daily boundary (startRules)
 		return
 	}
 	if yes, of := s.UpgradeSupport(); 2*yes > of {

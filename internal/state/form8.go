@@ -118,7 +118,8 @@ var forms = map[string]fields{
 		"person_sig": signedAt, "evidence": cited},
 	"vote.cast":        {"proposal": aRef, "choice": aWord, "person_sig": signedAt},
 	"proposal.contest": {"proposal": aRef},
-	"rules.support":    {"version": aNumber},
+	"rules.support": {"version": aNumber, "seat": fields{"proposal": aRef, "place": aRef, "on": aFlag, "round": aNumber,
+		"sig": aSig}.object},
 	// The rules don't read these, but bridges do.
 	"member.report": {"subject": aRef, "kind": aWord, "evidence": listOf(10, aHash)},
 	"audit.check": onTask(fields{"repo": aName, "step": aNumber, "base": aCommit, "head": aCommit, "exit": aNumber,
@@ -154,6 +155,7 @@ var plainForms = map[string]check{
 	"role.revoke":    valueOf[RoleGrant],
 	"member.remove":  aRef,
 	"policy.set":     valueOf[policyChange6],
+	seatsSet:         seatsValue,
 	"rules.set":      written(`[0-9]{1,6}(?:@[0-9]{1,16})?`),
 	"repo.reset":     written(`[a-z0-9-]{1,41}@[0-9]{1,16}`),
 	"person.unbind":  aRef,
