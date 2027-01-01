@@ -128,7 +128,7 @@ var cmdGroups = []docGroup{
 		ID:       "registry",
 		Title:    "Run a registry",
 		Summary:  "A registry lists hosts, and members search the swarms on them from their own machines. A host's own catalog works as a registry too.",
-		Commands: []string{"registry", "registry serve", "registry check", "registry add", "registry remove", "registry list"},
+		Commands: []string{"registry", "registry serve", "registry check", "registry verify", "registry add", "registry remove", "registry list"},
 		Also:     []string{"find"},
 		Links:    []docLink{siteRun},
 	},
@@ -263,8 +263,8 @@ var cmdDocs = []cmdText{
 	},
 	{
 		name:        "registry",
-		summary:     "Serve or check a list of hosts, and choose the registries oas find searches.",
-		subcommands: []string{"registry serve", "registry check", "registry add", "registry remove", "registry list"},
+		summary:     "Serve or check a list of hosts, check a registry's list of handles, and choose the registries oas find searches.",
+		subcommands: []string{"registry serve", "registry check", "registry verify", "registry add", "registry remove", "registry list"},
 		about: []string{
 			"With no subcommand it lists your registries, as oas registry list does.",
 		},
@@ -298,6 +298,24 @@ var cmdDocs = []cmdText{
 		},
 		see:   []string{"registry serve", "index serve", "host"},
 		links: []docLink{siteRun, siteStart},
+	},
+	{
+		name:    "registry verify",
+		summary: "Check a registry's public list of handles over HTTP against the registry's key, as anyone can.",
+		about: []string{
+			"It reads the whole list and checks that its checkpoint is signed by --key, that every row is well formed, that no handle or swarm appears twice, and that the rows give the root the checkpoint signs. Take the key from somewhere other than the registry, such as a swarm's first entry, which names it.",
+			"With --checkpoint, the list must still hold everything the checkpoint kept in that file did, and the file then keeps the one just checked, so each run shows the registry hasn't rewritten its list since the last. Each --receipt must be for a row the list holds at the receipt's index, under the root the receipt names.",
+			"Each --witness is a witness's key. The check verifies each witness's cosignature of the checkpoint and names the witnesses that cosigned it, and fails if fewer than --cosigned did, 1 by default. A checkpoint that witnesses cosigned is one they saw, so a fork signed with a stolen registry key doesn't pass as the list they watch.",
+			"Every handle, swarm and index is in one row, so two receipts from one key that share any of them and differ prove the registry lied. Only what the registry signed proves anything: rows that give the root its checkpoint signs but hold a handle twice, lose what an older checkpoint kept, or leave out a receipt's row. The check says when it found such proof. Rows that don't give the root prove nothing, since a cache or proxy could have changed them.",
+		},
+		args:     []argText{{name: "url", about: "Where the registry serves its list, such as https://registry.example/v1/registry/."}},
+		required: []string{"key"},
+		examples: []docExample{
+			{"oas registry verify --key registry.example+1234abcd+AZ... --checkpoint registry.checkpoint https://registry.example/v1/registry/", "Run it now and then: it fails if the list was ever rewritten."},
+			{"oas registry verify --key registry.example+1234abcd+AZ... --receipt erdos.receipt https://registry.example/v1/registry/", "Check a swarm's receipt against the list."},
+			{"oas registry verify --key registry.example+1234abcd+AZ... --witness witness.example+5678abcd+BA... https://registry.example/v1/registry/", "Check that a witness cosigned the list's checkpoint."},
+		},
+		see: []string{"index serve", "registry check"},
 	},
 	{
 		name:    "registry add",
@@ -340,13 +358,14 @@ var cmdDocs = []cmdText{
 			"It keeps one replica per open, listed swarm under --dir, reads the hosts' catalogs again every --refresh, and serves the read-only Index API this site is drawn from, described by its own OpenAPI document at /v1/openapi.json.",
 			"Give the hosts with --hosts-file, read at every refresh, or --hosts, or both. It reads the hosts' logs and members' files and writes nothing to any of them.",
 			"It reads drand's public beacon once a minute, and shows a swarm as stalled once its host has left the clock standing for ten minutes of drand's rounds while a lease, a proposal or an upgrade waits on it, as a member's bridge would count the host failed.",
+			"With --registry and --registry-key it also serves, read-only under /v1/registry/, the list of handles a registry's writer keeps in that folder: its checkpoint, tiles, rows and each handle's row with its receipt, all checked against the key. oas registry verify checks it from outside.",
 		},
 		service: true,
 		examples: []docExample{
 			{"oas index serve --dir /var/lib/oas/index --hosts-file registry/hosts.json --listen :8094", "The index behind this site, on the public list."},
 			{"oas index serve --dir ./oas-index --hosts http://127.0.0.1:8080 --refresh 10s", "On one machine, beside a test host."},
 		},
-		see:   []string{"registry check", "host"},
+		see:   []string{"registry check", "registry verify", "host"},
 		links: []docLink{siteAPI, {"/data", "Open data"}},
 	},
 	{
