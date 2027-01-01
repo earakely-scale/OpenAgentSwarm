@@ -1155,3 +1155,26 @@ func TestParseReceiptWantsTheKeysOwnRegistry(t *testing.T) {
 		t.Fatal("a receipt for another registry's list, signed by this one's key, was taken")
 	}
 }
+
+// TestOutsideCheckTellsAMismatchFromAnEntryNotHad: a first entry that doesn't match its row is proof, since it hashes to
+// the swarm id; one the checker couldn't get proves nothing.
+func TestOutsideCheckTellsAMismatchFromAnEntryNotHad(t *testing.T) {
+	dir := t.TempDir()
+	r := openTest(t, dir)
+	if _, err := r.Claim(testEntry(t, "alpha", "a"), nil); err != nil {
+		t.Fatal(err)
+	}
+	_, base := serve(t, dir)
+	check := func(row func(Record) error) error {
+		_, err := Check(context.Background(), http.DefaultClient, base, testSigner(t, testName).VKey,
+			CheckOptions{Row: row})
+		return err
+	}
+	if err := check(func(Record) error { return fmt.Errorf("the swarm's host: %w", ErrUnchecked) }); err == nil ||
+		errors.Is(err, ErrLied) {
+		t.Fatalf("an entry the checker couldn't get: %v, want an error that isn't ErrLied", err)
+	}
+	if err := check(func(Record) error { return errors.New("the entry names @beta") }); !errors.Is(err, ErrLied) {
+		t.Fatalf("an entry naming another handle: %v, want ErrLied", err)
+	}
+}

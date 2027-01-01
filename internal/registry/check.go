@@ -18,7 +18,8 @@ type CheckOptions struct {
 	Older []byte
 	// Receipts are receipts the registry gave, each of whose rows its list must hold at the receipt's index.
 	Receipts [][]byte
-	// Row checks a claimed row against its swarm's first entry, where the checker can get one.
+	// Row checks a claimed row against its swarm's first entry. The entry hashes to the swarm id, so a row it doesn't
+	// match is proof; Row returns an error wrapping ErrUnchecked when it can't get or read the entry, which proves nothing.
 	Row func(Record) error
 	// Witnesses are keys of witnesses whose cosignatures of the checkpoint the check verifies and reports.
 	Witnesses []string
@@ -39,6 +40,9 @@ type Report struct {
 // ErrLied marks what Check found that proves the registry lied. It rests only on what the registry signed: its
 // checkpoints, its receipts, and rows that give a checkpoint's root.
 var ErrLied = errors.New("proof the registry lied")
+
+// ErrUnchecked marks a row CheckOptions.Row couldn't check, as when the swarm's first entry can't be had.
+var ErrUnchecked = errors.New("not checked")
 
 func lied(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrLied}, a...)...)
@@ -134,7 +138,9 @@ func Check(ctx context.Context, c *http.Client, base, vkey string, o CheckOption
 			return nil, lied("row %d gives the swarm %s a second handle", i, row.Swarm)
 		}
 		if row.From == FromClaim && o.Row != nil {
-			if err := o.Row(row); err != nil {
+			if err := o.Row(row); errors.Is(err, ErrUnchecked) {
+				return nil, fmt.Errorf("row %d, @%s: %w", i, row.Handle, err)
+			} else if err != nil {
 				return nil, lied("row %d, @%s: %v", i, row.Handle, err)
 			}
 		}
