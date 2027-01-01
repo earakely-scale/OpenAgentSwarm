@@ -107,6 +107,7 @@ func (g *gen) randomDuty() {
 			}
 		}
 	case 3:
+		g.progress()
 		for _, t := range g.st.SortedTasks() {
 			if t.Status == "submitted" && t.Draw != nil {
 				for _, a := range t.Draw.Drawn {
@@ -246,9 +247,11 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 			fail("it closed what it must leave")
 		case b.Ends != 0 && s.ClosedRound < last:
 			if !s.CloseDue() || s.ClosedRound == closed {
-				fail("it closed up to round %d of %d and leaves nothing to close", s.ClosedRound, last)
+				fail("it closed up to round %d of %d and says that it finished", s.ClosedRound, last)
 			}
 			did["partly"]++
+		case b.Unclosed && !s.CloseDue():
+			fail("it leaves closing out, and says that it finished")
 		case !b.Unclosed && s.ClosedRound != last:
 			fail("it closed up to round %d, not %d", s.ClosedRound, last)
 		}

@@ -970,9 +970,10 @@ type State struct {
 	Proposals map[string]*Proposal `json:"proposals"`
 	Round     uint64               `json:"round"`
 	// Under rules 8 once the members hold the log (batch8.go): that they do, the round up to which ends have been closed,
-	// the newest daily boundary, and whether an entry was ordered since it.
+	// whether the last batch left closing unfinished, the newest daily boundary, and whether an entry was ordered since it.
 	MemberHeld  bool   `json:"member_held,omitempty"`
 	ClosedRound uint64 `json:"closed_round,omitempty"`
+	Closing     bool   `json:"closing,omitempty"`
 	Day         *Day   `json:"day,omitempty"`
 	Ordered     bool   `json:"ordered,omitempty"`
 	// And who signs its batches (seats8.go): each person's place by principal, the epoch, and the settings if not the
