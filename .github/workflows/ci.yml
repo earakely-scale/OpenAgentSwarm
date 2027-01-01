@@ -192,7 +192,10 @@ jobs:
       - name: the signing program, installed
         # As a person installs it, with the system's own service manager.
         if: contains(matrix.run, 'release')
-        run: bash scripts/signer-smoke.sh ./oas
+        # The Linux runners leave /opt open to every user, which the installer rightly refuses.
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo chown root:root /opt && sudo chmod 755 /opt; fi
+          bash scripts/signer-smoke.sh ./oas
       - name: shared repositories
         if: contains(matrix.run, 'release')
         run: bash scripts/repo-smoke.sh ./oas

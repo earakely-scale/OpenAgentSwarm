@@ -75,8 +75,20 @@ func newRotateRig(t *testing.T, password bool) *rotateRig {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	var err error
-	h, err = host.New(host.Config{Dir: t.TempDir(), Name: "test-host", URL: srv.URL, Key: proto.NewKey(),
+	// A new swarm's first tick runs by itself, and may still be writing when a short test ends.
+	hostDir, err := os.MkdirTemp("", "oas-rotate-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for range 100 {
+			if os.RemoveAll(hostDir) == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
+	h, err = host.New(host.Config{Dir: hostDir, Name: "test-host", URL: srv.URL, Key: proto.NewKey(),
 		DrandURL: drand.URL, AllowCreate: true, DisableTicks: true})
 	if err != nil {
 		t.Fatal(err)
