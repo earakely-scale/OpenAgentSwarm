@@ -2,6 +2,7 @@ package state
 
 import (
 	"maps"
+	"math"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -346,7 +347,7 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 					if eff.Kind == "task.renew" {
 						renewed = eff.Task
 					}
-					s.closeEnds(int64(i) + 1) // rules 7 close with each entry, batches after their last
+					s.closeEnds(int64(i)+1, math.MaxInt) // rules 7 close with each entry, batches after their last
 					s.markFresh(renewed)
 					s.commit()
 				}

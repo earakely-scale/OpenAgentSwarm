@@ -133,7 +133,7 @@ func TestBatchesOnRandomLogs(t *testing.T) {
 	})
 	t.Log(did)
 	for _, what := range slices.Sorted(maps.Keys(map[string]bool{"review": true, "claim": true, "panel": true, "audit": true,
-		"assigned": true, "refused": true, "effective": true})) {
+		"assigned": true, "refused": true, "effective": true, "parts": true, "partly": true})) {
 		if !raceEnabled && did[what] == 0 {
 			t.Errorf("no log had %s", what)
 		}
@@ -183,6 +183,32 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 				fail("after a refused batch %s", d)
 			}
 		}
+		if _, err := s.ApplyBatch(s.Entries, Batch{Entries: b.Entries}); err != nil {
+			fail("%v", err)
+		}
+		if s.CloseDue() {
+			fail("fewer than %d ends weren't closed at once", maxEnds)
+		}
+		whole := viewOf(s)
+		if err := s.UndoBatches(1); err != nil {
+			fail("%v", err)
+		}
+		parts := 0
+		for es := b.Entries; parts == 0 || s.CloseDue(); parts++ {
+			if _, err := s.ApplyBatch(s.Entries, Batch{Entries: es, Ends: 1}); err != nil {
+				fail("%v", err)
+			}
+			es = nil
+		}
+		if d := whole.diff(viewOf(s)); d != "" {
+			fail("closed in %d parts, %s", parts, d)
+		}
+		if err := s.UndoBatches(parts); err != nil {
+			fail("%v", err)
+		}
+		if parts > 1 {
+			did["parts"]++
+		}
 		res, err := s.ApplyBatch(s.Entries, b)
 		if err != nil {
 			fail("%v", err)
@@ -210,6 +236,11 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 		switch {
 		case b.Unclosed && s.ClosedRound != closed:
 			fail("it closed what it must leave")
+		case b.Ends != 0 && s.ClosedRound < last:
+			if !s.CloseDue() || s.ClosedRound == closed {
+				fail("it closed up to round %d of %d and leaves nothing to close", s.ClosedRound, last)
+			}
+			did["partly"]++
 		case !b.Unclosed && s.ClosedRound != last:
 			fail("it closed up to round %d, not %d", s.ClosedRound, last)
 		}
@@ -251,6 +282,9 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 			fail("%v", err)
 		}
 		b := Batch{Entries: g.batch, Unclosed: r.IntN(10) == 0}
+		if !b.Unclosed && r.IntN(4) == 0 {
+			b.Ends = 1 + r.IntN(2)
+		}
 		g.batch = nil
 		if _, err := s.ApplyBatch(s.Entries, b); err != nil { // steps go by what the entries and the close leave
 			fail("%v", err)
