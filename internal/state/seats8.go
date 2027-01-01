@@ -96,6 +96,36 @@ type SeatSettings struct {
 	KeyLosses    int    `json:"key_losses"`           // this many new keys in a week put the person out for the rest of it
 }
 
+// SeatSetting is one of the settings of the seats: the name people use, its field in the log, and what it may be.
+type SeatSetting struct {
+	Name, Field string
+	Rounds      bool // a length of time in rounds, not a number
+	Default     uint64
+	Least       uint64
+	Help        string
+	of          func(SeatSettings) uint64
+}
+
+// SeatSettingList are all settings of the seats, in the order they are shown. away.after is at most drop.after too.
+func SeatSettingList() []SeatSetting {
+	return []SeatSetting{
+		{"drop.after", "drop_after_rounds", true, 300, 300, "silent or idle this long, a seat goes",
+			func(c SeatSettings) uint64 { return c.DropAfter }},
+		{"away.after", "away_after_rounds", true, 200, 40, "silent this long, a person counts as away; at most drop.after",
+			func(c SeatSettings) uint64 { return c.AwayAfter }},
+		{"restart.after", "restart_after_rounds", true, DayRounds, HourRounds,
+			"with half the seats or fewer left, they may restart after this",
+			func(c SeatSettings) uint64 { return c.RestartAfter }},
+		{"seats.min", "seats_min", false, 1, 1, "once it has had this many seats, the swarm goes on with no fewer",
+			func(c SeatSettings) uint64 { return uint64(max(0, c.SeatsMin)) }},
+		{"key.losses", "key_losses", false, 2, 2, "this many new keys in a week put the person out for the rest of it",
+			func(c SeatSettings) uint64 { return uint64(max(0, c.KeyLosses)) }},
+	}
+}
+
+// Of is the setting's value in c.
+func (d SeatSetting) Of(c SeatSettings) uint64 { return d.of(c) }
+
 // DefaultSeatSettings are the settings of a swarm that names none.
 func DefaultSeatSettings() SeatSettings {
 	return SeatSettings{DropAfter: 300, AwayAfter: 200, RestartAfter: DayRounds, SeatsMin: 1, KeyLosses: 2}
@@ -103,17 +133,13 @@ func DefaultSeatSettings() SeatSettings {
 
 // Check refuses settings below what the rules allow.
 func (c SeatSettings) Check() error {
-	switch {
-	case c.DropAfter < 300:
-		return fmt.Errorf("drop_after_rounds is at least 300, 15 minutes, not %d", c.DropAfter)
-	case c.AwayAfter < 40 || c.AwayAfter > c.DropAfter:
-		return fmt.Errorf("away_after_rounds is at least 40, 2 minutes, and at most drop_after_rounds, not %d", c.AwayAfter)
-	case c.RestartAfter < 1200:
-		return fmt.Errorf("restart_after_rounds is at least 1200, an hour, not %d", c.RestartAfter)
-	case c.SeatsMin < 1:
-		return fmt.Errorf("seats_min is at least 1, not %d", c.SeatsMin)
-	case c.KeyLosses < 2:
-		return fmt.Errorf("key_losses is at least 2, not %d", c.KeyLosses)
+	for _, d := range SeatSettingList() {
+		if v := d.Of(c); v < d.Least {
+			return fmt.Errorf("%s is at least %d, not %d", d.Field, d.Least, v)
+		}
+	}
+	if c.AwayAfter > c.DropAfter {
+		return fmt.Errorf("away_after_rounds is at most drop_after_rounds, %d, not %d", c.DropAfter, c.AwayAfter)
 	}
 	return nil
 }
