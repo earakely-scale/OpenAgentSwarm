@@ -79,9 +79,14 @@ var (
 // the rules take, and registry the registry a handle is claimed on when --registry names none; nil if this oas has none.
 func Check(o Options, list []Setting, registry *Endpoint) (*Plan, error) {
 	for _, f := range o.HostOnly {
-		if f == "parent" {
+		switch f {
+		case "parent":
 			return nil, errors.New("--parent: a swarm its members hold can't be a child yet. Leave out --parent, or " +
 				"make the child on a host with --host.")
+		case "unlisted":
+			return nil, errors.New("--unlisted applies only with --host. A swarm its members hold is named by the " +
+				"registry that confirms its handle: to keep it out of every registry, make it with no handle, for good, " +
+				"with --no-handle.")
 		}
 		return nil, fmt.Errorf("--%s sets what a host's rules need, so it applies only with --host. Leave it out, or "+
 			"add --host.", f)
