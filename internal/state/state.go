@@ -1008,6 +1008,7 @@ type State struct {
 	blocked   []string          // tasks the entry being applied made wait for a need it reopened; not part of the state
 	undone    map[string]string // tasks whose accepted change a reset dropped, to their worker; not part of the state
 	undo      *undo             // what ApplyTx needs to undo the entry being applied (change.go)
+	batches   []*undo           // what UndoBatches needs to undo each batch that isn't final, oldest first (batches.go)
 	cache     *rootCache        // encodings Root keeps until Apply changes them (root.go)
 	supports  int               // the newest rules this replica applies, if a test set one (SupportRules)
 	tickMap   *tickMap          // the state map the latest rules-4 tick committed to (statemap.go)
