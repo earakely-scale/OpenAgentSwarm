@@ -280,11 +280,17 @@ func TestGovernanceReplayTakesTheReplicasCheckedTicks(t *testing.T) {
 	if !g.settled.Load() {
 		t.Fatal("the replay didn't reach the replica's head")
 	}
+	// The host reads drand once a beacon period, so ticks a second apart can share a round, and so its signature: a tick
+	// at the latest tick's round is checked with it.
 	ticks := ticksOf(b)
+	last := ticks[len(ticks)-1].Round
+	if ticks[0].Round == last {
+		t.Fatalf("every tick is at round %d, so none shows the replay taking a tick as checked", last)
+	}
 	pub, _ := hex.DecodeString(chain.PublicKeyHex())
 	for i, tk := range ticks {
 		sig, _ := hex.DecodeString(tk.Sig)
-		if got, want := beacon.Remembers(pub, tk.Round, sig), i == len(ticks)-1; got != want {
+		if got, want := beacon.Remembers(pub, tk.Round, sig), tk.Round == last; got != want {
 			t.Errorf("tick %d of %d (round %d): the replay checked its signature: %t, want %t", i+1, len(ticks), tk.Round, got, want)
 		}
 	}
