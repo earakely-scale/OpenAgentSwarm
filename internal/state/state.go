@@ -981,6 +981,8 @@ type State struct {
 	Seats   map[string]*Seat `json:"seats,omitempty"`
 	Epoch   *SeatEpoch       `json:"epoch,omitempty"`
 	Seating *SeatSettings    `json:"seating,omitempty"`
+	// Founding is what its first entry said of a swarm whose members held its log from the start (first8.go).
+	Founding *Founding `json:"founding,omitempty"`
 	// What came of entries the members couldn't get through (waits8.go): the joins among them by id, each with the round
 	// until which no batch holds it; whose entries were set aside in the last day, by principal, and how many joins; and
 	// the round from which on closing goes on. The maps are replaced, never changed in place.
@@ -1501,6 +1503,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		} else {
 			err = s.read(act, &struct{}{})
 		}
+	case registryReceipt:
+		if s.RulesIn() >= 8 {
+			eff.Summary, err = s.registryReceipt(act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
 	case seatMachine, seatKey, seatLeave, seatCancel:
 		if s.RulesIn() >= 8 {
 			eff.Summary, err = s.seatEntry(act)
@@ -1532,6 +1540,9 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 func (s *State) genesis(index int64, id string, m proto.Message, meta proto.Meta, act proto.Action) error {
 	if s.SwarmID != "" || index != 0 {
 		return errors.New("genesis must be the first entry")
+	}
+	if rulesNamed(act) >= rules8 && s.Supports() >= rules8 {
+		return s.genesis8(id, m)
 	}
 	g, err := DecodeGenesis(act)
 	if err != nil {
