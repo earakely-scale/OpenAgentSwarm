@@ -614,6 +614,7 @@ type Bridge struct {
 	// is the swarm's (catching.go); verified is how the background replay of a fast start ended.
 	catching  *catchingUp
 	rebuilt   chan struct{} // closed once the rebuild of the replica under way is done, nil without one (catching.go)
+	rebuilds  int64         // how many rebuilds of the replica began, so a read can tell that one began during it
 	verified  *verifiedHistory
 	keepTicks int // how many tick maps the replica keeps to serve as snapshots (KeepTicks)
 	// FastStartAfter overrides DefaultFastStartAfter, for tests.
