@@ -171,10 +171,12 @@ func TestTheFoundersProfile(t *testing.T) {
 
 func TestFlagsThatDontGoTogether(t *testing.T) {
 	o := base()
-	o.HostOnly = []string{"listed"}
-	refused(t, o, nil, "--listed sets what a host's rules need, so it applies only with --host.")
+	o.HostOnly = []string{"min-open-rounds"}
+	refused(t, o, nil, "--min-open-rounds sets what a host's rules need, so it applies only with --host.")
 	o.HostOnly = []string{"parent"}
 	refused(t, o, nil, "--parent: a swarm its members hold can't be a child yet.")
+	o.HostOnly = []string{"unlisted"}
+	refused(t, o, nil, "to keep it out of every registry, make it with no handle, for good, with --no-handle.")
 
 	o = base()
 	o.Voting = "some"
