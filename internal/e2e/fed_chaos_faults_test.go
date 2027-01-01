@@ -229,6 +229,11 @@ func TestChaosFederationChildHostRollsBack(t *testing.T) {
 	first := f.anchor(f.sbVKeys)
 	f.seen(first)
 	f.post("founder", "past the anchor")
+	for name, b := range f.kids { // whoever hasn't read a checkpoint past the copy's sees nothing go back
+		if err := b.CheckCheckpoint(f.ctx); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
 
 	// The host is killed and comes back from the copy, at its address, under its key: its log ends where the copy's
 	// did. It takes nothing at first, so every member sees its older checkpoint; then it goes on from there.
