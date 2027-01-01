@@ -588,7 +588,8 @@ func (b *Bridge) verifyHistory(ctx context.Context, f *fastStart) error {
 	b.mu.Lock()
 	// The replay's alarms are raised again on the live bridge when it takes the replica, so it logs nothing itself.
 	sh := &Bridge{Dir: b.Dir, cfg: b.cfg, readOnly: true, readIdx: b.readIdx, supports: b.supports, fastTried: true,
-		entries: entryFile{path: b.entries.path}, changed: make(chan struct{}), log: log.New(io.Discard, "", 0)}
+		keepTicks: b.keepTicks,
+		entries:   entryFile{path: b.entries.path}, changed: make(chan struct{}), log: log.New(io.Discard, "", 0)}
 	b.mu.Unlock()
 	sh.st = sh.newState()
 	type stored struct {

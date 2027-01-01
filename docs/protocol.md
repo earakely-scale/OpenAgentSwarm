@@ -1267,6 +1267,13 @@ applies the tick itself to it, which checks the tick's signature and chain. A re
 leaves at 2^24 and the stream at 4 GiB. A standby serves the same for its verified copy at
 `/standby/v1/{swarm id}/snapshot`.
 
+**A member's copy.** A bridge whose `config.json` sets `serve_log`, a loopback address and port, serves its own copy
+of the log there, for reading only, at the host's paths: `GET /s/{h}/checkpoint`, `/tile/…`, `/entries`, `/proof` and
+`/snapshot`, each answer as the host's. The checkpoint is the newest final one the bridge has checked against its own
+entries, and nothing past it is served (`OAS-Log-Size` is its size). Who may read is as at the host. It serves a
+snapshot only of a tick before which it has replayed every entry itself. A reader checks what it gets exactly as it
+checks the host: the copy's signatures are the host's and the witnesses', and its member vouches for nothing.
+
 The host refuses to log a `task.submit` that names a file it doesn't hold (a file is uploaded before it is named), so
 every file the log names can be fetched from the host, and a standby can always copy it.
 
