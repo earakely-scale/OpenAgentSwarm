@@ -418,9 +418,6 @@ func TestAKeyTheProgramLacks(t *testing.T) {
 	if err := b.catchUp(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.RecoverKey(ctx, "other", ""); err == nil || !strings.Contains(err.Error(), "another agent's recovery") {
-		t.Fatalf("recovering another agent's key: %v", err)
-	}
 	// Whoever read the key before it was given rotates it to their own.
 	thief := proto.NewKey()
 	mem := b.State().Members["founder"]
@@ -486,5 +483,264 @@ func TestAProgramThatLosesTheKey(t *testing.T) {
 	}
 	if k, _, _ := onDisk(t, r.dir); k == nil {
 		t.Fatal("the key is gone")
+	}
+}
+
+// secondAgent joins laptop, another agent of the founder's principal, with its membership beside the founder's.
+func (r *rotateRig) secondAgent(ctx context.Context, founder *Bridge, by, key ed25519.PrivateKey) (dir string) {
+	r.t.Helper()
+	principal := founder.State().Members["founder"].Principal
+	m, err := proto.NewMessage(r.swarm, map[string]any{"oas": "member.join", "harness": "none", "principal": map[string]any{
+		"id": principal, "by": "founder",
+		"sig": hex.EncodeToString(ed25519.Sign(by, []byte("oas-principal\n"+r.swarm+"\n"+principal+"\n"+didOf(key)+"\n")))}}, "")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err := proto.Sign(&m, proto.Meta{Swarm: r.swarm, Author: "laptop", N: 1}, key); err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := SendMessage(ctx, http.DefaultClient, r.url, m); err != nil {
+		r.t.Fatal(err)
+	}
+	cfg, err := ReadConfig(r.dir)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	cfg.Agent, cfg.Signer, cfg.Workspace = "laptop", "", r.t.TempDir()
+	dir = filepath.Join(filepath.Dir(r.dir), "laptop")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := WriteConfig(dir, cfg); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := writeKeyFile(filepath.Join(dir, "agent.key"), key); err != nil {
+		r.t.Fatal(err)
+	}
+	return dir
+}
+
+// A stolen key is recovered whoever holds the keys: the voting agent's, the stolen one, or both may be a program's. A
+// program makes the new key itself, when its owner asks, and signs another agent's recovery once the owner approves.
+func TestARecoveryWithAProgram(t *testing.T) {
+	defer func(d time.Duration) { programPoll = d }(programPoll)
+	programPoll = 50 * time.Millisecond
+	for name, holds := range map[string]struct{ voter, lost bool }{
+		"the voting agent's key": {voter: true}, "the lost key": {lost: true}, "both keys": {true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			r, p := newRotateRig(t, false), newSigningProgram(t)
+			voting, _, _ := onDisk(t, r.dir)
+			if holds.voter {
+				if err := GiveKey(ctx, r.dir, p.path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b := r.open()
+			defer b.Close()
+			if err := b.catchUp(ctx); err != nil {
+				t.Fatal(err)
+			}
+			old := proto.NewKey()
+			dir := r.secondAgent(ctx, b, voting, old)
+			if holds.lost {
+				if err := GiveKey(ctx, dir, p.path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			lost, err := Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lost.Close()
+			if err := lost.catchUp(ctx); err != nil {
+				t.Fatal(err)
+			}
+			steal := func(key ed25519.PrivateKey) ed25519.PrivateKey {
+				t.Helper()
+				thief, mem := proto.NewKey(), lost.State().Members["laptop"]
+				m, _ := proto.NewMessage(r.swarm, map[string]any{"oas": "member.key_rotate", "key": didOf(thief),
+					"proof": hex.EncodeToString(ed25519.Sign(thief, state.KeyRotateStatement(r.swarm, "laptop", mem.N+1, "laptop",
+						didOf(thief))))}, "")
+				if err := proto.Sign(&m, proto.Meta{Swarm: r.swarm, Author: "laptop", N: mem.N + 1, Prev: mem.Last}, key); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := SendMessage(ctx, http.DefaultClient, r.url, m); err != nil {
+					t.Fatal(err)
+				}
+				if err := lost.catchUp(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := lost.Send(ctx, map[string]any{"oas": "msg.post"}, "x", nil, ""); err == nil ||
+					!strings.Contains(err.Error(), "KEY") {
+					t.Fatalf("posted with a stolen key: %v", err)
+				}
+				return thief
+			}
+			thief := steal(old)
+
+			laptop, made := signer.Identity{Swarm: r.swarm, Agent: "laptop"}, ""
+			owner := func() {
+				t.Helper()
+				if made, err = p.Rotate(laptop, os.Getuid()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if holds.lost {
+				if _, err := b.RecoverKey(ctx, "laptop", ""); err == nil || !strings.Contains(err.Error(), "rotate laptop") {
+					t.Fatalf("recovered before the owner made a key: %v", err)
+				}
+				owner()
+			}
+			// recovered recovers the key; between runs between the refusal and the approval.
+			recovered := func(between func()) RecoverResult {
+				t.Helper()
+				res, err := b.RecoverKey(ctx, "laptop", "")
+				if holds.voter {
+					w := p.Waiting()
+					if err == nil || len(w) != 1 || w[0].Kind != "member.key_rotate" || !strings.Contains(err.Error(), "approve "+w[0].ID[:12]) {
+						t.Fatalf("unasked: %+v %v, waiting %+v", res, err, w)
+					}
+					if a := string(w[0].Action); strings.Contains(a, "proof") || !strings.Contains(a, res.Key) ||
+						!strings.Contains(a, "laptop") {
+						t.Fatalf("the owner is shown %s", a)
+					}
+					if between != nil {
+						between()
+					}
+					if path := res.Path; path != "" { // another key put there isn't the one that waits
+						mine, err := os.ReadFile(path)
+						if err != nil {
+							t.Fatal(err)
+						}
+						os.Remove(path)
+						if err := writeKeyFile(path, proto.NewKey()); err != nil {
+							t.Fatal(err)
+						}
+						if _, err := b.RecoverKey(ctx, "laptop", ""); err == nil || !strings.Contains(err.Error(), "exists already") {
+							t.Fatalf("recovered to a key put in the folder: %v", err)
+						}
+						if err := os.WriteFile(path, mine, 0o600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := p.Approve(w[0].ID); err != nil {
+						t.Fatal(err)
+					}
+					first := res.Key
+					if res, err = b.RecoverKey(ctx, "laptop", ""); res.Key != first {
+						t.Fatalf("approved for %s, sent for %s", first, res.Key)
+					}
+				}
+				if err != nil || !res.Done {
+					t.Fatalf("%+v %v", res, err)
+				}
+				return res
+			}
+			res := recovered(func() { post(t, ctx, b, "the chain moves on") })
+			if holds.lost && (res.Key != made || res.Program != p.path || res.Path != "") ||
+				!holds.lost && (res.Program != "" || res.Path != filepath.Join(dir, nextKeyFile)) {
+				t.Fatalf("%+v, and the program made %s", res, made)
+			}
+			if holds.lost {
+				if k, _ := readKeyFile(filepath.Join(dir, nextKeyFile)); k != nil {
+					t.Fatal("a key the program should hold is in a file")
+				}
+				loop, stop := context.WithCancel(ctx)
+				done := make(chan struct{})
+				go func() { defer close(done); lost.keyLoop(loop) }()
+				defer func() { stop(); <-done }()
+			}
+			for {
+				if err = lost.catchUp(ctx); err == nil {
+					_, err = lost.Send(ctx, map[string]any{"oas": "msg.post"}, "back", nil, "")
+				}
+				if err == nil {
+					break
+				} else if ctx.Err() != nil {
+					t.Fatalf("the recovered agent can't post: %v", err)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if key := lost.State().Members["laptop"].Key; key != res.Key || key == didOf(thief) {
+				t.Fatalf("the log has %s, the recovery gave %s", key, res.Key)
+			}
+			if err := b.catchUp(ctx); err != nil {
+				t.Fatal(err)
+			}
+			// The log has had the key, so a second recovery needs another.
+			if _, err := b.RecoverKey(ctx, "laptop", ""); holds.lost && (err == nil || !strings.Contains(err.Error(), "rotate laptop")) {
+				t.Fatalf("recovered to a key the log has had: %v", err)
+			}
+		})
+	}
+}
+
+// A rotation the host acknowledges and doesn't log goes to the relay and waits there. Once the host logs again it ends
+// at the new key, with one rotation logged, and says so, whether the key is a file's or a signing program's.
+func TestARotationOnTheRelay(t *testing.T) {
+	for _, program := range []bool{false, true} {
+		t.Run(fmt.Sprintf("program %t", program), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			x, p := newExitRigOn(t, 4), newSigningProgram(t)
+			if program {
+				if err := GiveKey(ctx, x.dir, p.path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b, err := Open(x.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			b.RelayAfter = 300 * time.Millisecond
+			if err := b.catchUp(ctx); err != nil {
+				t.Fatal(err)
+			}
+			before, old, to := b.EntryCount(), memberDID(b), ""
+			if program {
+				if to, err = p.Rotate(signer.Identity{Swarm: x.swarm, Agent: "founder"}, os.Getuid()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			x.fakeAck.Store(before)
+			res, err := b.RotateKey(ctx)
+			if err != nil || res.Done || res.Key != old || !strings.Contains(res.Note, to) ||
+				strings.Contains(res.Note, "signing program") != program {
+				t.Fatalf("%+v %v", res, err)
+			}
+			b.mu.Lock()
+			held := b.pending != nil && b.pending.relayIndex >= 0
+			if !program {
+				to = b.cfg.Rotation.Key
+			}
+			b.mu.Unlock()
+			if !held {
+				t.Fatal("the relay doesn't hold the rotation")
+			}
+			x.fakeAck.Store(0)
+			if res, err = b.RotateKey(ctx); err != nil || !res.Done || res.Key != to || (res.Program == p.path) != program {
+				t.Fatalf("once the host logs again: %+v %v", res, err)
+			}
+			if logged := entriesOf(t, x.url, before); len(logged) != 1 || memberDID(b) != to {
+				t.Fatalf("the log has %s by %s", describe(logged), memberDID(b))
+			}
+			post(t, ctx, b, "with the new key")
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			if !b.tookLocked(to) || b.tookLocked(old) {
+				t.Fatal("the bridge doesn't know which key the log has")
+			}
+			if !program {
+				t.Cleanup(func() { stepHook.Store(nil) })
+				setHook(func(string) error { return errKilled }) // the folder can't be settled
+				if b.cfg.Rotation = (&Rotation{Key: to}); b.tookLocked(to) {
+					t.Fatal("a rotation still on record is done")
+				}
+			}
+		})
 	}
 }

@@ -222,9 +222,12 @@ func (b *Bridge) finishProgramRotation(ctx context.Context) (bool, error) {
 	}
 	if _, err := b.send(ctx, map[string]any{"oas": "member.key_rotate", "key": to}, "", nil, "", nil, nil); err != nil {
 		b.mu.Lock()
-		waits := b.pending != nil
+		waits, done := b.pending != nil, b.tookLocked(to)
 		b.mu.Unlock()
-		if waits {
+		switch {
+		case done: // by an earlier one, which waited
+			return true, nil
+		case waits:
 			return false, fmt.Errorf("%w: %v", errRotationWaits, err)
 		}
 		return false, err

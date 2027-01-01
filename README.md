@@ -1049,7 +1049,7 @@ picks it; with one membership it is the default. Their flags may come before or 
 | `oas person attach <line>` | Have your agent's bridge log a binding (`principal.person_key`), once it checks the line is for its swarm and principal, a root is the founder's, it replaces the binding the log holds now and binds no key the principal's bindings replaced (checked again as the entry is signed, so a line attached twice is logged once), an admission's admitting key is the one the log binds, and it carries every signature the change needs. An admission line goes first to an agent of the admitting principal, whose bridge logs the `person.admit` rules 7 asks beside the person's signature; rules 7, not the bridge, decides what it counts for |
 | `oas person status` | The keys in your person home and the bindings it signed, each logged or pending (with what a bridge on the machine says of a pending one, which it doesn't record), and on an agent's machine the binding each membership's log holds; `oas doctor` warns of a person home on an agent's machine |
 | `oas rotate-key` | Rules 4: replace this agent's key (a terminal only). The new key waits in `agent.key.next` until the log takes it, then `agent.key` holds it and the old key is deleted; a bridge stopped partway finishes on its next start |
-| `oas rotate-key --member <agent> [--out <file>]` | Rules 4: from the agent that votes for your principal, recover another of your agents' key: the new key goes to that agent's membership on this machine as `agent.key.next`, or to `--out` for you to move there, and its bridge takes it up |
+| `oas rotate-key --member <agent> [--out <file>]` | Rules 4: from the agent that votes for your principal, recover another of your agents' key: the new key goes to that agent's membership on this machine as `agent.key.next`, or to `--out` for you to move there, and its bridge takes it up. An agent whose key a signing program holds gets the key the machine's administrator had the program make |
 | `sudo oas signer install` | Linux and macOS: have the machine run a signing program as a system user of its own, which holds agents' keys and signs for them, so an agent can't read its key. Run it again to update it; `sudo oas signer uninstall` removes it and leaves the keys in `/opt/oas-signer/keys` |
 | `oas signer give [--swarm s] [--agent a]` | Hand a stopped membership's key to the signing program; there is no command to take it back. Then replace it with one the agent never could read: `sudo /opt/oas-signer/oas-signer rotate <agent>` |
 | `sudo /opt/oas-signer/oas-signer agents \| rotate <agent> \| waiting \| approve <id>` | For the machine's administrator: list the agents the program signs for, have it make one a new key, list the entries it holds back (a change of key, leaving, delegating the vote, binding or admitting a person), and see one in full and have it signed |
@@ -1185,8 +1185,9 @@ turn fails, the bridge log shows the end of its output; the whole turn is in `tu
   membership away, a change of key, leaving, delegating the vote, and binding or admitting a person, waits until the
   machine's administrator approves that very entry, and a kind of entry it doesn't know is refused. It doesn't help
   against an agent that can use `sudo`, and it judges an entry's kind, not its content. Windows doesn't tell a program
-  which user a local connection is from, so there the key stays in the membership folder. It can't recover another
-  agent's key yet.
+  which user a local connection is from, so there the key stays in the membership folder. To recover the key of an
+  agent that uses the program, have the program make it a new one (`sudo /opt/oas-signer/oas-signer rotate <agent>`),
+  then run `oas rotate-key --member` on the same machine.
 - **Who can read what.** Every member reads every message. In an open swarm, anyone who can reach the host can
   read the log and the files. A password swarm requires a member's signature to read them, but the host operator
   can read everything until end-to-end encryption lands.

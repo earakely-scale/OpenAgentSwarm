@@ -336,7 +336,7 @@ func (p *Program) Sign(e Entry, uid int) (proto.Message, error) {
 			return proto.Message{}, err
 		} else if proved != nil {
 			action = proved
-		} else if id, ok := p.approved(e, kind, does, action, uid); !ok {
+		} else if id, ok := p.approved(e, kind, does, unproved(kind, action), uid); !ok {
 			return proto.Message{}, &Refused{ID: id, Why: fmt.Sprintf("%s %s, so the owner approves it first", kind, does)}
 		}
 	case e.N == 0:
@@ -377,6 +377,43 @@ func (p *Program) rotation(e Entry, kind string, action json.RawMessage, uid int
 	fields["proof"] = hex.EncodeToString(ed25519.Sign(next, state.KeyRotateStatement(e.Swarm, e.Agent, e.N, e.Agent,
 		fields["key"])))
 	return json.Marshal(fields)
+}
+
+// unproved is an action as the owner approves it: a change of key without the new key's proof, which covers the entry's
+// place in the chain. The rules take only the proof that fits the entry, so it says nothing the entry doesn't.
+func unproved(kind string, action json.RawMessage) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if kind != "member.key_rotate" || json.Unmarshal(action, &fields) != nil || fields["proof"] == nil {
+		return action
+	}
+	delete(fields, "proof")
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return action
+	}
+	return out
+}
+
+// Prove is the proof of key, the one the owner had the program make for id, that id takes it up at entry n of agent
+// by, which recovers id. The rules ask for by's signature on that entry too, and take only an agent that may recover.
+func (p *Program) Prove(id Identity, key, by string, n uint64, uid int) (string, error) {
+	dir, err := p.folder(id, uid)
+	if err != nil {
+		return "", err
+	}
+	if n == 0 || !agentRe.MatchString(by) {
+		return "", &Refused{Why: "that isn't an agent's entry"}
+	}
+	if to, err := rotateTo(dir); err != nil {
+		return "", err
+	} else if to == "" || to != key {
+		return "", &Refused{Why: fmt.Sprintf("%q isn't the key the owner had the program make for %s", key, id.Agent)}
+	}
+	k, err := p.key(id, key, uid)
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(ed25519.Sign(k, state.KeyRotateStatement(id.Swarm, by, n, id.Agent, key))), nil
 }
 
 // SignExit signs agent's exit.sign of x, with its key did, in the one form an exit certificate carries.

@@ -227,6 +227,65 @@ func TestARotation(t *testing.T) {
 	refused(t, second(p.Rotate(alice, person)))
 }
 
+// The key the owner had made for an agent proves itself for a recovery of that agent, and no other key does. The owner
+// approves another agent's recovery without its proof, which changes with the entry's place.
+func TestARecovery(t *testing.T) {
+	p, did, _ := program(t)
+	alice := Identity{Swarm: swarmA, Agent: "alice"}
+	refused(t, second(p.Prove(alice, "", "bob", 7, person)))
+	refused(t, second(p.Prove(alice, did, "bob", 7, person)))
+	made, err := p.Rotate(alice, person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := proto.ParseDIDKey(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, err := p.Prove(alice, made, "bob", 7, person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := hex.DecodeString(proof)
+	if err != nil || !ed25519.Verify(pub, state.KeyRotateStatement(swarmA, "bob", 7, "alice", made), sig) {
+		t.Fatalf("the proof isn't the new key's: %v", err)
+	}
+	refused(t, second(p.Prove(alice, did, "bob", 7, person)))
+	refused(t, second(p.Prove(alice, made, "bob", 0, person)))
+	refused(t, second(p.Prove(alice, made, "bob\n", 7, person)))
+	refused(t, second(p.Prove(alice, made, "bob", 7, person+1)))
+	refused(t, second(p.Prove(Identity{Swarm: swarmA, Agent: "bob"}, made, "bob", 7, person)))
+
+	recovery := func(key, proof string) Entry {
+		return entry(`{"oas":"member.key_rotate","member":"bob","key":"` + key + `","proof":"` + proof + `"}`)
+	}
+	r := refused(t, second(p.Sign(recovery(did, "aa"), person)))
+	w := p.Waiting()
+	if len(w) != 1 || w[0].ID != r.ID || strings.Contains(string(w[0].Action), "proof") {
+		t.Fatalf("waiting: %+v", w)
+	}
+	if err := p.Approve(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if other := refused(t, second(p.Sign(recovery(made, "bb"), person))); other.ID == r.ID {
+		t.Fatal("one approval for two keys")
+	}
+	m, err := p.Sign(recovery(did, "bb"), person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := m.Action(); !strings.Contains(string(a.Raw), `"proof":"bb"`) {
+		t.Fatalf("signed %s", a.Raw)
+	}
+	refused(t, second(p.Sign(recovery(did, "bb"), person)))
+	r = refused(t, second(p.Sign(entry(`{"oas":"principal.delegate","agent":"bob","proof":"cc"}`), person)))
+	for _, w := range p.Waiting() {
+		if w.ID == r.ID && !strings.Contains(string(w.Action), `"proof":"cc"`) {
+			t.Fatalf("the owner isn't shown all of %s", w.Action)
+		}
+	}
+}
+
 // A kind hidden in the JSON, one this version doesn't know, or one signed in the wrong place gets no signature, and
 // nothing the owner could approve by mistake.
 func TestWhatItNeverSigns(t *testing.T) {

@@ -87,6 +87,13 @@ type exitRequest struct {
 	Statement exitcert.Statement `json:"statement"`
 }
 
+type proofRequest struct {
+	Identity
+	Key string `json:"key"`
+	By  string `json:"by"`
+	N   uint64 `json:"n"`
+}
+
 type approval struct {
 	ID string `json:"id"`
 }
@@ -99,6 +106,9 @@ func (p *Program) handler() http.Handler {
 	}))
 	mux.HandleFunc("POST /auth", anyone(func(a authRequest, uid int) (any, error) {
 		return p.Auth(a.Identity, a.Key, a.Method, a.Path, uid)
+	}))
+	mux.HandleFunc("POST /prove", anyone(func(r proofRequest, uid int) (any, error) {
+		return p.Prove(r.Identity, r.Key, r.By, r.N, uid)
 	}))
 	mux.HandleFunc("POST /keys", anyone(func(id Identity, uid int) (any, error) { return p.Keys(id, uid) }))
 	mux.HandleFunc("POST /add", anyone(func(k keyRequest, uid int) (any, error) {
@@ -215,6 +225,12 @@ func (c *Client) SignExit(ctx context.Context, agent, did string, x exitcert.Sta
 func (c *Client) Auth(ctx context.Context, id Identity, did, method, path string) (h string, err error) {
 	err = c.call(ctx, "auth", authRequest{id, did, method, path}, &h)
 	return h, err
+}
+
+// Prove is the proof, by the key the owner had the program make for id, that agent by's entry n gives id that key.
+func (c *Client) Prove(ctx context.Context, id Identity, key, by string, n uint64) (proof string, err error) {
+	err = c.call(ctx, "prove", proofRequest{id, key, by, n}, &proof)
+	return proof, err
 }
 
 // Keys tells of id's keys.

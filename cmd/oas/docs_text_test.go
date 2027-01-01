@@ -601,6 +601,7 @@ var cmdDocs = []cmdText{
 		about: []string{
 			"It makes a new key and keeps it beside the old one, in agent.key.next, until the log takes the rotation; then agent.key holds the new key and the old one is deleted. The bridge keeps sending the rotation until then, a restart finishes one cut short, and oas doctor warns while one is pending.",
 			"With --member, from the membership of the agent that votes for your principal, it recovers another of your agents' key, lost or stolen: the new key is written to that agent's membership on this machine, or to --out for you to move there. A recovery strikes your principal from every open proposal. Replacing a key is your decision, so it needs a terminal.",
+			"Where a signing program holds the lost key, have it make the new one first, with sudo /opt/oas-signer/oas-signer rotate <agent>, and run --member on that machine. Where one holds your voting agent's key, the first try prints the command that approves the recovery; then run it again.",
 		},
 		env: personEnv,
 		examples: []docExample{

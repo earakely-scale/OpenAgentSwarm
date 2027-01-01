@@ -534,9 +534,11 @@ type Bridge struct {
 	sharedAt chan struct{}
 	sharedN  int64
 
-	sendMu       sync.Mutex
-	catchMu      sync.Mutex
-	rotMu        sync.Mutex    // one key rotation step at a time
+	sendMu  sync.Mutex
+	catchMu sync.Mutex
+	rotMu   sync.Mutex // one key rotation step at a time
+	// unapproved are the recovered keys, by their file, that wait for the owner of this agent's signing program; under rotMu.
+	unapproved   map[string]string
 	rotateKick   chan struct{} // wakes keyLoop for a rotation RotateKey left pending
 	keyRotatedAt int64         // the last entry that rotated this member's key, and its author
 	keyRotatedBy string
@@ -743,7 +745,7 @@ func Open(dir string) (*Bridge, error) {
 	b := &Bridge{Dir: dir, cfg: cfg, key: key, next: next, prev: prev, prog: prog, lock: lock,
 		client: &http.Client{Timeout: callWait}, stream: &http.Client{},
 		entries: entryFile{path: filepath.Join(dir, "entries.jsonl")}, readIdx: -1, supports: int(rulesSupported.Load()),
-		changed: make(chan struct{}), rotateKick: make(chan struct{}, 1),
+		changed: make(chan struct{}), rotateKick: make(chan struct{}, 1), unapproved: map[string]string{},
 		log: log.New(io.MultiWriter(lf, os.Stderr), "bridge "+cfg.Agent+" ", log.LstdFlags)}
 	b.st = b.newState()
 	if nextErr != nil {
