@@ -402,7 +402,20 @@ test.describe("held still", () => {
     test.skip(await touch(page), "the graph is the same at every size; the desktop projects check it");
     await page.addInitScript(() => localStorage.setItem("oas:still", "on"));
     await open(page, `${big.base}/code/${enc(big.repo!)}`);
-    await page.getByRole("group", { name: "Map view" }).getByRole("button", { name: "Imports" }).click();
+    const imports = page.getByRole("group", { name: "Map view" }).getByRole("button", { name: "Imports" });
+    const missed = page.locator('[data-state="partial"]').filter({ hasText: "The map of its files" }).getByRole("button", { name: "Try again" });
+    await expect(imports.or(missed), "the map, or that it couldn't be read").toBeVisible();
+    if (await missed.isVisible()) {
+      // A busy runner's site can miss the index's answer. Held still, the page waits to be asked again, and the site
+      // gives back the copy it rendered for 30 s (Again.tsx): a try after that reads the map afresh, and after another if
+      // that read missed too.
+      test.setTimeout(test.info().timeout + 100_000);
+      await expect(async () => {
+        if (await missed.isVisible()) await missed.click();
+        await expect(imports).toBeVisible({ timeout: 10_000 });
+      }, "asked again, the map is read").toPass({ timeout: 100_000 });
+    }
+    await imports.click();
     const edges = page.locator(".map-svg.imports .edges path");
     await expect(edges.first()).toBeAttached();
     const hidden = await edges.evaluateAll((ps) => ps.filter((p) => parseFloat(getComputedStyle(p).strokeDashoffset) !== 0 || getComputedStyle(p).strokeDasharray !== "none").length);
