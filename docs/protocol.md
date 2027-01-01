@@ -1267,6 +1267,13 @@ applies the tick itself to it, which checks the tick's signature and chain. A re
 leaves at 2^24 and the stream at 4 GiB. A standby serves the same for its verified copy at
 `/standby/v1/{swarm id}/snapshot`.
 
+**A member's copy.** A bridge whose `config.json` sets `serve_log`, a loopback address and port, serves its own copy
+of the log there, for reading only, at the host's paths: `GET /s/{h}/checkpoint`, `/tile/…`, `/entries`, `/proof` and
+`/snapshot`, each answer as the host's. The checkpoint is the newest final one the bridge has checked against its own
+entries, and nothing past it is served (`OAS-Log-Size` is its size). Who may read is as at the host. It serves a
+snapshot only of a tick before which it has replayed every entry itself. A reader checks what it gets exactly as it
+checks the host: the copy's signatures are the host's and the witnesses', and its member vouches for nothing.
+
 The host refuses to log a `task.submit` that names a file it doesn't hold (a file is uploaded before it is named), so
 every file the log names can be fetched from the host, and a standby can always copy it.
 
@@ -1281,6 +1288,11 @@ path with its query, such as `/s/otters/entries?from=12`. The host accepts a tim
 any member that hasn't left or been removed, with the key the host's replica holds for it (after a
 `member.key_rotate`, the new one). A standby the policy names signs `GET` requests the same way, with its
 `did:key` in place of the agent id. The signature doesn't cover the body, so serve hosts over TLS.
+
+**Who holds the key.** Nothing above depends on where a member's key is. The reference bridge keeps it in the
+membership folder, or asks a signing program on the same machine (`internal/signer`) that runs as another user. That
+program is given an entry's fields, never bytes to sign, builds the message and the `OAS-Auth` line itself, and signs
+only kinds of entry it knows.
 
 **JSON-RPC.** The host implements one A2A method, `SendMessage` (also accepted as `message/send`):
 

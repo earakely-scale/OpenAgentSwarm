@@ -75,8 +75,20 @@ func newRotateRig(t *testing.T, password bool) *rotateRig {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	var err error
-	h, err = host.New(host.Config{Dir: t.TempDir(), Name: "test-host", URL: srv.URL, Key: proto.NewKey(),
+	// A new swarm's first tick runs by itself, and may still be writing when a short test ends.
+	hostDir, err := os.MkdirTemp("", "oas-rotate-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for range 100 {
+			if os.RemoveAll(hostDir) == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
+	h, err = host.New(host.Config{Dir: hostDir, Name: "test-host", URL: srv.URL, Key: proto.NewKey(),
 		DrandURL: drand.URL, AllowCreate: true, DisableTicks: true})
 	if err != nil {
 		t.Fatal(err)
@@ -443,8 +455,8 @@ func TestAnExitBeforeARotationKeepsTheOldKey(t *testing.T) {
 	b.mu.Lock()
 	k, err := b.signerLocked()
 	b.mu.Unlock()
-	if err != nil || didOf(k) != didOf(old) {
-		t.Fatalf("the log names %s again, and the bridge signs with %s: %v", didOf(old), didOf(k), err)
+	if err != nil || k.did != didOf(old) {
+		t.Fatalf("the log names %s again, and the bridge signs with %s: %v", didOf(old), k.did, err)
 	}
 	if err := b.catchUp(ctx); err != nil { // this host holds the rotation, as a new host that logs it again would
 		t.Fatal(err)
@@ -452,8 +464,8 @@ func TestAnExitBeforeARotationKeepsTheOldKey(t *testing.T) {
 	b.mu.Lock()
 	k, err = b.signerLocked()
 	b.mu.Unlock()
-	if err != nil || didOf(k) != res.Key {
-		t.Fatalf("the log took the rotation again, and the bridge signs with %s, not %s: %v", didOf(k), res.Key, err)
+	if err != nil || k.did != res.Key {
+		t.Fatalf("the log took the rotation again, and the bridge signs with %s, not %s: %v", k.did, res.Key, err)
 	}
 	if key, _, _ := onDisk(t, r.dir); didOf(key) != res.Key {
 		t.Fatalf("agent.key holds %s, not %s", didOf(key), res.Key)

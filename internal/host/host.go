@@ -2245,13 +2245,13 @@ func (h *Host) entries(w http.ResponseWriter, r *http.Request, s *Swarm) {
 	// The size the page was read at: a member whose page reaches it is caught up, and needn't ask again for the empty
 	// page that says so, which in a large swarm was half the host's requests.
 	w.Header().Set("OAS-Log-Size", strconv.FormatInt(size, 10))
-	writeEntries(w, out)
+	WriteEntries(w, out)
 }
 
-// writeEntries writes a page of entries as the JSON writeJSON would, with each message's bytes copied as they are:
+// WriteEntries writes a page of entries as the JSON writeJSON would, with each message's bytes copied as they are:
 // they are canonical JSON already, members hash exactly those bytes, and having the encoder check and reformat them
 // was a quarter of a busy host's CPU.
-func writeEntries(w http.ResponseWriter, out []Entry) {
+func WriteEntries(w http.ResponseWriter, out []Entry) {
 	n := 2
 	for _, e := range out {
 		n += len(e.Message) + len(e.ID) + 48

@@ -220,6 +220,13 @@ func (l *Log) InclusionProof(n, i int64) (sumtlog.RecordProof, error) {
 func (l *Log) Tile(path string) ([]byte, error) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
+	return ReadTile(path, int64(len(l.leaves)/32), l.reader(), func(i int64) ([]byte, error) {
+		return l.leaves[i*32 : (i+1)*32], nil
+	})
+}
+
+// ReadTile is Log.Tile for the first n entries of a log whose tree hashes and leaves the caller reads.
+func ReadTile(path string, n int64, hashes sumtlog.HashReader, leaf func(i int64) ([]byte, error)) ([]byte, error) {
 	level := "data"
 	rest := path
 	if strings.HasPrefix(path, "entries/") {
@@ -235,20 +242,24 @@ func (l *Log) Tile(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := int64(len(l.leaves) / 32)
+	// The hashes of level L a log of n entries has; t.N is compared first, so that the shift can't overflow.
+	if have := n >> uint(max(t.L, 0)*t.H); t.N > have || t.N<<uint(t.H)+int64(t.W) > have {
+		return nil, errors.New("tile beyond the log")
+	}
 	if t.L == -1 {
 		start := t.N << uint(t.H)
-		if start+int64(t.W) > n {
-			return nil, errors.New("tile beyond the log")
-		}
 		var out []byte
 		for i := start; i < start+int64(t.W); i++ {
 			out = binary.BigEndian.AppendUint16(out, 32)
-			out = append(out, l.leaves[i*32:(i+1)*32]...)
+			lf, err := leaf(i)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, lf...)
 		}
 		return out, nil
 	}
-	return sumtlog.ReadTileData(t, l.reader())
+	return sumtlog.ReadTileData(t, hashes)
 }
 
 // Checkpoints
