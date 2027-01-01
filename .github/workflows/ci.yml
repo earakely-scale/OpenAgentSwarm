@@ -11,11 +11,13 @@ on:
         default: false
 permissions:
   contents: read
-# A pull request's run gives way to the run of its next push, which needs the same runners; a run on main or by hand
-# always finishes.
+# A pull request's run gives way to the run of its next push, which needs the same runners. Pushes to main share one
+# group that cancels nothing: the running one finishes, and of those waiting only the newest runs, holding the others'
+# commits. A main commit whose waiting run gave way has no result of its own: start a run on it by hand before tagging
+# it. A run by hand (accept_visual among them) is a group of its own and always finishes.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # The account's runners take 20 jobs at once, five of them on macOS: a run starts 20, and the 21st to 23rd as jobs end
 # (Windows' takes a minute), and the visual runs once web has ended. More shards would wait for a runner about as long
 # as they'd save.
