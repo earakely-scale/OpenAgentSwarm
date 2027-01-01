@@ -342,7 +342,8 @@ func (s *State) drawRounds() []uint64 {
 }
 
 // StepRounds are the rounds whose signatures a batch that brings the clock to round now carries, ascending: each draw's
-// that the clock passes, the newest daily boundary's that it passes, and now. A clock that hasn't started passes none.
+// that the clock passes, the newest daily boundary's that it passes, and now. The first step gives the newest boundary at
+// or before it, passed or not: the order of leaders rests on one, and nobody can pick it.
 // A batch's entries and its close can end a draw, so whoever proposes one asks for these, and for StepDue, after them.
 func (s *State) StepRounds(now uint64) []uint64 {
 	out := []uint64{now}
@@ -351,7 +352,7 @@ func (s *State) StepRounds(now uint64) []uint64 {
 			out = append(out, r)
 		}
 	}
-	if day := now - now%DayRounds; s.Round > 0 && day > s.Round {
+	if day := now - now%DayRounds; day > 0 && (s.Day == nil || day > s.Round) {
 		out = append(out, day)
 	}
 	slices.Sort(out)
@@ -383,8 +384,9 @@ func (s *State) step(steps []SignedRound, seats int) error {
 	s.setRounds(uint64(max(minDrawDelay, 20+5*faulty)))
 	for i, g := range steps {
 		s.drawAt(g.Round, random[i])
-		if last > 0 && g.Round%DayRounds == 0 {
-			s.Day, s.Ordered = &Day{Round: g.Round, Randomness: hex.EncodeToString(random[i][:])}, false
+		if g.Round%DayRounds == 0 {
+			s.Day = &Day{Round: g.Round, Randomness: hex.EncodeToString(random[i][:])}
+			s.Ordered = s.Ordered && g.Round <= last
 		}
 	}
 	s.cutAcceptedLog()

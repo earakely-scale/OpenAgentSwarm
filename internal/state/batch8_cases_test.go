@@ -240,6 +240,53 @@ func TestBatchStepsDue(t *testing.T) {
 	h.due(s.Round + hourlyStep)
 }
 
+// The first step that members make carries the newest daily boundary at or before it, even one the clock is past, so
+// that the order of leaders never rests on a round its proposer picked.
+func TestBatchFirstStepGivesTheDay(t *testing.T) {
+	h := hold(defaultWorld(t).allocWorld(1))
+	s := h.st
+	start, day := s.Round, s.Round-s.Round%DayRounds
+	if s.Day != nil || day == 0 || day == start {
+		t.Fatalf("the clock is at %d with day %+v", start, s.Day)
+	}
+	_, e := h.task()
+	h.batch(0, e)
+	if _, err := s.ApplyBatch(s.Entries, Batch{Seats: 4, Steps: []SignedRound{{start + 1, testSig(start + 1)}}}); err == nil {
+		t.Fatal("the first step may leave the boundary out")
+	}
+	if got := s.StepRounds(start + 1); !slices.Equal(got, []uint64{day, start + 1}) {
+		t.Fatalf("the first step carries %v, not %d and %d", got, day, start+1)
+	}
+	h.batch(start + 1)
+	if s.Day == nil || s.Day.Round != day || s.Day.Randomness == "" || s.Round != start+1 {
+		t.Fatalf("the clock is at %d with day %+v, not at %d with %d", s.Round, s.Day, start+1, day)
+	}
+	if !s.Ordered {
+		t.Fatal("a boundary before the entry ends the entry's day")
+	}
+	h.due(day + DayRounds)
+	if got := s.StepRounds(start + 2); !slices.Equal(got, []uint64{start + 2}) {
+		t.Fatalf("the second step carries %v", got)
+	}
+	h.batch(day + DayRounds)
+	if s.Day.Round != day+DayRounds || s.Ordered {
+		t.Fatalf("at the boundary the day is %+v, ordered %t", s.Day, s.Ordered)
+	}
+}
+
+// A log whose clock hasn't started begins at its first step, which gives the day too.
+func TestBatchFirstStepOfALog(t *testing.T) {
+	h := hold(defaultWorld(t).allocWorld(1))
+	s := h.st
+	now := s.Round
+	s.Round, s.ClosedRound = 0, 0
+	day := now - now%DayRounds
+	h.batch(now)
+	if s.Round != now || s.Day == nil || s.Day.Round != day {
+		t.Fatalf("the clock is at %d with day %+v, not at %d with %d", s.Round, s.Day, now, day)
+	}
+}
+
 // An accepted task's auditor is drawn like a reviewer, and has its whole time from the step that drew it.
 func TestBatchAudits(t *testing.T) {
 	w := defaultWorld(t).auditWorld(12, "open-public", nil)
