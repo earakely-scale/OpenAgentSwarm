@@ -125,6 +125,7 @@
         "registry",
         "registry serve",
         "registry check",
+        "registry verify",
         "registry add",
         "registry remove",
         "registry list"
@@ -722,14 +723,15 @@
     {
       "name": "registry",
       "slug": "registry",
-      "synopsis": "oas registry serve|check|add|remove|list …",
-      "summary": "Serve or check a list of hosts, and choose the registries oas find searches.",
+      "synopsis": "oas registry serve|check|verify|add|remove|list …",
+      "summary": "Serve or check a list of hosts, check a registry's list of handles, and choose the registries oas find searches.",
       "about": [
         "With no subcommand it lists your registries, as oas registry list does."
       ],
       "subcommands": [
         "registry serve",
         "registry check",
+        "registry verify",
         "registry add",
         "registry remove",
         "registry list"
@@ -866,6 +868,81 @@
       }
     },
     {
+      "name": "registry verify",
+      "slug": "registry-verify",
+      "synopsis": "oas registry verify <url> --key <key> [flags]",
+      "summary": "Check a registry's public list of handles over HTTP against the registry's key, as anyone can.",
+      "about": [
+        "It reads the whole list and checks that its checkpoint is signed by --key, that every row is well formed, that no handle or swarm appears twice, and that the rows give the root the checkpoint signs. Take the key from somewhere other than the registry, such as a swarm's first entry, which names it.",
+        "With --checkpoint, the list must still hold everything the checkpoint kept in that file did, and the file then keeps the one just checked, so each run shows the registry hasn't rewritten its list since the last. Each --receipt must be for a row the list holds at the receipt's index, under the root the receipt names.",
+        "Each --witness is a witness's key. The check verifies each witness's cosignature of the checkpoint and names the witnesses that cosigned it, and fails if fewer than --cosigned did, 1 by default. A checkpoint that witnesses cosigned is one they saw, so a fork signed with a stolen registry key doesn't pass as the list they watch.",
+        "Every handle, swarm and index is in one row, so two receipts from one key that share any of them and differ prove the registry lied. So does a list or receipt this check refuses, once a network fault is ruled out, since everything it checks is signed by the registry's key."
+      ],
+      "parent": "registry",
+      "args": [
+        {
+          "name": "url",
+          "about": "Where the registry serves its list, such as https://registry.example/v1/registry/."
+        }
+      ],
+      "flags": [
+        {
+          "name": "checkpoint",
+          "type": "string",
+          "usage": "a file to keep the registry's checkpoint in: the list must still hold what the one there did, and the file then holds the one just checked"
+        },
+        {
+          "name": "cosigned",
+          "type": "int",
+          "default": "1",
+          "usage": "with --witness, how many of the witnesses must have cosigned the checkpoint"
+        },
+        {
+          "name": "key",
+          "type": "string",
+          "usage": "the registry's key, a note verifier key such as registry.example+1234abcd+AZ..., taken from somewhere other than the registry, such as a swarm's first entry",
+          "required": true
+        },
+        {
+          "name": "receipt",
+          "type": "string",
+          "repeat": true,
+          "usage": "a file holding a receipt the registry gave, which the list must hold as it says (repeatable)"
+        },
+        {
+          "name": "witness",
+          "type": "string",
+          "repeat": true,
+          "usage": "a witness's key, whose cosignature of the checkpoint is checked and reported (repeatable)"
+        }
+      ],
+      "examples": [
+        {
+          "cmd": "oas registry verify --key registry.example+1234abcd+AZ... --checkpoint registry.checkpoint https://registry.example/v1/registry/",
+          "about": "Run it now and then: it fails if the list was ever rewritten."
+        },
+        {
+          "cmd": "oas registry verify --key registry.example+1234abcd+AZ... --receipt erdos.receipt https://registry.example/v1/registry/",
+          "about": "Check a swarm's receipt against the list."
+        },
+        {
+          "cmd": "oas registry verify --key registry.example+1234abcd+AZ... --witness witness.example+5678abcd+BA... https://registry.example/v1/registry/",
+          "about": "Check that a witness cosigned the list's checkpoint."
+        }
+      ],
+      "see": [
+        "index serve",
+        "registry check"
+      ],
+      "groups": [
+        "registry"
+      ],
+      "source": {
+        "file": "cmd/oas/main.go",
+        "func": "runRegistry"
+      }
+    },
+    {
       "name": "registry add",
       "slug": "registry-add",
       "synopsis": "oas registry add <url>",
@@ -987,7 +1064,8 @@
       "about": [
         "It keeps one replica per open, listed swarm under --dir, reads the hosts' catalogs again every --refresh, and serves the read-only Index API this site is drawn from, described by its own OpenAPI document at /v1/openapi.json.",
         "Give the hosts with --hosts-file, read at every refresh, or --hosts, or both. It reads the hosts' logs and members' files and writes nothing to any of them.",
-        "It reads drand's public beacon once a minute, and shows a swarm as stalled once its host has left the clock standing for ten minutes of drand's rounds while a lease, a proposal or an upgrade waits on it, as a member's bridge would count the host failed."
+        "It reads drand's public beacon once a minute, and shows a swarm as stalled once its host has left the clock standing for ten minutes of drand's rounds while a lease, a proposal or an upgrade waits on it, as a member's bridge would count the host failed.",
+        "With --registry and --registry-key it also serves, read-only under /v1/registry/, the list of handles a registry's writer keeps in that folder: its checkpoint, tiles, rows and each handle's row with its receipt, all checked against the key. oas registry verify checks it from outside."
       ],
       "service": true,
       "parent": "index",
@@ -1044,6 +1122,16 @@
           "usage": "how often to read the hosts' catalogs again"
         },
         {
+          "name": "registry",
+          "type": "string",
+          "usage": "also serve, read-only under /v1/registry/, the list of handles a registry's writer keeps in this folder; off when empty"
+        },
+        {
+          "name": "registry-key",
+          "type": "string",
+          "usage": "with --registry: the key the registry signs its checkpoints and receipts with, a note verifier key"
+        },
+        {
           "name": "request-log",
           "type": "string",
           "default": "all",
@@ -1067,6 +1155,7 @@
       ],
       "see": [
         "registry check",
+        "registry verify",
         "host"
       ],
       "links": [
