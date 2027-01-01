@@ -122,8 +122,8 @@ func (p *program) says(err error) error {
 	var refused *signer.Refused
 	switch {
 	case errors.As(err, &refused) && refused.ID != "":
-		return fmt.Errorf("the signing program asks for the owner: %w. On this machine, run sudo oas signer approve %s, "+
-			"then do this again", err, refused.ID[:12])
+		return fmt.Errorf("the signing program asks for the owner: %w. On this machine, run %s approve %s, then "+
+			"do this again", err, signer.OwnerCommand, refused.ID[:12])
 	case errors.As(err, &refused):
 		return fmt.Errorf("the signing program refuses: %w", err)
 	}

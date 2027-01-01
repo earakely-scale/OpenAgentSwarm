@@ -189,6 +189,10 @@ jobs:
       - name: smoke
         if: contains(matrix.run, 'release')
         run: go build -o oas ./cmd/oas && bash scripts/smoke.sh ./oas
+      - name: the signing program, installed
+        # As a person installs it, with the system's own service manager.
+        if: contains(matrix.run, 'release')
+        run: bash scripts/signer-smoke.sh ./oas
       - name: shared repositories
         if: contains(matrix.run, 'release')
         run: bash scripts/repo-smoke.sh ./oas

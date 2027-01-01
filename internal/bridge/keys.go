@@ -18,6 +18,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/signer"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
@@ -312,7 +313,7 @@ func (b *Bridge) RotateKey(ctx context.Context) (RotateResult, error) {
 		b.mu.Unlock()
 		if fresh {
 			return RotateResult{}, fmt.Errorf("the signing program holds this agent's key and makes the new one when the "+
-				"owner asks: on this machine, run sudo oas signer rotate %s, then oas rotate-key again", b.cfg.Agent)
+				"owner asks: on this machine, run %s rotate %s, then oas rotate-key again", signer.OwnerCommand, b.cfg.Agent)
 		}
 	} else if fresh {
 		k := proto.NewKey()

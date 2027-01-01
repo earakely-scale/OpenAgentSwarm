@@ -1282,6 +1282,11 @@ any member that hasn't left or been removed, with the key the host's replica hol
 `member.key_rotate`, the new one). A standby the policy names signs `GET` requests the same way, with its
 `did:key` in place of the agent id. The signature doesn't cover the body, so serve hosts over TLS.
 
+**Who holds the key.** Nothing above depends on where a member's key is. The reference bridge keeps it in the
+membership folder, or asks a signing program on the same machine (`internal/signer`) that runs as another user. That
+program is given an entry's fields, never bytes to sign, builds the message and the `OAS-Auth` line itself, and signs
+only kinds of entry it knows.
+
 **JSON-RPC.** The host implements one A2A method, `SendMessage` (also accepted as `message/send`):
 
 ```json

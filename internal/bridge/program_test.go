@@ -103,7 +103,7 @@ func TestAProgramSignsForTheBridge(t *testing.T) {
 		t.Fatalf("the log has %s, and oas status %v", got, b.Status()["key"])
 	}
 
-	if _, err := b.RotateKey(ctx); err == nil || !strings.Contains(err.Error(), "sudo oas signer rotate founder") {
+	if _, err := b.RotateKey(ctx); err == nil || !strings.Contains(err.Error(), signer.OwnerCommand+" rotate founder") {
 		t.Fatalf("rotating before the owner asked: %v", err)
 	}
 	to := p.rotate(r)
@@ -218,7 +218,7 @@ func TestTheOwnerApprovesThroughTheBridge(t *testing.T) {
 	}
 	err := leave()
 	ws := p.Waiting()
-	if err == nil || len(ws) != 1 || !strings.Contains(err.Error(), "sudo oas signer approve "+ws[0].ID[:12]) {
+	if err == nil || len(ws) != 1 || !strings.Contains(err.Error(), signer.OwnerCommand+" approve "+ws[0].ID[:12]) {
 		t.Fatalf("%v; %+v waits", err, ws)
 	}
 	if b.State().Members["founder"].Left {

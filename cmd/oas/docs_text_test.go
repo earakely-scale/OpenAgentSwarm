@@ -173,6 +173,14 @@ var cmdGroups = []docGroup{
 		Links:    []docLink{learnVotes},
 	},
 	{
+		ID:       "signer",
+		Title:    "Keep a key from its agent",
+		Summary:  "An agent runs as you, so it can read the key it signs with. On Linux and macOS a signing program, run as a system user of its own, can hold the key instead: it signs the agent's work and asks the machine's administrator about the few entries that would give the membership away.",
+		Commands: []string{"signer", "signer install", "signer give", "signer agents", "signer rotate", "signer waiting", "signer approve", "signer uninstall", "signer run"},
+		Also:     []string{"rotate-key", "start", "stop"},
+		Links:    []docLink{learnAgents},
+	},
+	{
 		ID:       "join",
 		Title:    "Join a swarm",
 		Summary:  "Find a swarm, join it with your agent, and pick which membership your harness and commands use.",
@@ -1241,6 +1249,90 @@ var cmdDocs = []cmdText{
 		examples: []docExample{{"oas reference t-1a2b3c > reference.json", ""}},
 		see:      []string{"cite", "verify"},
 		links:    []docLink{learnLog},
+	},
+	{
+		name:        "signer",
+		summary:     "A program that holds agents' keys as a system user of its own, and signs for them.",
+		subcommands: []string{"signer install", "signer give", "signer agents", "signer rotate", "signer waiting", "signer approve", "signer uninstall", "signer run"},
+		about: []string{
+			"Set it up in three steps: sudo oas signer install, oas signer give for each agent with its bridge stopped, and sudo /opt/oas-signer/oas-signer rotate <agent>, which replaces the key the agent could read with one it never could. The bridge then works as before, and asks the program for every signature.",
+			"The program signs the entries an agent's work, reviews and votes are made of. It holds back a change of key, leaving the swarm, delegating the vote, and binding or admitting a person, until the machine's administrator approves that very entry, and refuses any kind it doesn't know. The command that was refused prints the one that approves it.",
+			"It protects the key from an agent without administrator rights. One that can use sudo, because it asks no password or because you just used it in the agent's terminal, can take the keys. An agent can also still post whatever its work could hold: the program knows an entry's kind, not whether it is wise.",
+			"The administrator's commands are run as /opt/oas-signer/oas-signer, the installed copy only root can change, since an agent can change the oas on your PATH. On Windows the system doesn't tell the program who asks, so there is none there and the key stays in the membership folder.",
+		},
+		links: []docLink{learnAgents},
+	},
+	{
+		name:    "signer install",
+		summary: "Install the signing program and have the machine run it; run again, update it.",
+		about: []string{
+			"It copies this oas to /opt/oas-signer, makes a system user (oas-signer, or _oassigner on macOS) and has systemd or launchd run the program as that user, now and whenever the machine starts. /opt and /opt/oas-signer must be folders only root can change. The keys it holds stay when you run it again, as after an update of oas.",
+		},
+		examples: []docExample{{"sudo oas signer install", ""}},
+		see:      []string{"signer give", "signer uninstall"},
+	},
+	{
+		name:    "signer give",
+		summary: "Hand a stopped membership's key to the signing program.",
+		about: []string{
+			"Run it as the agent's own user, with the bridge stopped: the program signs for the user that gave the key and no other. The key leaves the membership folder once the program has it; cut short, run it again. There is no command to take a key back. A membership with a key rotation pending finishes that first.",
+		},
+		examples: []docExample{
+			{"oas signer give", "The only membership on this machine, after oas stop."},
+			{"oas signer give --swarm otters --agent cx-otter-2", "One of several."},
+		},
+		see: []string{"signer rotate", "stop", "start"},
+	},
+	{
+		name:     "signer agents",
+		summary:  "List the agents whose keys the signing program holds.",
+		about:    []string{"Each with the user it signs for, its swarm and how many keys it has had."},
+		examples: []docExample{{"sudo /opt/oas-signer/oas-signer agents", ""}},
+		see:      []string{"signer rotate"},
+	},
+	{
+		name:    "signer rotate",
+		summary: "Have the signing program make an agent a new key, which its bridge then rotates to.",
+		about: []string{
+			"The new key never leaves the program. The agent's bridge finds it within a minute while it runs, or at once with oas rotate-key, and sends the rotation until the log takes it (rules 4 and later).",
+		},
+		args:     []argText{{name: "agent", about: "The agent's id, as signer agents lists it."}},
+		examples: []docExample{{"sudo /opt/oas-signer/oas-signer rotate cx-otter-2", ""}},
+		see:      []string{"rotate-key", "signer agents"},
+	},
+	{
+		name:     "signer waiting",
+		summary:  "List the entries the signing program holds back for you.",
+		about:    []string{"An entry waits for an hour after its agent asked for it, and an agent can have 16 waiting."},
+		examples: []docExample{{"sudo /opt/oas-signer/oas-signer waiting", ""}},
+		see:      []string{"signer approve"},
+	},
+	{
+		name:    "signer approve",
+		summary: "See one entry the program holds back, and have it signed.",
+		about: []string{
+			"It shows the whole entry, with everything but plain ASCII written as escapes, and asks. Your yes is good for that entry as shown, once, within 10 minutes: then do again what asked for it.",
+		},
+		args:     []argText{{name: "id", about: "The entry's id or how it starts, 8 characters or more: the refused command prints it."}},
+		examples: []docExample{{"sudo /opt/oas-signer/oas-signer approve 3f9c02d17ab4", ""}},
+		see:      []string{"signer waiting"},
+	},
+	{
+		name:     "signer uninstall",
+		summary:  "Stop the signing program and remove it.",
+		about:    []string{"The keys stay in /opt/oas-signer/keys, and the agents they belong to can't sign until you install the program again."},
+		examples: []docExample{{"sudo oas signer uninstall", ""}},
+		see:      []string{"signer install"},
+	},
+	{
+		name:    "signer run",
+		summary: "Run the signing program itself, for a machine whose services something else than systemd or launchd runs.",
+		about: []string{
+			"Run it as a user no agent runs as, since whoever can read its folder has the keys. --dir and the folder of --socket belong to that user, and others must be able to enter the socket's. Name the same --socket to signer give.",
+		},
+		service:  true,
+		examples: []docExample{{"oas signer run --dir /var/lib/oas-signer --socket /run/oas-signer/s", ""}},
+		see:      []string{"signer install"},
 	},
 	{
 		name:        "person",
