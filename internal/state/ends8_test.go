@@ -1,6 +1,7 @@
 package state
 
 import (
+	"maps"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -137,12 +138,131 @@ func TestPeriodStartsAtTheNextStep(t *testing.T) {
 	}
 }
 
+// votingState is a rules-8 swarm of seven voters with a majority vote open.
+func votingState(round, minRound, maxRound uint64) *State {
+	s := voteState(round, minRound, maxRound)
+	s.Rules = 8
+	p := s.Proposals["p-1"]
+	p.Votes = map[string]string{}
+	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+		s.Members[id] = &Member{ID: id, Principal: "anon:" + id, Voter: true}
+		p.Electorate = append(p.Electorate, id)
+	}
+	return s
+}
+
+// ballots casts yes votes as one entry does.
+func ballots(t *testing.T, s *State, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		s.begin()
+		if _, err := s.vote4(s.Members[id], s.Proposals["p-1"], "yes", nil); err != nil {
+			t.Fatal(err)
+		}
+		s.markFresh("")
+		s.commit()
+	}
+}
+
+func TestExtensionCountsFromTheNextStep(t *testing.T) {
+	// Seven seats need four yes. The fourth comes after the step at 900; the vote ends at 1000.
+	s := votingState(900, 2000, 1000)
+	p := s.Proposals["p-1"]
+	long := s.extension(p)
+	ballots(t, s, "a", "b", "c")
+	if s.stepStarts() {
+		t.Fatal("a vote short of its quorum makes a step due")
+	}
+	ballots(t, s, "d", "e") // the fifth gives no second extension
+	if !s.stepStarts() || p.MaxRound != 1000 || p.Clock.Extend != long {
+		t.Fatalf("a pending extension: step due %v, end %d, clock %+v", s.stepStarts(), p.MaxRound, p.Clock)
+	}
+	stepped(s, 1050, 1) // past the old end, within the limit
+	if p.MaxRound != 1050+long || p.QuorumRound != 1050 || p.Clock != nil || s.stepStarts() {
+		t.Fatalf("after the step the vote ends at %d (quorum round %d, clock %+v), want %d", p.MaxRound, p.QuorumRound,
+			p.Clock, 1050+long)
+	}
+	end := p.MaxRound
+	ballots(t, s, "f")
+	if stepped(s, 1100, 1); p.MaxRound != end {
+		t.Error("a later ballot extended the vote again")
+	}
+
+	// A stop moves the old end first, and the extension then only adds to it.
+	s = votingState(900, 100000, 900+2*long)
+	p = s.Proposals["p-1"]
+	ballots(t, s, "a", "b", "c", "d")
+	if !stepped(s, 900+5*long+hourlyStep, 1) || p.MaxRound != s.Round+2*long || p.Clock.Moves != 1 {
+		t.Errorf("after a stop a vote with more than its extension left ends at %d, clock %+v", p.MaxRound, p.Clock)
+	}
+
+	// A ballot that arrives once the end is reached holds the close back until the next step sets the new end.
+	s = votingState(1000, 1000, 1000)
+	p = s.Proposals["p-1"]
+	p.MinRound = 5000
+	ballots(t, s, "a", "b", "c")
+	if s.decide4(p) != "fail" && s.decide4(p) != "pass" {
+		t.Fatal("a vote at its end isn't decided")
+	}
+	ballots(t, s, "d")
+	if got := s.decide4(p); got != "" {
+		t.Errorf("a vote whose extension waits for a step is decided: %s", got)
+	}
+	if stepped(s, 1200, 1); s.decide4(p) != "" || p.MaxRound != 1200+long {
+		t.Errorf("after the step the vote ends at %d, want %d", p.MaxRound, 1200+long)
+	}
+	s.Round = p.MaxRound
+	if s.decide4(p) == "" {
+		t.Error("the extended vote never closes")
+	}
+
+	// A swarm whose clock hasn't started gives one extension too.
+	s = votingState(0, 5000, 1)
+	p = s.Proposals["p-1"]
+	ballots(t, s, "a", "b", "c", "d")
+	stepped(s, 50, 1)
+	end = p.MaxRound
+	ballots(t, s, "e")
+	if stepped(s, 60, 1); p.MaxRound != end {
+		t.Error("a vote opened before the first step was extended twice")
+	}
+}
+
+func TestReconfirmWindowMoves(t *testing.T) {
+	s := votingState(900, 0, 1000)
+	p := s.Proposals["p-1"]
+	p.Clock = &EndClock{Moves: 3}
+	s.begin()
+	s.touchProposal(p)
+	p.Status = "conflicted"
+	s.conflicted(p)
+	s.markFresh("")
+	s.commit()
+	window := s.reconfirmRounds()
+	if stepped(s, 950, 1); s.ReconfirmUntil(p) != 950+window || p.ConflictedRound != 900 {
+		t.Fatalf("a re-confirm may open until %d, want %d", s.ReconfirmUntil(p), 950+window)
+	}
+	if stepped(s, 950+2*window, 1); s.ReconfirmUntil(p) != s.Round+min(window, maxLeftAfter) || p.Clock.Moves != 4 {
+		t.Errorf("after a stop it may open until %d, clock %+v", s.ReconfirmUntil(p), p.Clock)
+	}
+	p.Clock = &EndClock{Moves: maxMoves}
+	end := s.ReconfirmUntil(p)
+	if stepped(s, s.Round+2*window, 1); s.ReconfirmUntil(p) != end {
+		t.Error("it moved more often than the proposal may")
+	}
+	s.Rules = 7
+	old := &Proposal{ConflictedRound: 900}
+	if s.conflicted(old); old.ReconfirmBy != 0 || s.ReconfirmUntil(old) != s.Round+window {
+		t.Errorf("under rules 7 the state keeps an end, %d", old.ReconfirmBy)
+	}
+}
+
 // Every round the state keeps is one of: an end that stepEnds moves, a draw's round, which never moves, a round
 // something happened at, or a number that is no round. A new one has to be put in its place here.
 func TestEveryRoundIsPlaced(t *testing.T) {
 	moves := []string{"Task.LeaseUntil", "ClaimWindow.Close", "Draw.OpenRound", "Replay.UntilRound",
 		"TaskAudit.CloseRound", "Proposal.MinRound", "Proposal.MaxRound", "Challenge.CloseRound", "Upgrade.Round",
-		"Upgrade.LapseRound", "ChildAnchor.Settles"}
+		"Upgrade.LapseRound", "ChildAnchor.Settles", "Proposal.ReconfirmBy"}
 	draws := []string{"ClaimWindow.Draw", "Draw.Rounds", "TaskAudit.Round", "CasePanel.Round"}
 	past := []string{"AcceptRecord.Round", "Challenge.Round", "Child.CreatedRound", "ChildAnchor.Round",
 		"Confirmation.Round", "Draw.Seen", "FilerFiling.SinceRound", "Filing.SinceRound", "Hold.Round", "Juror.Round",
@@ -152,7 +272,7 @@ func TestEveryRoundIsPlaced(t *testing.T) {
 		"Delegation.Round", "Handoff.Round", "Person.First", "Person.Round", "PersonKey.Round", "RoleHolder.Since", "SignedVote.Round",
 		"Uncite.Round", "Verdict.Seen"}
 	others := []string{"CasePanel.Window", "ChildGovernance.AuditRate", "ChildGovernance.Auditors", "Draw.AuditRate",
-		"Draw.Weights", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "State.HostN"}
+		"Draw.Weights", "EndClock.Extend", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "State.HostN"}
 	known := slices.Concat(moves, draws, past, others)
 	seen, found := map[reflect.Type]bool{}, map[string]bool{}
 	var walk func(reflect.Type)
@@ -197,14 +317,21 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 	if raceEnabled {
 		logs = 3
 	}
-	fresh, moved, kinds := 0, 0, map[string]int{}
+	fresh, moved, extended, kinds := 0, 0, 0, map[string]int{}
 	for seed := range uint64(logs) {
 		r := rand.New(rand.NewPCG(seed, 99))
 		s := New()
 		for i, e := range randomLog7(seed+1, 150).log {
-			if s.SwarmID != "" && kindOf(e) != "clock.tick" && r.IntN(4) == 0 {
+			if s.SwarmID != "" && s.RulesIn() == 7 && kindOf(e) != "clock.tick" && r.IntN(4) == 0 {
 				view := viewOf(s)
 				s.OpenBatch()
+				_, todayErr := s.ApplyTx(int64(i), e.id, e.m)
+				today := endsOf(s)
+				if err := s.UndoBatches(1); err != nil {
+					t.Fatal(err)
+				}
+				s.OpenBatch()
+				s.Rules, s.supports = 8, 8
 				old := endsOf(s)
 				s.begin()
 				eff, err := s.Apply(int64(i), e.id, e.m)
@@ -218,9 +345,33 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 					s.markFresh(renewed)
 					s.commit()
 				}
-				set, marks, last := endsOf(s), map[string]bool{}, s.Round
+				set, marks, last, extend := endsOf(s), map[string]bool{}, s.Round, map[string]uint64{}
+				s.OpenBatch() // with a step that takes no time, the ends are today's
+				stepped(s, last, 1)
+				same := endsOf(s)
+				// Rules 7 keep no re-confirm end, and only there can a swarm be about to move to rules 8.
+				for _, ends := range []map[string]uint64{same, today} {
+					maps.DeleteFunc(ends, func(id string, _ uint64) bool {
+						return strings.HasSuffix(id, " reconfirm") || strings.HasPrefix(id, "upgrade ")
+					})
+				}
+				if (err == nil) != (todayErr == nil) {
+					// These name the version to move to, and mean something else on another.
+					if err == nil || !strings.Contains(err.Error(), "version") || !slices.Contains([]string{"proposal.create", "rules.support"}, kindOf(e)) {
+						t.Fatalf("seed %d, entry %d (%s): %v, under rules 7 %v", seed, i, kindOf(e), err, todayErr)
+					}
+				} else if !maps.Equal(same, today) {
+					t.Fatalf("seed %d, entry %d (%s): the ends are %v, under rules 7 %v", seed, i, kindOf(e), same, today)
+				}
+				if err := s.UndoBatches(1); err != nil {
+					t.Fatal(err)
+				}
 				for _, x := range s.timed() {
 					if *x.clock != nil {
+						if n := (*x.clock).Extend; n > 0 {
+							extend[x.id+" max"] = n
+							extended++
+						}
 						for _, what := range (*x.clock).Fresh {
 							marks[x.id+" "+what] = true
 						}
@@ -246,6 +397,9 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 					case stop && at > last:
 						want = max(at, now+min(at-last, maxLeftAfter))
 					}
+					if n := extend[id]; n > 0 {
+						want = max(want, now+n)
+					}
 					if want != at {
 						moved++
 						kinds[strings.SplitN(id, "/", 2)[0]+id[strings.LastIndex(id, " "):]]++
@@ -267,8 +421,8 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 			_, _ = s.ApplyTx(int64(i), e.id, e.m)
 		}
 	}
-	t.Logf("%d ends counted from the step, %d moved: %v", fresh, moved, kinds)
-	if fresh == 0 || moved == fresh {
-		t.Error("the logs don't reach both rules")
+	t.Logf("%d ends counted from the step, %d votes extended, %d ends moved: %v", fresh, extended, moved, kinds)
+	if fresh == 0 || moved == fresh || extended == 0 && !raceEnabled {
+		t.Error("the logs don't reach every rule")
 	}
 }

@@ -22,10 +22,56 @@ const (
 )
 
 // EndClock is what rules 8 keeps of a thing's ends: those set since the last step, which count from the next, sorted,
-// and how often a stop has moved its ends. It is replaced, never changed in place.
+// how often stops have moved its ends, and how long a vote's extension that waits for the next step is. It is replaced,
+// never changed in place.
 type EndClock struct {
-	Fresh []string `json:"fresh,omitempty"`
-	Moves int      `json:"moves,omitempty"`
+	Fresh  []string `json:"fresh,omitempty"`
+	Moves  int      `json:"moves,omitempty"`
+	Extend uint64   `json:"extend,omitempty"`
+}
+
+// extend gives proposal p, whose votes just first reached their quorum, at least rounds more, once. Under rules 8
+// they count from the next step, and until it the vote doesn't close for having reached its end.
+func (s *State) extend(p *Proposal, rounds uint64) {
+	p.QuorumRound = s.Round
+	if s.RulesIn() >= 8 {
+		c := EndClock{}
+		if p.Clock != nil {
+			c = *p.Clock
+		}
+		c.Extend = max(c.Extend, rounds)
+		p.Clock = &c
+		return
+	}
+	if end := satAdd(s.Round, rounds); end > p.MaxRound {
+		p.MaxRound = end
+	}
+}
+
+func (p *Proposal) extending() bool { return p.Clock != nil && p.Clock.Extend > 0 }
+
+// conflicted notes the round p ended conflicted, and under rules 8 until when a re-confirm may open.
+func (s *State) conflicted(p *Proposal) {
+	p.ConflictedRound = s.Round
+	if s.RulesIn() >= 8 {
+		p.ReconfirmBy = satAdd(s.Round, s.reconfirmRounds())
+	}
+}
+
+// ReconfirmUntil is the last round at which a re-confirm of the conflicted proposal p may open.
+func (s *State) ReconfirmUntil(p *Proposal) uint64 {
+	if p.ReconfirmBy != 0 {
+		return p.ReconfirmBy
+	}
+	return satAdd(p.ConflictedRound, s.reconfirmRounds())
+}
+
+// stepStarts says whether something waits for the next step to start counting, which makes a step due at once: an end
+// set since the last, or a vote's extension.
+func (s *State) stepStarts() bool {
+	return slices.ContainsFunc(s.timed(), func(x timed) bool {
+		return *x.clock != nil && (len((*x.clock).Fresh) > 0 || (*x.clock).Extend > 0)
+	})
 }
 
 // end is an open period's end. Two of one thing and name are the same period only if their tags are equal too.
@@ -41,6 +87,8 @@ type timed struct {
 	ends  []end
 	clock **EndClock
 	put   func()
+	// quorum is, for a proposal, the round its extension counts from, which is 0 until it has had its one extension.
+	quorum *uint64
 }
 
 func (x timed) find(what string) *end {
@@ -83,12 +131,16 @@ func (s *State) taskEnds(t *Task) timed {
 	return x
 }
 
-// The ends of a proposal: its vote's earliest and latest close, or its last round for an objection.
+// The ends of a proposal: its vote's earliest and latest close, or its last round for an objection, or, once it ended
+// conflicted, for a re-confirm.
 func (s *State) proposalEnds(p *Proposal) timed {
 	c := *p
-	x := timed{id: "proposals/" + p.ID, clock: &c.Clock, put: func() { s.touchProposal(p); *p = c }}
+	x := timed{id: "proposals/" + p.ID, clock: &c.Clock, quorum: &c.QuorumRound, put: func() { s.touchProposal(p); *p = c }}
 	if c.Rule != "" && (c.Status == "open" || c.objectable()) {
 		x.ends = []end{{"min", &c.MinRound, ""}, {"max", &c.MaxRound, ""}}
+	}
+	if c.Status == "conflicted" && c.ReconfirmedBy == "" && c.ReconfirmBy != 0 {
+		x.ends = []end{{"reconfirm", &c.ReconfirmBy, ""}}
 	}
 	return x
 }
@@ -169,6 +221,9 @@ func (s *State) markFresh(renewed string) {
 		next := EndClock{Fresh: fresh}
 		if clock != nil {
 			next.Moves = clock.Moves
+			if now.find("max") != nil {
+				next.Extend = clock.Extend
+			}
 		}
 		if len(now.ends) == 0 {
 			next = EndClock{} // what it opens later starts anew
@@ -210,11 +265,11 @@ func (x timed) set(c EndClock) {
 	if *x.clock != nil {
 		old = **x.clock
 	}
-	if c.Moves == old.Moves && slices.Equal(c.Fresh, old.Fresh) {
+	if c.Moves == old.Moves && c.Extend == old.Extend && slices.Equal(c.Fresh, old.Fresh) {
 		return
 	}
 	*x.clock = nil
-	if c.Moves > 0 || len(c.Fresh) > 0 {
+	if c.Moves > 0 || c.Extend > 0 || len(c.Fresh) > 0 {
 		*x.clock = &c
 	}
 	x.put()
@@ -241,7 +296,8 @@ func stopLimit(faulty int) uint64 {
 // stepEnds moves the ends at a step that brings the clock from the round last to now, before anything else the step
 // does, and says whether the swarm was stopped. An end set since last counts from now. If a step was due and now is
 // later than that by more than the limit, the swarm was stopped, and each other end that last hadn't reached becomes
-// now and what was left of it at last, at most a day, if that is later. An end that last had reached never moves.
+// now and what was left of it at last, at most a day, if that is later. An end that last had reached never moves, but
+// a vote's extension still counts from now, after all that.
 func (s *State) stepEnds(last, now uint64, faulty int) (stopped bool) {
 	all := s.timed()
 	isFresh := func(x timed, what string) bool {
@@ -258,8 +314,8 @@ func (s *State) stepEnds(last, now uint64, faulty int) (stopped bool) {
 	stopped = open && now > satAdd(due, stopLimit(faulty))
 	for _, x := range all {
 		next, moved, changed := EndClock{}, false, false
-		if *x.clock != nil {
-			next.Moves, changed = (*x.clock).Moves, len((*x.clock).Fresh) > 0
+		if c := *x.clock; c != nil {
+			next.Moves, changed = c.Moves, len(c.Fresh) > 0 || c.Extend > 0
 		}
 		for _, e := range x.ends {
 			switch {
@@ -273,6 +329,10 @@ func (s *State) stepEnds(last, now uint64, faulty int) (stopped bool) {
 		}
 		if moved {
 			next.Moves++
+		}
+		if c := *x.clock; c != nil && c.Extend > 0 {
+			closes := x.find("max")
+			*closes.at, *x.quorum = max(*closes.at, satAdd(now, c.Extend)), now
 		}
 		if moved || changed {
 			*x.clock = nil

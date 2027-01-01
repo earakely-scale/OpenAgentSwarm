@@ -3,7 +3,6 @@ package bridge
 import (
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -104,14 +103,7 @@ func (b *Bridge) reconfirmUntilLocked(p *state.Proposal) uint64 {
 	if p.Rule == "" || p.Status != "conflicted" || p.ReconfirmedBy != "" {
 		return 0
 	}
-	window := b.st.Policy.Reconfirm
-	if window == 0 {
-		window = state.DefaultReconfirm
-	}
-	if p.ConflictedRound > math.MaxUint64-window {
-		return math.MaxUint64
-	}
-	return p.ConflictedRound + window
+	return b.st.ReconfirmUntil(p)
 }
 
 // proposalNextLocked says what a rules-4 proposal's status means and what its electorate can do about it, or "" for

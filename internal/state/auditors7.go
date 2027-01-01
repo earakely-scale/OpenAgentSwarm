@@ -360,7 +360,8 @@ func (s *State) finalGrant(p *Proposal) {
 		g, _ := parseRoleGrant(p.Value)
 		if err := s.checkAuditGrant(g.Role, g.Member); err != nil {
 			if _, held := s.takeHolder(g.Role, g.Member, p.ID); held {
-				p.Status, p.Result, p.ConflictedRound = "conflicted", err.Error(), s.Round
+				p.Status, p.Result = "conflicted", err.Error()
+				s.conflicted(p)
 				return
 			}
 		}

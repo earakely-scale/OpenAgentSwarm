@@ -241,7 +241,7 @@ func (c peopleCount) passMax() bool   { return c.nMax > 0 && 3*c.yes >= 2*c.nMax
 func (s *State) decide7(p *Proposal) string {
 	c := p.countPeople()
 	switch {
-	case s.Round >= p.MaxRound:
+	case s.Round >= p.MaxRound && !p.extending():
 		if c.passMax() {
 			return "pass"
 		}
@@ -260,10 +260,7 @@ func (s *State) quorum7(p *Proposal) {
 	if p.QuorumRound != 0 || !p.countPeople().passMax() {
 		return
 	}
-	p.QuorumRound = s.Round
-	if end := satAdd(s.Round, peopleExtension); end > p.MaxRound {
-		p.MaxRound = end
-	}
+	s.extend(p, peopleExtension)
 }
 
 // moveSeat moves seat i of a people-rule proposal from one agent to another with its vote, its person signature and

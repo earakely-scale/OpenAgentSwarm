@@ -905,6 +905,8 @@ type Proposal struct {
 	// ConflictedRound is the round a rules-4 proposal ended conflicted, from which a re-confirm may open for
 	// reconfirm_rounds.
 	ConflictedRound uint64 `json:"conflicted_round,omitempty"`
+	// ReconfirmBy is, under rules 8, the last round such a re-confirm may open at, which a stop moves (ends8.go).
+	ReconfirmBy uint64 `json:"reconfirm_by,omitempty"`
 	// Third is the agents of a rules-5 electorate under vouching seated for principals nobody vouched for, sorted. A
 	// vote with a third passes only if the yes of the others, the vouched, also meets the quorum their seats alone
 	// would need (sybil.md, "Seats").

@@ -1161,7 +1161,7 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 		if old.Type != typ || old.Value != value {
 			return "", fmt.Errorf("a re-confirm of %s carries its change, %s %q", old.ID, old.Type, old.Value)
 		}
-		if until := satAdd(old.ConflictedRound, s.reconfirmRounds()); s.Round > until {
+		if until := s.ReconfirmUntil(old); s.Round > until {
 			return "", fmt.Errorf("%s conflicted at round %d; a re-confirm could open until round %d", old.ID,
 				old.ConflictedRound, until)
 		}
@@ -1322,10 +1322,7 @@ func (s *State) vote4(mem *Member, p *Proposal, choice string, ps *person.Person
 			vN = vYes + vNo + vAbstain + vOut
 		}
 		if n > 0 && yes >= Quorum(n) && vYes >= Quorum(vN) {
-			p.QuorumRound = s.Round
-			if end := satAdd(s.Round, s.extension(p)); end > p.MaxRound {
-				p.MaxRound = end
-			}
+			s.extend(p, s.extension(p))
 		}
 	}
 	s.holdIfReached(p)
@@ -1453,7 +1450,7 @@ func (s *State) decide4(p *Proposal) string {
 			return "fail"
 		}
 	}
-	if s.Round >= p.MaxRound {
+	if s.Round >= p.MaxRound && !p.extending() {
 		if passes4(p.Rule, yes, no, closing) && vYes >= Quorum(vClose) {
 			return "pass"
 		}
@@ -1542,7 +1539,7 @@ func (s *State) applyProposal4(p *Proposal) {
 	yes, no, _, _ := s.counted(p)
 	if changed := s.changedLeaves(p); len(changed) > 0 {
 		p.Status, p.Result = "conflicted", "changed while it was open: "+strings.Join(changed, ", ")
-		p.ConflictedRound = s.Round
+		s.conflicted(p)
 		return
 	}
 	conflict := ""
@@ -1719,7 +1716,8 @@ func (s *State) applyProposal4(p *Proposal) {
 	}
 	switch {
 	case conflict != "":
-		p.Status, p.Result, p.ConflictedRound = "conflicted", conflict, s.Round
+		p.Status, p.Result = "conflicted", conflict
+		s.conflicted(p)
 	case p.Rule == ruleLazy && s.Round < p.MaxRound:
 		p.Status, p.Result = "provisional", fmt.Sprintf("applied; final at round %d unless someone objects", p.MaxRound)
 	default:
