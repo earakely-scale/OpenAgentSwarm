@@ -240,6 +240,7 @@ func (s *State) closeEnds(at int64, most int) {
 		s.endReplays()
 		s.lapseAudits()
 		s.lapseClaims()
+		s.endHolds()
 		s.closeProposals(at)
 	}
 	s.ClosedRound = s.Round
@@ -372,7 +373,7 @@ func (s *State) StepDue() (round uint64, ok bool) {
 	}
 	for _, x := range s.timed() {
 		for _, e := range x.ends {
-			if *e.at > s.Round {
+			if *e.at > s.Round && !e.still {
 				due(*e.at)
 			}
 			if *e.at > s.ClosedRound {
@@ -455,6 +456,7 @@ func (s *State) step(steps []SignedRound) error {
 	s.Round = now
 	s.stepEnds(last, now, faulty)
 	s.forgive()
+	s.forgetAsked()
 	// What waits has been fixed by an entry before this step; what this step's draws open waits for the next.
 	s.setRounds(drawDelay(faulty))
 	for i, g := range steps {

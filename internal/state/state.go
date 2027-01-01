@@ -757,6 +757,8 @@ type Member struct {
 	// entries for one place (forked8.go).
 	PastKeys []PastKey `json:"past_keys,omitempty"`
 	Forked   *Forked   `json:"forked,omitempty"`
+	// WithdrawnTo is the size the log had when a members.remove withdrew its texts and files: those of every entry before.
+	WithdrawnTo int64 `json:"withdrawn_to,omitempty"`
 }
 
 // Credit is an accept that counts toward a vote under rules 3: the task and the voter who accepted it.
@@ -1008,14 +1010,17 @@ type State struct {
 	// What came of entries the members couldn't get through (waits8.go): the joins among them by id, each with the round
 	// until which no batch holds it; whose entries were set aside in the last day, by principal, and how many joins; and
 	// the round from which on closing goes on. The maps are replaced, never changed in place.
-	Shelved     map[string]uint64 `json:"shelved,omitempty"`
-	Stalls      map[string]*Stall `json:"stalls,omitempty"`
-	JoinStall   *Stall            `json:"join_stall,omitempty"`
-	CloseFrom   uint64            `json:"close_from,omitempty"`
-	Entries     int64             `json:"entries"`
-	Messages    int64             `json:"messages"`
-	AcceptedLog []AcceptRecord    `json:"accepted_log"`
-	Repos       map[string]*Repo  `json:"repos,omitempty"`
+	Shelved   map[string]uint64 `json:"shelved,omitempty"`
+	Stalls    map[string]*Stall `json:"stalls,omitempty"`
+	JoinStall *Stall            `json:"join_stall,omitempty"`
+	CloseFrom uint64            `json:"close_from,omitempty"`
+	// Items are the texts and files that are or were held, or are withdrawn (content8.go). The map is replaced, never
+	// changed in place.
+	Items       map[string]*Item `json:"items,omitempty"`
+	Entries     int64            `json:"entries"`
+	Messages    int64            `json:"messages"`
+	AcceptedLog []AcceptRecord   `json:"accepted_log"`
+	Repos       map[string]*Repo `json:"repos,omitempty"`
 	// Under rules 4: the roles, each principal's chosen voting agent, when the goal last changed, and the rules
 	// version scheduled to activate. The two maps are replaced, never changed in place (rules4.go).
 	Roles            map[string]*Role  `json:"roles,omitempty"`
@@ -1547,6 +1552,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	case authorForked:
 		if s.RulesIn() >= 8 {
 			eff.Summary, err = s.forked(index, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case contentHold:
+		if s.RulesIn() >= 8 {
+			eff.Summary, err = s.hold(mem, act)
 		} else {
 			err = s.read(act, &struct{}{})
 		}
@@ -2179,6 +2190,9 @@ func (s *State) submit(index int64, m proto.Message, mem *Member, act proto.Acti
 	for _, a := range sub.Artifacts {
 		if !strings.HasPrefix(a.Digest, "sha256:") || len(a.Digest) != 71 {
 			return t.ID, fmt.Errorf("artifact %q needs a sha256 digest", a.Name)
+		}
+		if s.withdrawn(fileItem(a.Digest)) {
+			return t.ID, fmt.Errorf("the file %s is withdrawn", a.Digest)
 		}
 	}
 	if t.Repo != "" {
