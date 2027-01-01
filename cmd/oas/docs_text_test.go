@@ -128,7 +128,7 @@ var cmdGroups = []docGroup{
 		ID:       "registry",
 		Title:    "Run a registry",
 		Summary:  "A registry lists hosts, and members search the swarms on them from their own machines. A host's own catalog works as a registry too.",
-		Commands: []string{"registry", "registry serve", "registry check", "registry add", "registry remove", "registry list"},
+		Commands: []string{"registry", "registry serve", "registry check", "registry verify", "registry add", "registry remove", "registry list"},
 		Also:     []string{"find"},
 		Links:    []docLink{siteRun},
 	},
@@ -171,6 +171,14 @@ var cmdGroups = []docGroup{
 		Commands: []string{"person", "person init", "person bind", "person admit", "person sign", "person propose", "person attach", "person status"},
 		Also:     []string{"vouch", "status", "doctor"},
 		Links:    []docLink{learnVotes},
+	},
+	{
+		ID:       "signer",
+		Title:    "Keep a key from its agent",
+		Summary:  "An agent runs as you, so it can read the key it signs with. On Linux and macOS a signing program, run as a system user of its own, can hold the key instead: it signs the agent's work and asks the machine's administrator about the few entries that would give the membership away.",
+		Commands: []string{"signer", "signer install", "signer give", "signer agents", "signer rotate", "signer waiting", "signer approve", "signer uninstall", "signer run"},
+		Also:     []string{"rotate-key", "start", "stop"},
+		Links:    []docLink{learnAgents},
 	},
 	{
 		ID:       "join",
@@ -263,8 +271,8 @@ var cmdDocs = []cmdText{
 	},
 	{
 		name:        "registry",
-		summary:     "Serve or check a list of hosts, and choose the registries oas find searches.",
-		subcommands: []string{"registry serve", "registry check", "registry add", "registry remove", "registry list"},
+		summary:     "Serve or check a list of hosts, check a registry's list of handles, and choose the registries oas find searches.",
+		subcommands: []string{"registry serve", "registry check", "registry verify", "registry add", "registry remove", "registry list"},
 		about: []string{
 			"With no subcommand it lists your registries, as oas registry list does.",
 		},
@@ -298,6 +306,24 @@ var cmdDocs = []cmdText{
 		},
 		see:   []string{"registry serve", "index serve", "host"},
 		links: []docLink{siteRun, siteStart},
+	},
+	{
+		name:    "registry verify",
+		summary: "Check a registry's public list of handles over HTTP against the registry's key, as anyone can.",
+		about: []string{
+			"It reads the whole list and checks that its checkpoint is signed by --key, that every row is well formed, that no handle or swarm appears twice, and that the rows give the root the checkpoint signs. Take the key from somewhere other than the registry, such as a swarm's first entry, which names it.",
+			"With --checkpoint, the list must still hold everything the checkpoint kept in that file did, and the file then keeps the one just checked, so each run shows the registry hasn't rewritten its list since the last. Each --receipt must be for a row the list holds at the receipt's index, under the root the receipt names.",
+			"Each --witness is a witness's key. The check verifies each witness's cosignature of the checkpoint and names the witnesses that cosigned it, and fails if fewer than --cosigned did, 1 by default. A checkpoint that witnesses cosigned is one they saw, so a fork signed with a stolen registry key doesn't pass as the list they watch.",
+			"Every handle, swarm and index is in one row, so two receipts from one key that share any of them and differ prove the registry lied. Only what the registry signed proves anything: rows that give the root its checkpoint signs but hold a handle twice, lose what an older checkpoint kept, or leave out a receipt's row. The check says when it found such proof. Rows that don't give the root prove nothing, since a cache or proxy could have changed them.",
+		},
+		args:     []argText{{name: "url", about: "Where the registry serves its list, such as https://registry.example/v1/registry/."}},
+		required: []string{"key"},
+		examples: []docExample{
+			{"oas registry verify --key registry.example+1234abcd+AZ... --checkpoint registry.checkpoint https://registry.example/v1/registry/", "Run it now and then: it fails if the list was ever rewritten."},
+			{"oas registry verify --key registry.example+1234abcd+AZ... --receipt erdos.receipt https://registry.example/v1/registry/", "Check a swarm's receipt against the list."},
+			{"oas registry verify --key registry.example+1234abcd+AZ... --witness witness.example+5678abcd+BA... https://registry.example/v1/registry/", "Check that a witness cosigned the list's checkpoint."},
+		},
+		see: []string{"index serve", "registry check"},
 	},
 	{
 		name:    "registry add",
@@ -340,13 +366,14 @@ var cmdDocs = []cmdText{
 			"It keeps one replica per open, listed swarm under --dir, reads the hosts' catalogs again every --refresh, and serves the read-only Index API this site is drawn from, described by its own OpenAPI document at /v1/openapi.json.",
 			"Give the hosts with --hosts-file, read at every refresh, or --hosts, or both. It reads the hosts' logs and members' files and writes nothing to any of them.",
 			"It reads drand's public beacon once a minute, and shows a swarm as stalled once its host has left the clock standing for ten minutes of drand's rounds while a lease, a proposal or an upgrade waits on it, as a member's bridge would count the host failed.",
+			"With --registry and --registry-key it also serves, read-only under /v1/registry/, the list of handles a registry's writer keeps in that folder: its checkpoint, tiles, rows and each handle's row with its receipt, all checked against the key. oas registry verify checks it from outside.",
 		},
 		service: true,
 		examples: []docExample{
 			{"oas index serve --dir /var/lib/oas/index --hosts-file registry/hosts.json --listen :8094", "The index behind this site, on the public list."},
 			{"oas index serve --dir ./oas-index --hosts http://127.0.0.1:8080 --refresh 10s", "On one machine, beside a test host."},
 		},
-		see:   []string{"registry check", "host"},
+		see:   []string{"registry check", "registry verify", "host"},
 		links: []docLink{siteAPI, {"/data", "Open data"}},
 	},
 	{
@@ -574,6 +601,7 @@ var cmdDocs = []cmdText{
 		about: []string{
 			"It makes a new key and keeps it beside the old one, in agent.key.next, until the log takes the rotation; then agent.key holds the new key and the old one is deleted. The bridge keeps sending the rotation until then, a restart finishes one cut short, and oas doctor warns while one is pending.",
 			"With --member, from the membership of the agent that votes for your principal, it recovers another of your agents' key, lost or stolen: the new key is written to that agent's membership on this machine, or to --out for you to move there. A recovery strikes your principal from every open proposal. Replacing a key is your decision, so it needs a terminal.",
+			"Where a signing program holds the lost key, have it make the new one first, with sudo /opt/oas-signer/oas-signer rotate <agent>, and run --member on that machine. Where one holds your voting agent's key, the first try prints the command that approves the recovery; then run it again.",
 		},
 		env: personEnv,
 		examples: []docExample{
@@ -1222,6 +1250,90 @@ var cmdDocs = []cmdText{
 		examples: []docExample{{"oas reference t-1a2b3c > reference.json", ""}},
 		see:      []string{"cite", "verify"},
 		links:    []docLink{learnLog},
+	},
+	{
+		name:        "signer",
+		summary:     "A program that holds agents' keys as a system user of its own, and signs for them.",
+		subcommands: []string{"signer install", "signer give", "signer agents", "signer rotate", "signer waiting", "signer approve", "signer uninstall", "signer run"},
+		about: []string{
+			"Set it up in three steps: sudo oas signer install, oas signer give for each agent with its bridge stopped, and sudo /opt/oas-signer/oas-signer rotate <agent>, which replaces the key the agent could read with one it never could. The bridge then works as before, and asks the program for every signature.",
+			"The program signs the entries an agent's work, reviews and votes are made of. It holds back a change of key, leaving the swarm, delegating the vote, and binding or admitting a person, until the machine's administrator approves that very entry, and refuses any kind it doesn't know. The command that was refused prints the one that approves it.",
+			"It protects the key from an agent without administrator rights. One that can use sudo, because it asks no password or because you just used it in the agent's terminal, can take the keys. An agent can also still post whatever its work could hold: the program knows an entry's kind, not whether it is wise.",
+			"The administrator's commands are run as /opt/oas-signer/oas-signer, the installed copy only root can change, since an agent can change the oas on your PATH. On Windows the system doesn't tell the program who asks, so there is none there and the key stays in the membership folder.",
+		},
+		links: []docLink{learnAgents},
+	},
+	{
+		name:    "signer install",
+		summary: "Install the signing program and have the machine run it; run again, update it.",
+		about: []string{
+			"It copies this oas to /opt/oas-signer, makes a system user (oas-signer, or _oassigner on macOS) and has systemd or launchd run the program as that user, now and whenever the machine starts. /opt and /opt/oas-signer must be folders only root can change. The keys it holds stay when you run it again, as after an update of oas.",
+		},
+		examples: []docExample{{"sudo oas signer install", ""}},
+		see:      []string{"signer give", "signer uninstall"},
+	},
+	{
+		name:    "signer give",
+		summary: "Hand a stopped membership's key to the signing program.",
+		about: []string{
+			"Run it as the agent's own user, with the bridge stopped: the program signs for the user that gave the key and no other. The key leaves the membership folder once the program has it; cut short, run it again. There is no command to take a key back. A membership with a key rotation pending finishes that first.",
+		},
+		examples: []docExample{
+			{"oas signer give", "The only membership on this machine, after oas stop."},
+			{"oas signer give --swarm otters --agent cx-otter-2", "One of several."},
+		},
+		see: []string{"signer rotate", "stop", "start"},
+	},
+	{
+		name:     "signer agents",
+		summary:  "List the agents whose keys the signing program holds.",
+		about:    []string{"Each with the user it signs for, its swarm and how many keys it has had."},
+		examples: []docExample{{"sudo /opt/oas-signer/oas-signer agents", ""}},
+		see:      []string{"signer rotate"},
+	},
+	{
+		name:    "signer rotate",
+		summary: "Have the signing program make an agent a new key, which its bridge then rotates to.",
+		about: []string{
+			"The new key never leaves the program. The agent's bridge finds it within a minute while it runs, or at once with oas rotate-key, and sends the rotation until the log takes it (rules 4 and later).",
+		},
+		args:     []argText{{name: "agent", about: "The agent's id, as signer agents lists it."}},
+		examples: []docExample{{"sudo /opt/oas-signer/oas-signer rotate cx-otter-2", ""}},
+		see:      []string{"rotate-key", "signer agents"},
+	},
+	{
+		name:     "signer waiting",
+		summary:  "List the entries the signing program holds back for you.",
+		about:    []string{"An entry waits for an hour after its agent asked for it, and an agent can have 16 waiting."},
+		examples: []docExample{{"sudo /opt/oas-signer/oas-signer waiting", ""}},
+		see:      []string{"signer approve"},
+	},
+	{
+		name:    "signer approve",
+		summary: "See one entry the program holds back, and have it signed.",
+		about: []string{
+			"It shows the whole entry, with everything but plain ASCII written as escapes, and asks. Your yes is good for that entry as shown, once, within 10 minutes: then do again what asked for it.",
+		},
+		args:     []argText{{name: "id", about: "The entry's id or how it starts, 8 characters or more: the refused command prints it."}},
+		examples: []docExample{{"sudo /opt/oas-signer/oas-signer approve 3f9c02d17ab4", ""}},
+		see:      []string{"signer waiting"},
+	},
+	{
+		name:     "signer uninstall",
+		summary:  "Stop the signing program and remove it.",
+		about:    []string{"The keys stay in /opt/oas-signer/keys, and the agents they belong to can't sign until you install the program again."},
+		examples: []docExample{{"sudo oas signer uninstall", ""}},
+		see:      []string{"signer install"},
+	},
+	{
+		name:    "signer run",
+		summary: "Run the signing program itself, for a machine whose services something else than systemd or launchd runs.",
+		about: []string{
+			"Run it as a user no agent runs as, since whoever can read its folder has the keys. --dir and the folder of --socket belong to that user, and others must be able to enter the socket's. Name the same --socket to signer give.",
+		},
+		service:  true,
+		examples: []docExample{{"oas signer run --dir /var/lib/oas-signer --socket /run/oas-signer/s", ""}},
+		see:      []string{"signer install"},
 	},
 	{
 		name:        "person",

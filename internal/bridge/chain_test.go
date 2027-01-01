@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/beacon"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -47,7 +48,9 @@ type exitRig struct {
 	oldSwarm    *host.Swarm
 }
 
-func newExitRig(t *testing.T) *exitRig {
+func newExitRig(t *testing.T) *exitRig { return newExitRigOn(t, 2) }
+
+func newExitRigOn(t *testing.T, rules int) *exitRig {
 	t.Helper()
 	x := &exitRig{t: t, dir: t.TempDir(), founder: proto.NewKey(), standbyKey: proto.NewKey()}
 	start := time.Now()
@@ -111,9 +114,13 @@ func newExitRig(t *testing.T) *exitRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := state.Genesis{Kind: "swarm.genesis", Name: "exits", Goal: "Survive an exit", Rules: 2, HostKey: x.old.HostKey(),
+	g := state.Genesis{Kind: "swarm.genesis", Name: "exits", Goal: "Survive an exit", Rules: rules, HostKey: x.old.HostKey(),
 		Join: state.Join{Mode: "open"}, Policy: state.Policy{Listed: true, MinOpen: 1, MaxOpen: 6000,
 			Standbys: []state.Standby{x.standby}, Relay: &state.Relay{Name: rl.Name(), URL: relaySrv.URL, VKey: rl.VKey()}}}
+	if rules >= 4 {
+		g.Policy.Beacon = &state.Beacon{ChainHash: strings.Repeat("0b", 32), PublicKey: loadBeacon.PublicKeyHex(), Period: 3,
+			Scheme: beacon.Scheme}
+	}
 	m, _ := proto.NewMessage("", g, "")
 	if err := proto.Sign(&m, proto.Meta{Author: "founder", N: 1}, x.founder); err != nil {
 		t.Fatal(err)

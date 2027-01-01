@@ -18,7 +18,8 @@
     "e2e": "node e2e/run.mjs",
     "budgets": "node scripts/budgets.mjs",
     "vitals-lab": "node scripts/vitals-lab.mjs",
-    "verify-check": "node scripts/verify-check.mjs"
+    "verify-check": "node scripts/verify-check.mjs",
+    "og-check": "node scripts/og-check.mjs"
   },
   "dependencies": {
     "@noble/ed25519": "3.2.0",

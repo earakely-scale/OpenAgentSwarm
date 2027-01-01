@@ -22,7 +22,6 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/discover"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/drand"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
-	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -1622,18 +1621,22 @@ func (b *Bridge) targetHolds(ctx context.Context, x state.ExitStatement) bool {
 // certificate carries (exitcert.Sign); before, as any message signed outside the chain.
 func (b *Bridge) exitSignature(x state.ExitStatement, rules int) (proto.Message, error) {
 	if rules >= 5 {
-		return exitcert.Sign(x, b.cfg.Agent, b.signingKey())
+		key, err := b.signingKey()
+		if err != nil {
+			return proto.Message{}, err
+		}
+		return key.exit(context.Background(), x, b.cfg.Agent)
 	}
 	return b.signedOutOfChain(map[string]any{"oas": "exit.sign", "swarm": x.Swarm, "tenure": x.Tenure,
 		"base_size": x.BaseSize, "base_root": x.BaseRoot, "target": x.Target})
 }
 
 func (b *Bridge) signedOutOfChain(action map[string]any) (proto.Message, error) {
-	m, err := proto.NewMessage(b.cfg.SwarmID, action, "")
+	key, err := b.signingKey()
 	if err != nil {
-		return m, err
+		return proto.Message{}, err
 	}
-	return m, proto.Sign(&m, proto.Meta{Swarm: b.cfg.SwarmID, Author: b.cfg.Agent}, b.signingKey())
+	return key.message(context.Background(), b.cfg.SwarmID, action, "", proto.Meta{Swarm: b.cfg.SwarmID, Author: b.cfg.Agent})
 }
 
 func (b *Bridge) postToRelay(ctx context.Context, m proto.Message) (int64, error) {
