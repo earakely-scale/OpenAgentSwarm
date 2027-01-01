@@ -175,8 +175,8 @@ func Canonical(v any) ([]byte, error) {
 	return jcs.Transform(raw)
 }
 
-// signingPayload is the JCS form of the message with the signature removed.
-func signingPayload(m Message) ([]byte, error) {
+// SigningPayload is what a message's signature covers: its JCS form with the signature removed.
+func SigningPayload(m Message) ([]byte, error) {
 	meta, err := m.SwarmMeta()
 	if err != nil {
 		return nil, err
@@ -200,7 +200,7 @@ func Sign(m *Message, meta Meta, priv ed25519.PrivateKey) error {
 	if err := m.setMeta(meta); err != nil {
 		return err
 	}
-	payload, err := signingPayload(*m)
+	payload, err := SigningPayload(*m)
 	if err != nil {
 		return err
 	}
@@ -228,7 +228,7 @@ func Verify(m Message) (Meta, error) {
 	if err != nil {
 		return meta, err
 	}
-	payload, err := signingPayload(m)
+	payload, err := SigningPayload(m)
 	if err != nil {
 		return meta, err
 	}

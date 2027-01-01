@@ -1990,6 +1990,11 @@ func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, erro
 		return target.ID, err
 	}
 	s.touchMember(target)
+	if target == mem {
+		s.retireKey(target, n)
+	} else {
+		s.retireKey(target, target.N)
+	}
 	target.Key = r.Key
 	s.insertKey(r.Key, target.ID)
 	if target != mem {

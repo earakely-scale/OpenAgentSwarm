@@ -750,6 +750,10 @@ type Member struct {
 	Vouchers     []string `json:"vouchers,omitempty"`
 	VouchesGiven int      `json:"vouches_given,omitempty"`
 	VouchForfeit bool     `json:"vouch_forfeit,omitempty"`
+	// While members hold the log: the keys it had before this one, oldest first, and the last proof that it signed two
+	// entries for one place (forked8.go).
+	PastKeys []PastKey `json:"past_keys,omitempty"`
+	Forked   *Forked   `json:"forked,omitempty"`
 }
 
 // Credit is an accept that counts toward a vote under rules 3: the task and the voter who accepted it.
@@ -973,9 +977,11 @@ type State struct {
 	// whether the last batch left closing unfinished, the newest daily boundary, and whether an entry was ordered since it.
 	MemberHeld  bool   `json:"member_held,omitempty"`
 	ClosedRound uint64 `json:"closed_round,omitempty"`
-	Closing     bool   `json:"closing,omitempty"`
-	Day         *Day   `json:"day,omitempty"`
-	Ordered     bool   `json:"ordered,omitempty"`
+	// HeldFrom is how many entries the log had when its members took it over, the one that says so included.
+	HeldFrom int64 `json:"held_from,omitempty"`
+	Closing  bool  `json:"closing,omitempty"`
+	Day      *Day  `json:"day,omitempty"`
+	Ordered  bool  `json:"ordered,omitempty"`
 	// And who signs its batches (seats8.go): each person's place by principal, the epoch, and the settings if not the
 	// defaults. The map is replaced, never changed in place.
 	Seats   map[string]*Seat `json:"seats,omitempty"`
@@ -1518,6 +1524,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	case registryReceipt:
 		if s.RulesIn() >= 8 {
 			eff.Summary, err = s.registryReceipt(act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case authorForked:
+		if s.RulesIn() >= 8 {
+			eff.Summary, err = s.forked(index, act)
 		} else {
 			err = s.read(act, &struct{}{})
 		}

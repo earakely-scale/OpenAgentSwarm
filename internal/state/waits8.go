@@ -100,14 +100,20 @@ const resign = 40
 
 // waitsUntil is the round until which no batch holds an entry of author's, or any join if it isn't a member, or 0.
 func (s *State) waitsUntil(author string) uint64 {
-	k := s.JoinStall
+	k, until := s.JoinStall, uint64(0)
 	if m := s.Members[author]; m != nil {
 		k = s.Stalls[m.Principal]
+		if m.Forked != nil {
+			until = m.Forked.Until
+		}
 	}
-	if k == nil || k.Until <= s.Round {
+	if k != nil {
+		until = max(until, k.Until)
+	}
+	if until <= s.Round {
 		return 0
 	}
-	return k.Until
+	return until
 }
 
 // passAside takes the entries a batch sets aside into their authors' chains, by id alone and with no effect, so that

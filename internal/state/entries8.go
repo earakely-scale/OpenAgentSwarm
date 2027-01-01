@@ -31,23 +31,28 @@ type finalLog struct {
 var errNoRoots = errors.New("a batch's entries can't be checked without the log's roots")
 
 // checkSeen refuses an entry whose author knew no head of this log, and notes how far the head goes that it names.
-func (s *State) checkSeen(meta proto.Meta) error {
+func (s *State) checkSeen(meta proto.Meta) (err error) {
+	s.knew, err = s.head(meta.Seen)
+	return err
+}
+
+// head is how many entries of this log the head covers that an entry names as seen.
+func (s *State) head(seen string) (int64, error) {
 	if s.log == nil {
-		return errNoRoots
+		return 0, errNoRoots
 	}
-	n, _, _ := strings.Cut(meta.Seen, " ")
+	n, _, _ := strings.Cut(seen, " ")
 	size, err := strconv.ParseInt(n, 10, 64)
 	if err != nil || size < 1 {
-		return fmt.Errorf("an entry names the final head its author knew, as a size and a root, not %q", meta.Seen)
+		return 0, fmt.Errorf("an entry names the final head its author knew, as a size and a root, not %q", seen)
 	}
 	if size > s.log.size {
-		return fmt.Errorf("its author knew a log of %d entries, and this one has %d before the batch", size, s.log.size)
+		return 0, fmt.Errorf("its author knew a log of %d entries, and this one has %d before the batch", size, s.log.size)
 	}
-	if root, ok := s.log.root(size); !ok || Head(size, root) != meta.Seen {
-		return fmt.Errorf("its author knew another log: this one's first %d entries have another root", size)
+	if root, ok := s.log.root(size); !ok || Head(size, root) != seen {
+		return 0, fmt.Errorf("its author knew another log: this one's first %d entries have another root", size)
 	}
-	s.knew = size
-	return nil
+	return size, nil
 }
 
 // checkEvidence is the check of the entries that an entry at index cites, which its author knew as final.
