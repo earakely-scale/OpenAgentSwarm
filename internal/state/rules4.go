@@ -2045,7 +2045,9 @@ func (s *State) seat(principal, agent string) {
 // not from a people-rule proposal or one where the principal's counted vote is person-signed, which no member key
 // made. Only the principal's voting agent recovers, so a stolen key of
 // another agent can't take the principal over. The new key signs the rotation (KeyRotateStatement at the message's
-// position n), so no rotation names a key its author doesn't hold.
+// position n), so no rotation names a key its author doesn't hold. Under rules 8 any member may also send a change that
+// the agent's person signed, whose new key signs as the agent at position 0, and a change may name the machine that speaks
+// for the agent from then on (machine8.go).
 func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, error) {
 	var r struct {
 		Member string `json:"member"`
@@ -2055,15 +2057,23 @@ func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, erro
 	if err := s.read(act, &r); err != nil {
 		return "", err
 	}
-	target := mem
+	var person personSigned8
+	if s.RulesIn() >= 8 {
+		if err := s.read(act, &person); err != nil {
+			return "", err
+		}
+	}
+	target, byPerson := mem, person.Sig != ""
 	if r.Member != "" && r.Member != mem.ID {
 		target = s.Members[r.Member]
-		if target == nil || target.Left || target.Removed || target.Principal != mem.Principal {
+		if target == nil || target.Left || target.Removed || target.Principal != mem.Principal && !byPerson {
 			return r.Member, fmt.Errorf("%q is not a current agent of this principal", r.Member)
 		}
-		if va := s.VotingAgent(mem.Principal); va != mem.ID {
+		if va := s.VotingAgent(mem.Principal); va != mem.ID && !byPerson {
 			return r.Member, fmt.Errorf("%s votes for this principal; only it recovers another agent's key", va)
 		}
+	} else if byPerson {
+		return mem.ID, errors.New("person_sig: an agent's own change of its key carries none")
 	}
 	pub, err := proto.ParseDIDKey(r.Key)
 	if err != nil {
@@ -2072,8 +2082,12 @@ func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, erro
 	if r.Proof == "" {
 		return target.ID, errors.New("proof: the rotation has none, so nothing shows its author holds the new key")
 	}
+	by, at := mem.ID, n
+	if byPerson { // who sends it is open, and an agent's own entries start at 1
+		by, at = target.ID, 0
+	}
 	sig, err := hex.DecodeString(r.Proof)
-	if err != nil || !ed25519.Verify(pub, KeyRotateStatement(s.SwarmID, mem.ID, n, target.ID, r.Key), sig) {
+	if err != nil || !ed25519.Verify(pub, KeyRotateStatement(s.SwarmID, by, at, target.ID, r.Key), sig) {
 		return target.ID, errors.New("proof: not the new key's signature of this rotation (its swarm, author, " +
 			"position, member and key)")
 	}
@@ -2083,18 +2097,30 @@ func (s *State) keyRotate(mem *Member, act proto.Action, n uint64) (string, erro
 	if err := s.personKeyFree(r.Key); err != nil {
 		return target.ID, err
 	}
+	first, err := s.firstMachine(act, target.ID, r.Key)
+	if err != nil {
+		return target.ID, err
+	}
+	if byPerson {
+		if err := s.checkRetake(target, r.Key, first.Key, person); err != nil {
+			return target.ID, err
+		}
+	}
 	s.touchMember(target)
 	if target == mem {
 		s.retireKey(target, n)
 	} else {
 		s.retireKey(target, target.N)
 	}
-	target.Key = r.Key
+	if target.Key = r.Key; byPerson {
+		target.Retaken++
+	}
 	s.insertKey(r.Key, target.ID)
+	s.onlyMachine(target, first)
 	if target != mem {
 		var agents []string
 		for _, id := range slices.Sorted(maps.Keys(s.Members)) {
-			if s.Members[id].Principal == mem.Principal {
+			if s.Members[id].Principal == target.Principal {
 				agents = append(agents, id)
 			}
 		}

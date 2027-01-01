@@ -759,6 +759,12 @@ type Member struct {
 	Forked   *Forked   `json:"forked,omitempty"`
 	// WithdrawnTo is the size the log had when a members.remove withdrew its texts and files: those of every entry before.
 	WithdrawnTo int64 `json:"withdrawn_to,omitempty"`
+	// Machines are the network keys of the machines that speak for it, in the order they were named, and Inbox is the one
+	// that takes its messages (machine8.go).
+	Machines []string `json:"machines,omitempty"`
+	Inbox    string   `json:"inbox,omitempty"`
+	// Retaken is how often its person, and not an agent, signed a change of its key.
+	Retaken uint64 `json:"retaken,omitempty"`
 }
 
 // Credit is an accept that counts toward a vote under rules 3: the task and the voter who accepted it.
@@ -1421,6 +1427,9 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	case "member.update":
 		err = s.update(mem, act)
 	case "member.leave":
+		if err = s.checkLeave(mem, act); err != nil {
+			break
+		}
 		s.leave(mem)
 		if s.RulesIn() >= 4 {
 			if next := s.VotingAgent(mem.Principal); next != "" {
@@ -1558,6 +1567,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	case contentHold:
 		if s.RulesIn() >= 8 {
 			eff.Summary, err = s.hold(mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case memberMachine:
+		if s.RulesIn() >= 8 {
+			eff.Summary, err = s.machine(mem, act)
 		} else {
 			err = s.read(act, &struct{}{})
 		}
@@ -1881,6 +1896,10 @@ func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, a
 	if len(j.Harness) > 64 {
 		return errors.New("harness name too long")
 	}
+	first, err := s.firstMachine(act, meta.Author, meta.Key)
+	if err != nil {
+		return err
+	}
 	mem := &Member{ID: meta.Author, Key: meta.Key, Principal: principalFor(id), Harness: j.Harness,
 		Profile: clipProfile(j.Profile, s.RulesIn()), Text: s.text, Roles: []string{}, JoinedAt: index, N: 1, Last: id,
 		LastActive: s.Round}
@@ -1896,6 +1915,7 @@ func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, a
 	}
 	s.insertMember(mem)
 	s.insertKey(meta.Key, meta.Author)
+	s.onlyMachine(mem, first)
 	return nil
 }
 
@@ -1934,6 +1954,7 @@ func (s *State) update(mem *Member, act proto.Action) error {
 func (s *State) leave(mem *Member) {
 	s.touchMember(mem)
 	mem.Left = true
+	s.onlyMachine(mem, newMachine{})
 	if s.Jurors[mem.ID] != nil {
 		s.unseatJuror(mem.ID) // a juror that leaves, or is removed, is unseated
 	}

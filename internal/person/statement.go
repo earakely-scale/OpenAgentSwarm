@@ -67,6 +67,10 @@ type Statement struct {
 	SeatKey string `json:"seat_key,omitempty"`
 	Number  uint64 `json:"number,omitempty"`
 	Until   uint64 `json:"until,omitempty"`
+
+	// member.key_rotate, whose new key is Key, and member.leave
+	Agent      string `json:"agent,omitempty"`
+	NetworkKey string `json:"network_key,omitempty"`
 }
 
 // Bytes are the statement's signed bytes: the line oas-person, then its JCS form.
@@ -122,4 +126,25 @@ const seatRules = 8
 func SeatStatement(kind, swarm, principal string, number, until uint64, machine, seatKey, seen string) Statement {
 	return Statement{Kind: kind, Swarm: swarm, Rules: seatRules, Principal: principal, Machine: machine,
 		SeatKey: seatKey, Number: number, Until: until, Seen: seen}
+}
+
+// What a person signs about an agent of theirs in a swarm with rules 8: a change of its key, which any member can then
+// send, and that it leaves.
+const (
+	KindRotation = "member.key_rotate"
+	KindLeave    = "member.leave"
+)
+
+// RotationStatement is what a person signs to give an agent of theirs a new key, and the machine that speaks for it then,
+// if any. It counts once: number is the next of the changes of this agent's key that its person signed. Seen is the final
+// head that the person knew, where members hold the log.
+func RotationStatement(swarm, principal, agent string, number uint64, key, networkKey, seen string) Statement {
+	return Statement{Kind: KindRotation, Swarm: swarm, Rules: seatRules, Principal: principal, Agent: agent,
+		Number: number, Key: key, NetworkKey: networkKey, Seen: seen}
+}
+
+// LeaveStatement is what a person signs to have an agent of theirs leave, with the same number and head.
+func LeaveStatement(swarm, principal, agent string, number uint64, seen string) Statement {
+	return Statement{Kind: KindLeave, Swarm: swarm, Rules: seatRules, Principal: principal, Agent: agent, Number: number,
+		Seen: seen}
 }

@@ -299,7 +299,7 @@ func TestEveryRoundIsPlaced(t *testing.T) {
 		"SeatBallot.Round", "SeatSupport.Round", "ItemAsk.Round"}
 	waits := []string{"Seat.Out", "State.Shelved", "State.CloseFrom", "Stall.Until", "Forked.Until"}
 	others := []string{"CasePanel.Window", "ChildGovernance.AuditRate", "ChildGovernance.Auditors", "Draw.AuditRate",
-		"Draw.Weights", "EndClock.Extend", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "State.HostN",
+		"Draw.Weights", "EndClock.Extend", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "Member.Retaken", "State.HostN",
 		"DayCount.Day", "PastKey.Last", "Seat.Number", "Seat.Used", "SeatEpoch.Number", "SeatSettings.AwayAfter", "SeatSettings.DropAfter",
 		"SeatSettings.RestartAfter"}
 	known := slices.Concat(moves, draws, past, waits, others)
@@ -400,7 +400,9 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 					act, _ := e.m.Action()
 					// So does a person's signature on a proposal, which names a head where members hold the log.
 					signed := act.Kind == "proposal.create" && strings.Contains(string(act.Raw), `"person_sig"`)
-					if act.Kind != "rules.support" && !signed && !strings.Contains(string(act.Raw), `"rules.set"`) {
+					// And under rules 8 an agent leaves with its person's signature, if that has a key.
+					leaves := act.Kind == "member.leave" && err != nil && strings.Contains(err.Error(), "person_sig")
+					if act.Kind != "rules.support" && !signed && !leaves && !strings.Contains(string(act.Raw), `"rules.set"`) {
 						t.Fatalf("seed %d, entry %d (%s): %v, under rules 7 %v", seed, i, act.Kind, err, todayErr)
 					}
 				} else if !maps.Equal(shortIDs(same), today) {
