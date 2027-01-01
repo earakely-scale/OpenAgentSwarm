@@ -32,13 +32,15 @@ type LoggedEntry struct {
 
 // Batch is what the state needs of a batch: its entries in order; its steps, ascending, the last of them the clock's new
 // round; what its notes say of the seats; and whether closing waits because a ballot owed to it didn't fit. Ends is the
-// most different ends it closes, when that is fewer than maxEnds because closing them takes the members too long.
+// most different ends it closes, when that is fewer than maxEnds because closing them takes the members too long. Aside
+// are the entries, sorted, that the turns before it set aside because the members can't get through them.
 type Batch struct {
 	Entries  []LoggedEntry
 	Steps    []SignedRound
 	Notes    SeatNotes
 	Unclosed bool
 	Ends     int
+	Aside    []string
 }
 
 // Outcome is what one entry of a batch did: its effect, and why it had none, if so.
@@ -135,6 +137,9 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	if b.Ends < 0 || b.Ends > maxEnds || b.Unclosed && b.Ends != 0 {
 		return res, fmt.Errorf("a batch closes at most %d ends, or says that it closes none", maxEnds)
 	}
+	if err := s.checkAside(b); err != nil {
+		return res, err
+	}
 	s.OpenBatch()
 	defer func() {
 		if err != nil {
@@ -176,6 +181,7 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 		s.takeEffects(&res.Stepped)
 	}
 	s.begin()
+	s.shelve(b.Aside)
 	if res.Ended, err = s.settleSeats(b.Notes, len(b.Steps) > 0, s.Day != day); err != nil {
 		s.rollback()
 		return res, err
@@ -417,6 +423,7 @@ func (s *State) step(steps []SignedRound) error {
 	faulty := faultyOf(len(s.SeatHolders()))
 	s.Round = now
 	s.stepEnds(last, now, faulty)
+	s.unshelve()
 	// What waits has been fixed by an entry before this step; what this step's draws open waits for the next.
 	s.setRounds(drawDelay(faulty))
 	for i, g := range steps {

@@ -978,13 +978,16 @@ type State struct {
 	Ordered     bool   `json:"ordered,omitempty"`
 	// And who signs its batches (seats8.go): each person's place by principal, the epoch, and the settings if not the
 	// defaults. The map is replaced, never changed in place.
-	Seats       map[string]*Seat `json:"seats,omitempty"`
-	Epoch       *SeatEpoch       `json:"epoch,omitempty"`
-	Seating     *SeatSettings    `json:"seating,omitempty"`
-	Entries     int64            `json:"entries"`
-	Messages    int64            `json:"messages"`
-	AcceptedLog []AcceptRecord   `json:"accepted_log"`
-	Repos       map[string]*Repo `json:"repos,omitempty"`
+	Seats   map[string]*Seat `json:"seats,omitempty"`
+	Epoch   *SeatEpoch       `json:"epoch,omitempty"`
+	Seating *SeatSettings    `json:"seating,omitempty"`
+	// Shelved are entries the members can't get through, by id, with the round until which no batch holds them (waits8.go).
+	// The map is replaced, never changed in place.
+	Shelved     map[string]uint64 `json:"shelved,omitempty"`
+	Entries     int64             `json:"entries"`
+	Messages    int64             `json:"messages"`
+	AcceptedLog []AcceptRecord    `json:"accepted_log"`
+	Repos       map[string]*Repo  `json:"repos,omitempty"`
 	// Under rules 4: the roles, each principal's chosen voting agent, when the goal last changed, and the rules
 	// version scheduled to activate. The two maps are replaced, never changed in place (rules4.go).
 	Roles            map[string]*Role  `json:"roles,omitempty"`

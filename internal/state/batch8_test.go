@@ -296,6 +296,9 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 		if !b.Unclosed && r.IntN(4) == 0 {
 			b.Ends = 1 + r.IntN(2)
 		}
+		if r.IntN(8) == 0 {
+			b.Aside = []string{fmt.Sprintf("sha256:%064x", s.Entries)}
+		}
 		g.batch = nil
 		if _, err := s.ApplyBatch(s.Entries, b); err != nil { // steps go by what the entries and the close leave
 			fail("%v", err)

@@ -273,7 +273,7 @@ func TestEveryRoundIsPlaced(t *testing.T) {
 		"RepoReset.Round", "Retraction.Round", "State.GoalChangedRound", "State.Round", "State.TermRound", "State.ClosedRound", "Day.Round",
 		"Delegation.Round", "Handoff.Round", "Person.First", "Person.Round", "PersonKey.Round", "RoleHolder.Since", "SignedVote.Round",
 		"Uncite.Round", "Verdict.Seen", "Seat.Renewed", "SeatEpoch.Changed"}
-	waits := []string{"Seat.Out"}
+	waits := []string{"Seat.Out", "State.Shelved"}
 	others := []string{"CasePanel.Window", "ChildGovernance.AuditRate", "ChildGovernance.Auditors", "Draw.AuditRate",
 		"Draw.Weights", "EndClock.Extend", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "State.HostN",
 		"DayCount.Day", "Seat.Number", "Seat.Used", "SeatEpoch.Number", "SeatSettings.AwayAfter", "SeatSettings.DropAfter",
@@ -295,7 +295,8 @@ func TestEveryRoundIsPlaced(t *testing.T) {
 				if !f.IsExported() {
 					continue
 				}
-				if k := f.Type; k.Kind() == reflect.Uint64 || k == reflect.TypeFor[[]uint64]() {
+				if k := f.Type; k.Kind() == reflect.Uint64 || k == reflect.TypeFor[[]uint64]() ||
+					k == reflect.TypeFor[map[string]uint64]() {
 					found[ty.Name()+"."+f.Name] = true
 				}
 				walk(f.Type)
