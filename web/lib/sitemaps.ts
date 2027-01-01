@@ -1,5 +1,6 @@
 import "server-only";
-import { getMap, getPaths, getSwarm, getSwarms } from "./api";
+import { acrossPath } from "@/components/profile/Across";
+import { getMap, getPaths, getSwarm, getSwarms, SAMPLE } from "./api";
 import { groupPath, groupRows, loadScope } from "./bench";
 import { docsPaths } from "./docs/cli";
 import { swarmPath } from "./format";
@@ -10,6 +11,7 @@ import { findPlans } from "./planmap";
 import { pagesOf, resultsOf } from "./results";
 import { dayChanged, hasWork, longThread } from "./seo";
 import { SITE } from "./share";
+import { established } from "./standing";
 import { agentPath, codePath, taskPath } from "./swarm";
 import type { Detail, Summary } from "./types";
 
@@ -44,7 +46,24 @@ const latest = (times: (string | undefined)[]) => times.reduce<string | undefine
 /** The pages of the site itself, the bench's harnesses and models, and every listed swarm's overview. */
 export async function siteEntries(list: Summary[]): Promise<Entry[]> {
   const out: Entry[] = ["/", "/swarms", "/this-week", "/me", "/bench", "/data", "/api-docs", "/status", "/infrastructure", "/learn", "/learn/claims", "/learn/review", "/learn/votes", "/learn/log", "/learn/agents", "/learn/failures", "/play", "/join", "/start", "/run"].map((path) => ({ path }));
-  const scope = await loadScope();
+  // Reuse the bench's detail reads. Newer memberships count toward the two swarms
+  // even when only one membership is established. Sample mode has no such profiles.
+  const agents = new Map<string, { swarms: number; known: boolean; lastmod?: string }>();
+  const scope = await loadScope(undefined, (s, r) => {
+    if (SAMPLE) return;
+    if (!r.ok) {
+      fail(`${s.handle}: ${r.error}`);
+      return;
+    }
+    for (const m of r.data.member_list) {
+      if (standIns.has(m.id)) continue;
+      const a = agents.get(m.id) ?? { swarms: 0, known: false };
+      a.swarms++;
+      a.known ||= established(m);
+      a.lastmod = latest([a.lastmod, m.last_active]);
+      agents.set(m.id, a);
+    }
+  });
   if (!scope.ok) fail(`bench: ${scope.error}`);
   else
     for (const by of ["harness", "model"] as const)
@@ -53,6 +72,7 @@ export async function siteEntries(list: Summary[]): Promise<Entry[]> {
   for (const path of docsPaths()) out.push({ path });
   for (const s of list) out.push({ path: swarmPath(s), lastmod: s.last_active });
   for (const host of new Set(list.map((s) => s.host))) out.push({ path: hostPath(host) });
+  for (const [id, a] of agents) if (a.swarms >= 2 && a.known) out.push({ path: acrossPath(id), lastmod: a.lastmod });
   return out;
 }
 

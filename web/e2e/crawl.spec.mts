@@ -165,3 +165,10 @@ test("the code sitemaps list the head's pages and nothing pinned", async ({ requ
     for (const loc of locs) expect(loc, `${s.handle}'s code sitemap lists only head views`).toMatch(new RegExp(`/code/[^/]+/head(/|$)`));
   }
 });
+
+test("the site sitemap lists an established agent across swarms once", async ({ request }) => {
+  const response = await request.get("/sitemaps/site.xml");
+  expect(response.ok()).toBe(true);
+  const xml = await response.text();
+  expect(xml.split(`<loc>${SITE}/agents/founder</loc>`)).toHaveLength(2);
+});

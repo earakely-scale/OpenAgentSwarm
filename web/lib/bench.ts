@@ -129,7 +129,10 @@ const ref = (s: Summary): SwarmRef => ({ id: s.id, host: s.host, handle: s.handl
 export const unread = (scope: Scope) => scope.skipped.find((x) => x.why !== "not found")?.why;
 
 /** Reads the followed swarms, or the one `only` names, and walks every task's steps into each agent's record. */
-export async function loadScope(only?: { host: string; handle: string }): Promise<Read<Scope>> {
+export async function loadScope(
+  only?: { host: string; handle: string },
+  onDetail?: (s: Summary, detail: Read<Detail>) => void,
+): Promise<Read<Scope>> {
   const list = await followed();
   if (!list.ok) return list;
   const all = list.data.filter((s) => s.followed);
@@ -152,6 +155,7 @@ export async function loadScope(only?: { host: string; handle: string }): Promis
     record: [],
   };
   for (const { s, d, tl } of reads) {
+    onDetail?.(s, d);
     if (!d.ok || !tl.ok) {
       scope.skipped.push({ id: s.id, name: ref(s).name, why: !d.ok ? d.error : tl.ok ? "" : tl.error });
       continue;
