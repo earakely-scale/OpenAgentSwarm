@@ -4,9 +4,10 @@
 // A handle is claimed once and is never given up, changed or reused. For each row it writes, the registry signs a
 // receipt naming the handle, the swarm id, the row's index and the root of the log up to and including that row.
 // A receipt is proof of what the registry said. Anyone can prove the registry lied without trusting it
-// (ProvesLie, Check) by showing either of these:
-//   - two receipts from one key that give one handle two swarms, or one swarm two handles;
-//   - a receipt whose row the log doesn't hold at its index.
+// (ProvesLie, Check) by showing what it signed:
+//   - two receipts from one key that share a handle, a swarm or an index and differ;
+//   - a receipt whose row isn't at its index among rows that give one of the registry's checkpoints;
+//   - two checkpoints whose rows don't extend each other.
 //
 // A row holds only the handle, the swarm id and where the row came from. Anyone can check a claimed row against the
 // swarm's first entry, which the swarm hands out: its hash is the swarm id, and it names the handle and this registry's
@@ -30,6 +31,7 @@ import (
 	sumtlog "golang.org/x/mod/sumdb/tlog"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/durable"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/filelock"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
@@ -52,6 +54,9 @@ var (
 var (
 	ErrTaken = errors.New("the handle belongs to another swarm")
 	ErrNamed = errors.New("the swarm already has another handle")
+	// ErrListed is a claim or import of a handle its swarm already holds the other way: an imported swarm needs no
+	// claim.
+	ErrListed = errors.New("the swarm already holds this handle")
 	// ErrNotCopied is a claim whose row is written but not yet copied off the machine, so it has no receipt yet. The
 	// handle stays held for that swarm: asking again takes it further.
 	ErrNotCopied = errors.New("the row isn't copied off the machine yet; try again")
@@ -118,23 +123,25 @@ type Options struct {
 	Copy func(records []byte, n int64) error
 }
 
-// Registry writes the list. One process writes a registry's folder at a time.
+// Registry writes the list. One process writes a registry's folder at a time: Open takes a lock on it.
 type Registry struct {
 	name   string
 	dir    string
 	signer *tlog.Signer
 	opts   Options
 
-	mu       sync.Mutex
-	records  *os.File
-	receipts *os.File
-	rows     []Record
-	tree     tlog.Tree
-	handles  map[string]int64
-	swarms   map[string]int64
-	signed   [][]byte // the receipts signed, one for each of the first rows
-	copied   int64    // how many rows a copy off the machine is known to hold
-	broken   error    // set when a write left the folder in a state only a reopen repairs
+	mu        sync.Mutex
+	lock      *os.File
+	records   *os.File
+	receipts  *os.File
+	rows      []Record
+	tree      tlog.Tree
+	handles   map[string]int64
+	swarms    map[string]int64
+	signed    [][]byte // the receipts signed and stored, one for each of the first rows
+	published int64    // the size of the checkpoint on disk: only receipts below it have left the registry
+	copied    int64    // how many rows a copy off the machine is known to hold
+	broken    error    // set when a write left the folder in a state only a reopen repairs
 }
 
 // Files in a registry's folder.
@@ -142,6 +149,7 @@ const (
 	recordsFile    = "records"    // one row per line, canonical
 	receiptsFile   = "receipts"   // one receipt per line, base64 of the signed note
 	checkpointFile = "checkpoint" // the latest signed checkpoint
+	lockFile       = "lock"       // locked while a writer has the folder open
 )
 
 // Open opens, or creates, the registry named name in dir, signing with signer, whose key must be named name.
@@ -150,9 +158,13 @@ const (
 // signed again here, after a copy where Options.Copy asks for one; a signature over the same text is the same bytes, so
 // a receipt is the same whenever it is made. Open succeeds when only the copy fails: the rows it would sign wait for
 // the next write, which tries again.
+//
+// Open refuses a folder whose rows don't hold what its checkpoint signed, since every receipt given is below the
+// checkpoint, and signing over lost rows would contradict those receipts. A restore of all three files together can't
+// be caught here: compare its checkpoint with the off-machine copy's or a witness's before opening it.
 func Open(dir, name string, signer *tlog.Signer, opts Options) (*Registry, error) {
 	if signer.Name != name {
-		return nil, fmt.Errorf("the registry %q signs with a key named %q, not %q", name, name, signer.Name)
+		return nil, fmt.Errorf("the registry %q signs with a key named %q, not %q", name, signer.Name, name)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -160,6 +172,16 @@ func Open(dir, name string, signer *tlog.Signer, opts Options) (*Registry, error
 	r := &Registry{name: name, dir: dir, signer: signer, opts: opts,
 		handles: map[string]int64{}, swarms: map[string]int64{}}
 	var err error
+	if r.lock, err = os.OpenFile(filepath.Join(dir, lockFile), os.O_CREATE|os.O_RDWR, 0o600); err != nil {
+		return nil, err
+	}
+	if err := filelock.Lock(r.lock); err != nil {
+		r.lock.Close()
+		if errors.Is(err, filelock.ErrLocked) {
+			return nil, fmt.Errorf("another writer has %s open", dir)
+		}
+		return nil, err
+	}
 	if r.records, err = openLines(filepath.Join(dir, recordsFile), func(line []byte) error {
 		row, err := ParseRecord(line)
 		if err != nil {
@@ -167,6 +189,7 @@ func Open(dir, name string, signer *tlog.Signer, opts Options) (*Registry, error
 		}
 		return r.add(row, line)
 	}); err != nil {
+		r.lock.Close()
 		return nil, err
 	}
 	var have [][]byte
@@ -176,11 +199,16 @@ func Open(dir, name string, signer *tlog.Signer, opts Options) (*Registry, error
 		return err
 	}); err != nil {
 		r.records.Close()
+		r.lock.Close()
 		return nil, err
 	}
 	if len(have) > len(r.rows) {
 		r.Close()
 		return nil, fmt.Errorf("%s holds %d receipts for %d rows", dir, len(have), len(r.rows))
+	}
+	if err := r.readCheckpoint(len(have)); err != nil {
+		r.Close()
+		return nil, err
 	}
 	for i := range have {
 		want, err := r.receipt(int64(i))
@@ -194,24 +222,63 @@ func Open(dir, name string, signer *tlog.Signer, opts Options) (*Registry, error
 		}
 		r.signed = append(r.signed, want)
 	}
-	// A receipt was given only after its row's copy, so the copy holds at least the rows with receipts.
+	// A receipt is stored only after its row's copy, so the copy holds at least the rows with receipts.
 	r.copied = int64(len(have))
 	if err := r.settle(); err != nil && !errors.Is(err, ErrNotCopied) {
 		r.Close()
 		return nil, err
 	}
-	if err := r.writeCheckpoint(); err != nil {
-		r.Close()
-		return nil, err
+	if _, err := os.Stat(filepath.Join(dir, checkpointFile)); errors.Is(err, os.ErrNotExist) {
+		if err := r.writeCheckpoint(r.published); err != nil {
+			r.Close()
+			return nil, err
+		}
 	}
 	return r, nil
 }
 
-// Close closes the registry's files.
+// readCheckpoint reads the checkpoint on disk, which marks every receipt that may have left the registry, and refuses
+// rows that don't hold what it signed. With no checkpoint, no receipt has left, unless receipts are stored: then the
+// checkpoint was lost, or the first one was never written, and only a person comparing with the off-machine copy can
+// tell which.
+func (r *Registry) readCheckpoint(receipts int) error {
+	path := filepath.Join(r.dir, checkpointFile)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if receipts > 0 {
+			return fmt.Errorf("%s holds %d receipts but no checkpoint: it was lost, or the first was never written. "+
+				"Compare the rows with the off-machine copy; if they hold everything, remove %s to sign the receipts again",
+				r.dir, receipts, filepath.Join(r.dir, receiptsFile))
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cp, err := tlog.ParseCheckpoint(raw, r.signer.VKey)
+	if err != nil {
+		return fmt.Errorf("%s isn't this registry's checkpoint: %w", path, err)
+	}
+	if cp.Origin != Origin(r.name) {
+		return fmt.Errorf("%s is a checkpoint of %q, not of %q", path, cp.Origin, Origin(r.name))
+	}
+	if cp.Size > int64(len(r.rows)) {
+		return fmt.Errorf("the checkpoint in %s signs %d rows, but the records hold %d: rows whose receipts were given "+
+			"are missing. Restore them from the off-machine copy", r.dir, cp.Size, len(r.rows))
+	}
+	if root, err := r.tree.Root(cp.Size); err != nil || root != cp.Root {
+		return fmt.Errorf("the first %d rows in %s aren't the ones its checkpoint signs. Restore them from the "+
+			"off-machine copy", cp.Size, r.dir)
+	}
+	r.published = cp.Size
+	return nil
+}
+
+// Close closes the registry's files and lets go of its folder.
 func (r *Registry) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return errors.Join(r.records.Close(), r.receipts.Close())
+	return errors.Join(r.records.Close(), r.receipts.Close(), r.lock.Close())
 }
 
 // Size is the number of rows.
@@ -265,9 +332,11 @@ func (r *Registry) write(row Record, held func() error) ([]byte, error) {
 	defer r.mu.Unlock()
 	i, ok := r.handles[row.Handle]
 	switch {
+	case ok && r.rows[i].Swarm == row.Swarm && r.rows[i].From != row.From:
+		return nil, ErrListed
 	case ok && r.rows[i] != row:
 		return nil, ErrTaken
-	case ok && i < int64(len(r.signed)):
+	case ok && i < r.published:
 		return r.signed[i], nil
 	case !ok:
 		if _, named := r.swarms[row.Swarm]; named {
@@ -296,17 +365,16 @@ func (r *Registry) write(row Record, held func() error) ([]byte, error) {
 	if err := r.settle(); err != nil {
 		return nil, err
 	}
-	if i >= int64(len(r.signed)) {
-		return nil, r.broken
-	}
 	return r.signed[i], nil
 }
 
-// settle signs the receipts of the rows that have none, after a copy off the machine where Options.Copy asks for one,
-// and then the checkpoint. A failed copy is ErrNotCopied and leaves everything as it was, to be tried again.
+// settle brings the checkpoint up to every row: it copies the rows off the machine where Options.Copy asks for it,
+// signs and stores the receipts of the rows that have none, then writes the checkpoint. A receipt leaves the registry
+// only once the checkpoint on disk covers it, so the checkpoint marks every receipt given. A failed copy is
+// ErrNotCopied and leaves everything as it was, to be tried again; any other failure takes no rows until a reopen.
 func (r *Registry) settle() error {
 	n := int64(len(r.rows))
-	if int64(len(r.signed)) == n {
+	if r.published == n && int64(len(r.signed)) == n {
 		return nil
 	}
 	if r.opts.Copy != nil && r.copied < n {
@@ -321,20 +389,18 @@ func (r *Registry) settle() error {
 	}
 	for i := int64(len(r.signed)); i < n; i++ {
 		signed, err := r.receipt(i)
+		if err == nil {
+			err = appendLine(r.receipts, []byte(base64.StdEncoding.EncodeToString(signed)))
+		}
 		if err != nil {
-			r.broken = err
-			return err
+			r.broken = fmt.Errorf("the registry takes no rows until it is reopened: %w", err)
+			return r.broken
 		}
 		r.signed = append(r.signed, signed)
-		// The row is written and copied, so its receipt stands whatever follows. A receipt or checkpoint that fails to
-		// reach the disk is signed again, the same, when the registry is reopened.
-		if err := appendLine(r.receipts, []byte(base64.StdEncoding.EncodeToString(signed))); err != nil {
-			r.broken = fmt.Errorf("the registry takes no rows until it is reopened: %w", err)
-			return nil
-		}
 	}
-	if err := r.writeCheckpoint(); err != nil {
+	if err := r.writeCheckpoint(n); err != nil {
 		r.broken = fmt.Errorf("the registry takes no rows until it is reopened: %w", err)
+		return r.broken
 	}
 	return nil
 }
@@ -365,9 +431,8 @@ func (r *Registry) receipt(i int64) ([]byte, error) {
 	return r.signer.SignNote(ReceiptText(r.name, r.rows[i], i, root))
 }
 
-// writeCheckpoint signs the checkpoint of the rows that have receipts, which are all the View serves.
-func (r *Registry) writeCheckpoint() error {
-	n := int64(len(r.signed))
+// writeCheckpoint signs and syncs the checkpoint of the first n rows, which is all the View serves.
+func (r *Registry) writeCheckpoint(n int64) error {
 	root, err := r.tree.Root(n)
 	if err != nil {
 		return err
@@ -376,7 +441,11 @@ func (r *Registry) writeCheckpoint() error {
 	if err != nil {
 		return err
 	}
-	return durable.WriteFile(filepath.Join(r.dir, checkpointFile), cp, 0o644)
+	if err := durable.WriteFile(filepath.Join(r.dir, checkpointFile), cp, 0o644); err != nil {
+		return err
+	}
+	r.published = n
+	return nil
 }
 
 // ReceiptText is the text a registry signs for row i of its list: a first line that no checkpoint's origin line can be,
@@ -409,6 +478,9 @@ func ParseReceipt(signed []byte, vkey string) (Receipt, error) {
 	var ok bool
 	if rc.Origin, ok = strings.CutSuffix(lines[0], " receipt"); !ok {
 		return Receipt{}, errors.New("the receipt's first line isn't a registry's")
+	}
+	if name, _, _ := strings.Cut(vkey, "+"); rc.Origin != Origin(name) {
+		return Receipt{}, fmt.Errorf("the receipt is of %q, not of the registry whose key is %q", rc.Origin, name)
 	}
 	field := func(line, name string) (string, error) {
 		v, ok := strings.CutPrefix(line, name+" ")

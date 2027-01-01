@@ -96,8 +96,8 @@ func TestClaimGivesOneReceiptForGood(t *testing.T) {
 	if _, err := r.Claim(testEntry(t, "erdos-two", "a"), nil); !errors.Is(err, ErrNamed) {
 		t.Fatalf("a second handle for one swarm: %v", err)
 	}
-	if _, err := r.Import("erdos", swarmID("a")); !errors.Is(err, ErrTaken) {
-		t.Fatalf("an import over a claimed handle: %v", err)
+	if _, err := r.Import("erdos", swarmID("a")); !errors.Is(err, ErrListed) {
+		t.Fatalf("an import of a handle its swarm claimed: %v, want ErrListed", err)
 	}
 	for _, bad := range []string{"e", "-erdos", "Erdos", "erdős", strings.Repeat("a", 42), "er dos"} {
 		if _, err := r.Claim(testEntry(t, bad, "c-"+bad), nil); err == nil {
@@ -460,13 +460,13 @@ func TestOutsideCheckCatchesLies(t *testing.T) {
 
 	_, forkBase := serve(t, forkDir)
 	if _, err := Check(context.Background(), http.DefaultClient, forkBase, vkey,
-		CheckOptions{Receipts: [][]byte{mine[1]}}); err == nil {
-		t.Fatal("the fork passed with the honest list's receipt for @swarm-1")
+		CheckOptions{Receipts: [][]byte{mine[1]}}); !errors.Is(err, ErrLied) {
+		t.Fatalf("the fork with the honest list's receipt for @swarm-1: %v, want ErrLied", err)
 	}
 	honestCP, _ := os.ReadFile(filepath.Join(honestDir, checkpointFile))
 	if _, err := Check(context.Background(), http.DefaultClient, forkBase, vkey,
-		CheckOptions{Older: honestCP}); err == nil {
-		t.Fatal("the fork passed against the honest list's checkpoint")
+		CheckOptions{Older: honestCP}); !errors.Is(err, ErrLied) {
+		t.Fatalf("the fork against the honest list's checkpoint: %v, want ErrLied", err)
 	}
 
 	// A receipt the registry signed for a row its list doesn't hold, under the list's true root.
@@ -475,7 +475,7 @@ func TestOutsideCheckCatchesLies(t *testing.T) {
 		Swarm: swarmID("impostor")}, 1, honestRoot))
 	_, honestBase := serve(t, honestDir)
 	if _, err := Check(context.Background(), http.DefaultClient, honestBase, vkey,
-		CheckOptions{Receipts: [][]byte{unheld}}); err == nil || !strings.Contains(err.Error(), "where the list has") {
+		CheckOptions{Receipts: [][]byte{unheld}}); !errors.Is(err, ErrLied) || !strings.Contains(err.Error(), "where the list has") {
 		t.Fatalf("a receipt for a row the list doesn't hold: %v", err)
 	}
 
@@ -493,9 +493,10 @@ func TestOutsideCheckCatchesLies(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	// Rows that don't give the signed root prove nothing: a cache or proxy could have changed them.
 	if _, err := Check(context.Background(), http.DefaultClient, srv.URL, vkey, CheckOptions{}); err == nil ||
-		!strings.Contains(err.Error(), "root") {
-		t.Fatalf("a list changed under its checkpoint: %v", err)
+		!strings.Contains(err.Error(), "root") || errors.Is(err, ErrLied) {
+		t.Fatalf("a list changed under its checkpoint: %v, want an error that isn't ErrLied", err)
 	}
 	if _, err := Check(context.Background(), http.DefaultClient, srv.URL, other.VKey, CheckOptions{}); err == nil {
 		t.Fatal("the list passed against another registry's key")
@@ -567,8 +568,8 @@ func TestOutsideCheckRefusesDuplicates(t *testing.T) {
 		}))
 		_, err := Check(context.Background(), http.DefaultClient, srv.URL, signer.VKey, CheckOptions{})
 		srv.Close()
-		if err == nil || !strings.Contains(err.Error(), "second") {
-			t.Errorf("%s: %v", name, err)
+		if !errors.Is(err, ErrLied) || !strings.Contains(err.Error(), "second") {
+			t.Errorf("%s the registry signed: %v, want ErrLied", name, err)
 		}
 	}
 }
@@ -817,5 +818,340 @@ func TestOutsideCheckReportsCosignatures(t *testing.T) {
 	lines[len(lines)-2] = strings.Replace(last, sig, base64.StdEncoding.EncodeToString(raw), 1)
 	if _, err := check([]byte(strings.Join(lines, "")), CheckOptions{Witnesses: both.Witnesses}); err == nil {
 		t.Fatal("a witness's broken cosignature passed")
+	}
+}
+
+func TestAClaimOfAnImportedHandleIsListed(t *testing.T) {
+	r := openTest(t, t.TempDir())
+	if _, err := r.Import("alpha", swarmID("a")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Claim(testEntry(t, "alpha", "a"), nil); !errors.Is(err, ErrListed) {
+		t.Fatalf("the imported swarm's claim of its own handle: %v, want ErrListed", err)
+	}
+	if _, err := r.Claim(testEntry(t, "alpha", "b"), nil); !errors.Is(err, ErrTaken) {
+		t.Fatalf("another swarm's claim of an imported handle: %v, want ErrTaken", err)
+	}
+}
+
+func TestOneWriterAtATime(t *testing.T) {
+	dir := t.TempDir()
+	r := openTest(t, dir)
+	if _, err := Open(dir, testName, testSigner(t, testName), Options{Read: testRead}); err == nil ||
+		!strings.Contains(err.Error(), "another writer") {
+		t.Fatalf("a second writer of one folder: %v", err)
+	}
+	if _, err := r.Claim(testEntry(t, "alpha", "a"), nil); err != nil {
+		t.Fatalf("the first writer after the second was refused: %v", err)
+	}
+	r.Close()
+	again, err := Open(dir, testName, testSigner(t, testName), Options{Read: testRead})
+	if err != nil {
+		t.Fatalf("a writer after the first closed: %v", err)
+	}
+	again.Close()
+}
+
+// TestOpenRefusesRowsThatDontGiveItsCheckpoint: every receipt given is below the checkpoint on disk, so a folder whose
+// rows don't give it would sign receipts contradicting ones already out.
+func TestOpenRefusesRowsThatDontGiveItsCheckpoint(t *testing.T) {
+	build := func(t *testing.T) (string, [][]byte) {
+		dir := t.TempDir()
+		r := openTest(t, dir)
+		var receipts [][]byte
+		for _, h := range []string{"alpha", "beta"} {
+			rc, err := r.Claim(testEntry(t, h, h), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipts = append(receipts, rc)
+		}
+		r.Close()
+		return dir, receipts
+	}
+	firstLine := func(t *testing.T, path string) {
+		raw := mustRead(t, path)
+		if err := os.WriteFile(path, raw[:bytes.IndexByte(raw, '\n')+1], 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	thief, err := tlog.NewSigner(testName, ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		spoil func(t *testing.T, dir string)
+		want  string
+	}{
+		"rows cut short": {func(t *testing.T, dir string) {
+			firstLine(t, filepath.Join(dir, recordsFile))
+			firstLine(t, filepath.Join(dir, receiptsFile))
+		}, "are missing"},
+		"a row changed": {func(t *testing.T, dir string) {
+			path := filepath.Join(dir, recordsFile)
+			raw := bytes.Replace(mustRead(t, path), []byte(swarmID("beta")), []byte(swarmID("gamma")), 1)
+			if err := os.WriteFile(path, raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(dir, receiptsFile)); err != nil {
+				t.Fatal(err)
+			}
+		}, "aren't the ones its checkpoint signs"},
+		"another key's checkpoint": {func(t *testing.T, dir string) {
+			cp, _ := tlog.ParseCheckpoint(mustRead(t, filepath.Join(dir, checkpointFile)), testSigner(t, testName).VKey)
+			forged, err := thief.Checkpoint(Origin(testName), cp.Size, cp.Root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, checkpointFile), forged, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, "isn't this registry's checkpoint"},
+		"no checkpoint beside receipts": {func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, checkpointFile)); err != nil {
+				t.Fatal(err)
+			}
+		}, "no checkpoint"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, _ := build(t)
+			c.spoil(t, dir)
+			before, _ := os.ReadFile(filepath.Join(dir, checkpointFile))
+			r, err := Open(dir, testName, testSigner(t, testName), Options{Read: testRead})
+			if err == nil {
+				r.Close()
+				t.Fatal("opened")
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Errorf("refused with %q, want it to say %q", err, c.want)
+			}
+			if after, _ := os.ReadFile(filepath.Join(dir, checkpointFile)); !bytes.Equal(before, after) {
+				t.Fatalf("the refused open changed the checkpoint from\n%s\nto\n%s", before, after)
+			}
+		})
+	}
+
+	// With no receipt stored, none left: the rows alone sign the same receipts and checkpoint again.
+	dir, receipts := build(t)
+	cp := mustRead(t, filepath.Join(dir, checkpointFile))
+	for _, f := range []string{checkpointFile, receiptsFile} {
+		if err := os.Remove(filepath.Join(dir, f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := openTest(t, dir)
+	if got := mustRead(t, filepath.Join(dir, checkpointFile)); !bytes.Equal(got, cp) {
+		t.Fatalf("the checkpoint signed again is\n%s\nwant\n%s", got, cp)
+	}
+	for i, h := range []string{"alpha", "beta"} {
+		if got, err := r.Claim(testEntry(t, h, h), nil); err != nil || !bytes.Equal(got, receipts[i]) {
+			t.Fatalf("@%s's receipt signed again: %v, or another receipt", h, err)
+		}
+	}
+}
+
+func status(t *testing.T, url string) int {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// TestViewReadsOnlyWhatItsCheckpointSigns: rows written past the checkpoint may never be signed, so the view neither
+// serves them nor keeps them, and a read that fails leaves it serving what the last good one found.
+func TestViewReadsOnlyWhatItsCheckpointSigns(t *testing.T) {
+	dir := t.TempDir()
+	v, base := serve(t, dir)
+	if got := status(t, base+"checkpoint"); got != http.StatusServiceUnavailable {
+		t.Fatalf("before the registry wrote anything: %d, want 503", got)
+	}
+
+	b := &backup{t: t, dir: dir}
+	open := func() *Registry {
+		r, err := Open(dir, testName, testSigner(t, testName), Options{Read: testRead, Copy: b.copy})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	r := open()
+	if _, err := r.Claim(testEntry(t, "alpha", "a"), nil); err != nil {
+		t.Fatal(err)
+	}
+	b.down = true
+	if _, err := r.Claim(testEntry(t, "beta", "b"), nil); !errors.Is(err, ErrNotCopied) {
+		t.Fatalf("the uncopied claim: %v", err)
+	}
+	if err := v.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if got := fetch(t, base+"records?start=0"); !bytes.Equal(got, append(claimRow("alpha", "a"), '\n')) {
+		t.Fatalf("served past the checkpoint:\n%s", got)
+	}
+
+	// A witness's cosignature changes the checkpoint's bytes, not its rows.
+	s := sha256.Sum256([]byte("witness"))
+	w, _ := tlog.NewCosigner("witness.test", ed25519.NewKeyFromSeed(s[:]))
+	cosigned, err := w.Cosign(mustRead(t, filepath.Join(dir, checkpointFile)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, checkpointFile), cosigned, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Refresh(); err != nil {
+		t.Fatalf("the cosigned checkpoint: %v", err)
+	}
+
+	// The uncopied row is lost with the disk, and the restart writes another in its place.
+	r.Close()
+	path := filepath.Join(dir, recordsFile)
+	raw := mustRead(t, path)
+	if err := os.WriteFile(path, raw[:bytes.IndexByte(raw, '\n')+1], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.down = false
+	r = open()
+	defer r.Close()
+	gamma, err := r.Claim(testEntry(t, "gamma", "c"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Refresh(); err != nil {
+		t.Fatalf("after the row past the checkpoint was replaced: %v", err)
+	}
+	want := append(append(claimRow("alpha", "a"), '\n'), append(claimRow("gamma", "c"), '\n')...)
+	if got := fetch(t, base+"records?start=0"); !bytes.Equal(got, want) {
+		t.Fatalf("serving\n%s\nwant\n%s", got, want)
+	}
+
+	// Rows never change, so only a full page may be kept for good.
+	for url, want := range map[string]string{"records?start=0&n=2": "public, max-age=31536000, immutable",
+		"records?start=0&n=3": "no-cache", "records?start=1": "no-cache"} {
+		resp, err := http.Get(base + url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("Cache-Control"); got != want {
+			t.Errorf("%s: Cache-Control %q, want %q", url, got, want)
+		}
+	}
+
+	// A checkpoint the view can't take leaves it serving the last one it could.
+	good := mustRead(t, filepath.Join(dir, checkpointFile))
+	thief, _ := tlog.NewSigner(testName, ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)))
+	cp, _ := tlog.ParseCheckpoint(good, testSigner(t, testName).VKey)
+	forged, _ := thief.Checkpoint(Origin(testName), cp.Size+1, cp.Root)
+	signedAhead, _ := testSigner(t, testName).Checkpoint(Origin(testName), cp.Size+1, cp.Root)
+	otherRoot, _ := testSigner(t, testName).Checkpoint(Origin(testName), cp.Size, sumtlog.Hash{1})
+	for name, bad := range map[string][]byte{"another key's": forged, "one past the rows written": signedAhead,
+		"another root's": otherRoot} {
+		if err := os.WriteFile(filepath.Join(dir, checkpointFile), bad, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := v.Refresh(); err == nil {
+			t.Errorf("%s checkpoint was taken", name)
+		}
+		if got := fetch(t, base+"checkpoint"); !bytes.Equal(got, good) {
+			t.Errorf("after %s checkpoint, serving\n%s", name, got)
+		}
+		if got := fetch(t, base+"records?start=0"); !bytes.Equal(got, want) {
+			t.Errorf("after %s checkpoint, serving rows\n%s", name, got)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, checkpointFile), good, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// A receipt that won't decode stops the read before anything of it is kept.
+	r.Close()
+	b.down = false
+	r = open()
+	delta, err := r.Claim(testEntry(t, "delta", "d"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	rpath := filepath.Join(dir, receiptsFile)
+	receipts := mustRead(t, rpath)
+	cut := bytes.LastIndexByte(receipts[:len(receipts)-1], '\n') + 1
+	if err := os.WriteFile(rpath, append(append([]byte(nil), receipts[:cut]...), "not base64!\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Refresh(); err == nil {
+		t.Fatal("a receipt that won't decode was read")
+	}
+	if len(v.receipts) != 2 || v.size != 2 || len(v.rows) != 2 {
+		t.Fatalf("a failed read kept %d receipts and %d rows of %d", len(v.receipts), len(v.rows), v.size)
+	}
+	if err := os.WriteFile(rpath, receipts, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.receipts) != 3 || !bytes.Equal(v.receipts[1], gamma) || !bytes.Equal(v.receipts[2], delta) {
+		t.Fatalf("after the receipt was mended: %d receipts", len(v.receipts))
+	}
+}
+
+// TestOutsideCheckReadsAShortPageAgain: a cache may hold a page from before the list grew, which proves nothing.
+func TestOutsideCheckReadsAShortPageAgain(t *testing.T) {
+	dir := t.TempDir()
+	r := openTest(t, dir)
+	for _, h := range []string{"alpha", "beta"} {
+		if _, err := r.Claim(testEntry(t, h, h), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cp := mustRead(t, filepath.Join(dir, checkpointFile))
+	rows := mustRead(t, filepath.Join(dir, recordsFile))
+	stale := rows[:bytes.IndexByte(rows, '\n')+1]
+	for _, fresh := range []bool{true, false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/checkpoint"):
+				w.Write(cp)
+			case r.URL.Query().Get("start") != "0":
+				w.Write(rows[len(stale):])
+			case fresh && r.Header.Get("Cache-Control") == "no-cache":
+				w.Write(rows)
+			default:
+				w.Write(stale[:0])
+			}
+		}))
+		_, err := Check(context.Background(), http.DefaultClient, srv.URL, testSigner(t, testName).VKey, CheckOptions{})
+		srv.Close()
+		switch {
+		case fresh && err != nil:
+			t.Fatalf("a cache that answers a fresh read: %v", err)
+		case !fresh && (err == nil || errors.Is(err, ErrLied)):
+			t.Fatalf("a list that stays short: %v, want an error that isn't ErrLied", err)
+		}
+	}
+	older, _ := testSigner(t, testName).Checkpoint(Origin(testName), 3, sumtlog.Hash{})
+	_, base := serve(t, dir)
+	if _, err := Check(context.Background(), http.DefaultClient, base, testSigner(t, testName).VKey,
+		CheckOptions{Older: older}); err == nil || errors.Is(err, ErrLied) {
+		t.Fatalf("an older checkpoint past the one served: %v, want an error that isn't ErrLied", err)
+	}
+}
+
+func TestParseReceiptWantsTheKeysOwnRegistry(t *testing.T) {
+	signer := testSigner(t, testName)
+	var tree tlog.Tree
+	tree.Add(tlog.LeafFor(claimRow("erdos", "a")))
+	root, _ := tree.Root(1)
+	signed, err := signer.SignNote(ReceiptText("other.example", Record{Handle: "erdos", Swarm: swarmID("a"),
+		From: FromClaim}, 0, root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseReceipt(signed, signer.VKey); err == nil {
+		t.Fatal("a receipt for another registry's list, signed by this one's key, was taken")
 	}
 }

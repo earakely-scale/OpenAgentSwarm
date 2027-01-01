@@ -36,21 +36,29 @@ type Report struct {
 	Cosigners []string
 }
 
+// ErrLied marks what Check found that proves the registry lied. It rests only on what the registry signed: its
+// checkpoints, its receipts, and rows that give a checkpoint's root.
+var ErrLied = errors.New("proof the registry lied")
+
+func lied(format string, a ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrLied}, a...)...)
+}
+
 // Check reads a registry's whole list over HTTP from base, the URL its routes are under, and checks it against the
 // registry's key, vkey, which the checker must have from somewhere other than the registry:
 //   - the checkpoint is signed by that key, and cosigned by at least o.Cosigned of o.Witnesses;
-//   - every row is well formed;
-//   - no handle or swarm appears twice;
 //   - the rows give the checkpoint's root;
+//   - every row is well formed, and no handle or swarm appears twice;
 //   - the list still holds what an older checkpoint did;
 //   - each receipt given is for a row the list holds at the receipt's index, under the root it names.
 //
-// An error is a reason not to trust the list. An error that can't be a network fault is proof the registry lied, since
-// everything checked is signed by its key.
+// Rows come over HTTP signed by nothing of their own, so a cache or proxy between can change them: rows that don't
+// give the root prove nothing. Once they do give it, the checkpoint's signature vouches for them, and what is wrong
+// with them, or with a receipt or an older checkpoint measured against them, is an error wrapping ErrLied.
 func Check(ctx context.Context, c *http.Client, base, vkey string, o CheckOptions) (*Report, error) {
 	base = strings.TrimSuffix(base, "/") + "/"
 	keyName, _, _ := strings.Cut(vkey, "+")
-	raw, err := get(ctx, c, base+"checkpoint", 64<<10)
+	raw, err := get(ctx, c, base+"checkpoint", 64<<10, false)
 	if err != nil {
 		return nil, err
 	}
@@ -72,53 +80,35 @@ func Check(ctx context.Context, c *http.Client, base, vkey string, o CheckOption
 		return nil, fmt.Errorf("the checkpoint is cosigned by %d of the %d witnesses given, not the %d asked for",
 			len(rep.Cosigners), len(o.Witnesses), o.Cosigned)
 	}
+
 	var tree tlog.Tree
-	var rows []Record
-	handles, swarms := map[string]bool{}, map[string]bool{}
-	for int64(len(rows)) < cp.Size {
-		page, err := get(ctx, c, fmt.Sprintf("%srecords?start=%d&n=%d", base, len(rows), MaxPage), 8<<20)
+	var lines [][]byte
+	for retried := false; int64(len(lines)) < cp.Size; {
+		page, err := get(ctx, c, fmt.Sprintf("%srecords?start=%d&n=%d", base, len(lines), MaxPage), 8<<20, retried)
 		if err != nil {
 			return nil, err
 		}
-		lines := bytes.SplitAfter(page, []byte("\n"))
 		took := 0
-		for _, line := range lines {
-			if int64(len(rows)) == cp.Size || len(line) == 0 {
+		for _, line := range bytes.SplitAfter(page, []byte("\n")) {
+			if int64(len(lines)) == cp.Size || len(line) == 0 {
 				break
 			}
 			if line[len(line)-1] != '\n' {
-				return nil, fmt.Errorf("row %d has no end", len(rows))
+				return nil, fmt.Errorf("row %d has no end", len(lines))
 			}
 			line = line[:len(line)-1]
-			row, err := ParseRecord(line)
-			if err != nil {
-				return nil, fmt.Errorf("row %d: %w", len(rows), err)
-			}
-			if handles[row.Handle] {
-				return nil, fmt.Errorf("row %d gives the handle %q a second time", len(rows), row.Handle)
-			}
-			if swarms[row.Swarm] {
-				return nil, fmt.Errorf("row %d gives the swarm %s a second handle", len(rows), row.Swarm)
-			}
-			if row.From == FromClaim && o.Row != nil {
-				if err := o.Row(row); err != nil {
-					return nil, fmt.Errorf("row %d, @%s: %w", len(rows), row.Handle, err)
-				}
-			}
-			handles[row.Handle], swarms[row.Swarm] = true, true
 			if err := tree.Add(tlog.LeafFor(line)); err != nil {
 				return nil, err
 			}
-			rows = append(rows, row)
-			if row.From == FromClaim {
-				rep.Claimed++
-			} else {
-				rep.Imported++
-			}
+			lines = append(lines, line)
 			took++
 		}
 		if took == 0 {
-			return nil, fmt.Errorf("the checkpoint is of %d rows, but the list stops at %d", cp.Size, len(rows))
+			if retried {
+				return nil, fmt.Errorf("the checkpoint is of %d rows, but the list served stops at %d", cp.Size,
+					len(lines))
+			}
+			retried = true // a cache may hold a short page from before the list grew
 		}
 	}
 	root, err := tree.Root(cp.Size)
@@ -126,7 +116,35 @@ func Check(ctx context.Context, c *http.Client, base, vkey string, o CheckOption
 		return nil, err
 	}
 	if root != cp.Root {
-		return nil, errors.New("the list's rows don't give the root its checkpoint signs")
+		return nil, errors.New("the rows served don't give the root the checkpoint signs: the registry, or a cache " +
+			"or proxy between, changed them")
+	}
+
+	rows := make([]Record, len(lines))
+	handles, swarms := map[string]bool{}, map[string]bool{}
+	for i, line := range lines {
+		row, err := ParseRecord(line)
+		if err != nil {
+			return nil, lied("row %d: %v", i, err)
+		}
+		if handles[row.Handle] {
+			return nil, lied("row %d gives the handle %q a second time", i, row.Handle)
+		}
+		if swarms[row.Swarm] {
+			return nil, lied("row %d gives the swarm %s a second handle", i, row.Swarm)
+		}
+		if row.From == FromClaim && o.Row != nil {
+			if err := o.Row(row); err != nil {
+				return nil, lied("row %d, @%s: %v", i, row.Handle, err)
+			}
+		}
+		handles[row.Handle], swarms[row.Swarm] = true, true
+		rows[i] = row
+		if row.From == FromClaim {
+			rep.Claimed++
+		} else {
+			rep.Imported++
+		}
 	}
 	if o.Older != nil {
 		old, err := tlog.ParseCheckpoint(o.Older, vkey)
@@ -137,10 +155,11 @@ func Check(ctx context.Context, c *http.Client, base, vkey string, o CheckOption
 			return nil, fmt.Errorf("the older checkpoint is of %q, not %q", old.Origin, cp.Origin)
 		}
 		if old.Size > cp.Size {
-			return nil, fmt.Errorf("the list holds %d rows, fewer than the %d its older checkpoint did", cp.Size, old.Size)
+			return nil, fmt.Errorf("the checkpoint served is of %d rows, fewer than the %d of the older one: a cache "+
+				"may be serving an old checkpoint", cp.Size, old.Size)
 		}
 		if r, err := tree.Root(old.Size); err != nil || r != old.Root {
-			return nil, fmt.Errorf("the list's first %d rows aren't the ones its older checkpoint signed", old.Size)
+			return nil, lied("the list's first %d rows aren't the ones its older checkpoint signed", old.Size)
 		}
 	}
 	for k, signed := range o.Receipts {
@@ -148,27 +167,29 @@ func Check(ctx context.Context, c *http.Client, base, vkey string, o CheckOption
 		if err != nil {
 			return nil, fmt.Errorf("receipt %d: %w", k, err)
 		}
-		switch {
-		case rc.Origin != cp.Origin:
-			return nil, fmt.Errorf("receipt %d is of %q, not %q", k, rc.Origin, cp.Origin)
-		case rc.Index >= cp.Size:
-			return nil, fmt.Errorf("receipt %d gives @%s row %d, which the list of %d rows doesn't have", k, rc.Handle,
-				rc.Index, cp.Size)
-		case rows[rc.Index].Handle != rc.Handle || rows[rc.Index].Swarm != rc.Swarm:
-			return nil, fmt.Errorf("receipt %d gives @%s to %s at row %d, where the list has @%s for %s", k, rc.Handle,
+		if rc.Index >= cp.Size {
+			return nil, fmt.Errorf("receipt %d gives @%s row %d, past the %d rows of the checkpoint served: a cache may "+
+				"be serving an old one", k, rc.Handle, rc.Index, cp.Size)
+		}
+		if rows[rc.Index].Handle != rc.Handle || rows[rc.Index].Swarm != rc.Swarm {
+			return nil, lied("receipt %d gives @%s to %s at row %d, where the list has @%s for %s", k, rc.Handle,
 				rc.Swarm, rc.Index, rows[rc.Index].Handle, rows[rc.Index].Swarm)
 		}
 		if r, err := tree.Root(rc.Index + 1); err != nil || r != rc.Root {
-			return nil, fmt.Errorf("receipt %d names a root the list's first %d rows don't give", k, rc.Index+1)
+			return nil, lied("receipt %d names a root the list's first %d rows don't give", k, rc.Index+1)
 		}
 	}
 	return rep, nil
 }
 
-func get(ctx context.Context, c *http.Client, url string, limit int64) ([]byte, error) {
+// get reads url, refusing more than limit bytes. fresh asks caches on the way for a new copy.
+func get(ctx context.Context, c *http.Client, url string, limit int64, fresh bool) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
+	}
+	if fresh {
+		req.Header.Set("Cache-Control", "no-cache")
 	}
 	resp, err := c.Do(req)
 	if err != nil {

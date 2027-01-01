@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/mod/sumdb/note"
 	sumtlog "golang.org/x/mod/sumdb/tlog"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
@@ -40,14 +41,18 @@ type View struct {
 	size       int64 // the checkpoint's size: the rows served
 }
 
-// OpenView reads the registry in dir, whose checkpoints and receipts must be signed by the key vkey.
+// OpenView serves the registry in dir, whose checkpoints and receipts must be signed by the key vkey. It reads
+// nothing yet: Refresh does, and until a read succeeds every route answers 503.
 func OpenView(dir, vkey string) (*View, error) {
-	v := &View{dir: dir, vkey: vkey, handles: map[string]int64{}}
-	return v, v.Refresh()
+	if _, err := note.NewVerifier(vkey); err != nil {
+		return nil, fmt.Errorf("the registry's key: %w", err)
+	}
+	return &View{dir: dir, vkey: vkey, handles: map[string]int64{}}, nil
 }
 
-// Refresh reads what the writer has added since the last read, and its latest checkpoint, which must be signed by the
-// registry's key and match the rows read.
+// Refresh reads the registry's latest checkpoint, which must be signed by its key, and the rows and receipts it adds,
+// no further: a line past the checkpoint may still be cut back. It takes nothing unless the new rows give the
+// checkpoint's root, so a failed read leaves the View serving what it did.
 func (v *View) Refresh() error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -63,69 +68,92 @@ func (v *View) Refresh() error {
 	if err != nil {
 		return fmt.Errorf("the registry's checkpoint: %w", err)
 	}
-	if err := v.readLines(0, recordsFile, func(line []byte) error {
-		row, err := ParseRecord(line)
-		if err != nil {
-			return err
-		}
-		if _, ok := v.handles[row.Handle]; ok {
-			return fmt.Errorf("the handle %q a second time", row.Handle)
-		}
-		if err := v.tree.Add(tlog.LeafFor(line)); err != nil {
-			return err
-		}
-		v.handles[row.Handle] = int64(len(v.rows))
-		v.rows = append(v.rows, row)
-		v.lines = append(v.lines, line)
-		return nil
-	}); err != nil {
-		return err
+	if name, _, _ := strings.Cut(v.vkey, "+"); c.Origin != Origin(name) {
+		return fmt.Errorf("the registry's checkpoint is of %q, not %q", c.Origin, Origin(name))
 	}
-	if err := v.readLines(1, receiptsFile, func(line []byte) error {
-		raw, err := base64.StdEncoding.DecodeString(string(line))
-		v.receipts = append(v.receipts, raw)
-		return err
-	}); err != nil {
-		return err
+	if c.Size < v.size {
+		return fmt.Errorf("the checkpoint is of %d rows, fewer than the %d served", c.Size, v.size)
 	}
-	if c.Size < v.size || c.Size > v.tree.Size() {
-		return fmt.Errorf("the checkpoint is of %d rows; %d are served and %d read", c.Size, v.size, v.tree.Size())
-	}
-	root, err := v.tree.Root(c.Size)
+	lines, recordsAt, err := readLines(filepath.Join(v.dir, recordsFile), v.offsets[0], c.Size-v.size)
 	if err != nil {
 		return err
 	}
-	if root != c.Root {
+	if int64(len(lines)) < c.Size-v.size {
+		return fmt.Errorf("the checkpoint is of %d rows, but %d are written", c.Size, v.size+int64(len(lines)))
+	}
+	var rows []Record
+	var leaves [][]byte
+	handles := map[string]bool{}
+	for k, line := range lines {
+		row, err := ParseRecord(line)
+		if err != nil {
+			return fmt.Errorf("row %d: %w", v.size+int64(k), err)
+		}
+		if _, ok := v.handles[row.Handle]; ok || handles[row.Handle] {
+			return fmt.Errorf("row %d gives the handle %q a second time", v.size+int64(k), row.Handle)
+		}
+		handles[row.Handle] = true
+		rows = append(rows, row)
+		leaves = append(leaves, tlog.LeafFor(line))
+	}
+	if root, err := v.tree.RootAfter(leaves); err != nil || root != c.Root {
 		return fmt.Errorf("the checkpoint's root isn't that of the first %d rows", c.Size)
 	}
+	raw, receiptsAt, err := readLines(filepath.Join(v.dir, receiptsFile), v.offsets[1],
+		c.Size-int64(len(v.receipts)))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var receipts [][]byte
+	for k, line := range raw {
+		rc, err := base64.StdEncoding.DecodeString(string(line))
+		if err != nil {
+			return fmt.Errorf("receipt %d: %w", len(v.receipts)+k, err)
+		}
+		receipts = append(receipts, rc)
+	}
+	for k, leaf := range leaves {
+		if err := v.tree.Add(leaf); err != nil {
+			return err
+		}
+		v.handles[rows[k].Handle] = v.size + int64(k)
+	}
+	v.rows = append(v.rows, rows...)
+	v.lines = append(v.lines, lines...)
+	v.receipts = append(v.receipts, receipts...)
+	v.offsets = [2]int64{recordsAt, receiptsAt}
 	v.checkpoint, v.size = cp, c.Size
 	return nil
 }
 
-// readLines reads the whole lines added to a file since the last read.
-func (v *View) readLines(k int, name string, take func([]byte) error) error {
-	f, err := os.Open(filepath.Join(v.dir, name))
+// readLines reads at most max whole lines of the file at path from offset, and returns them and the offset after them.
+// A line still being written waits for the next read.
+func readLines(path string, offset, max int64) ([][]byte, int64, error) {
+	if max <= 0 {
+		return nil, offset, nil
+	}
+	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return nil, offset, err
 	}
 	defer f.Close()
-	if _, err := f.Seek(v.offsets[k], io.SeekStart); err != nil {
-		return err
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return nil, offset, err
 	}
 	br := bufio.NewReader(f)
-	for {
+	var lines [][]byte
+	for int64(len(lines)) < max {
 		line, err := br.ReadBytes('\n')
 		if errors.Is(err, io.EOF) {
-			return nil // a line still being written waits for the next read
+			break
 		}
 		if err != nil {
-			return err
+			return nil, offset, err
 		}
-		if err := take(line[:len(line)-1]); err != nil {
-			return fmt.Errorf("%s at byte %d: %w", name, v.offsets[k], err)
-		}
-		v.offsets[k] += int64(len(line))
+		offset += int64(len(line))
+		lines = append(lines, line[:len(line)-1])
 	}
+	return lines, offset, nil
 }
 
 // Lookup is a handle's row, as the handle route answers it.
@@ -195,7 +223,13 @@ func (v *View) Handler() http.Handler {
 			out.Write(line)
 			out.WriteByte('\n')
 		}
-		send(w, "application/jsonl", "public, max-age=5", out.Bytes())
+		// Rows never change, so a full page can be kept for good; a short one grows, and a cached short page would make
+		// an honest list look cut short.
+		cache := "no-cache"
+		if end-start == min(n, MaxPage) {
+			cache = "public, max-age=31536000, immutable"
+		}
+		send(w, "application/jsonl", cache, out.Bytes())
 	})
 	mux.HandleFunc("GET /handle/{handle}", func(w http.ResponseWriter, r *http.Request) {
 		v.mu.RLock()
@@ -226,6 +260,13 @@ func (v *View) Handler() http.Handler {
 		v.mu.RUnlock()
 		if stale {
 			v.Refresh() // a failed read keeps serving what the last good one found
+		}
+		v.mu.RLock()
+		unread := v.checkpoint == nil
+		v.mu.RUnlock()
+		if unread {
+			fail(w, http.StatusServiceUnavailable, "the registry's list can't be read yet")
+			return
 		}
 		mux.ServeHTTP(w, r)
 	})

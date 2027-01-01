@@ -711,7 +711,10 @@ func runIndex(args []string) error {
 		}
 		v, err := registry.OpenView(*registryDir, *registryKey)
 		if err != nil {
-			return fmt.Errorf("the registry in %s: %w", *registryDir, err)
+			return fmt.Errorf("--registry-key: %w", err)
+		}
+		if err := v.Refresh(); err != nil {
+			log.Printf("the registry in %s can't be read yet, so /v1/registry/ answers 503 until it can: %v", *registryDir, err)
 		}
 		list = v.Handler()
 	}
@@ -857,8 +860,11 @@ func runRegistry(args []string) error {
 			o.Receipts = append(o.Receipts, rc)
 		}
 		rep, err := registry.Check(context.Background(), &http.Client{Timeout: 2 * time.Minute}, pos[0], *key, o)
+		if errors.Is(err, registry.ErrLied) {
+			return fmt.Errorf("%s: %w; the registry signed what shows it, so keep the checkpoint and receipts to show others", pos[0], err)
+		}
 		if err != nil {
-			return fmt.Errorf("%s: %w", pos[0], err)
+			return fmt.Errorf("%s: %w; this alone proves nothing, as only what the registry signed can", pos[0], err)
 		}
 		if *saved != "" {
 			if err := durable.WriteFile(*saved, rep.Checkpoint, 0o644); err != nil {
