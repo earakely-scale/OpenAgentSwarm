@@ -13,9 +13,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,12 +28,16 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/keyfile"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
 const (
 	// waitFor is how long a refused entry waits for the owner, and useFor how long an approval can be used.
 	waitFor = time.Hour
 	useFor  = 10 * time.Minute
+	// maxAgents bounds the agents of one user, and maxKeys the keys of one agent: its first and those it rotated to.
+	maxAgents = 64
+	maxKeys   = 32
 	// maxWaiting bounds the entries of one agent that wait for its owner; the oldest goes first.
 	maxWaiting = 16
 )
@@ -47,9 +54,10 @@ type Identity struct {
 }
 
 // Entry is what the program is asked to sign: a message's contents, never its bytes. N 0 is a message outside the
-// agent's chain.
+// agent's chain. Key is the did:key to sign with, one of the agent's.
 type Entry struct {
 	Identity
+	Key     string          `json:"key"`
 	Context string          `json:"context"`
 	Action  json.RawMessage `json:"action"`
 	Text    string          `json:"text,omitempty"`
@@ -71,6 +79,7 @@ type Waiting struct {
 	To      []string        `json:"to,omitempty"`
 	Until   time.Time       `json:"until"`
 	OK      bool            `json:"approved"`
+	UID     int             `json:"uid"`
 	Identity
 }
 
@@ -82,12 +91,13 @@ type Refused struct {
 
 func (r *Refused) Error() string { return r.Why }
 
-// Program holds the keys in Dir, one folder for each agent: <swarm>/<agent>/agent.key and the user who may ask for its
-// signatures.
+// Program holds the keys in Dir, a folder for each agent of each user: <uid>/<swarm>/<agent>, with a file <name>.key
+// for each of its keys and, in rotate, the did:key the owner has it rotate to.
 type Program struct {
 	Dir string
 	now func() time.Time
 
+	files   sync.Mutex // guards what Add and Rotate write
 	mu      sync.Mutex
 	waiting []*Waiting // oldest first
 }
@@ -95,75 +105,170 @@ type Program struct {
 // New is a program over the keys in dir.
 func New(dir string) *Program { return &Program{Dir: dir, now: time.Now} }
 
-type holder struct {
-	UID int `json:"uid"` // the user whose programs may ask
+// Keys are an agent's keys as the program tells of them: their did:keys, and the one the owner has it rotate to.
+type Keys struct {
+	Keys     []string `json:"keys"`
+	RotateTo string   `json:"rotate_to,omitempty"`
 }
 
-func (p *Program) folder(id Identity) (string, error) {
-	if !swarmRe.MatchString(id.Swarm) || !agentRe.MatchString(id.Agent) {
-		return "", errors.New("that names no agent of a swarm")
+// Held is an agent whose keys the program holds.
+type Held struct {
+	UID int `json:"uid"`
+	Identity
+	Keys
+}
+
+const rotateFile = "rotate"
+
+func (p *Program) folder(id Identity, uid int) (string, error) {
+	if uid < 0 || !swarmRe.MatchString(id.Swarm) || !agentRe.MatchString(id.Agent) {
+		return "", &Refused{Why: "that names no agent of a swarm"}
 	}
-	return filepath.Join(p.Dir, id.Swarm, id.Agent), nil
+	return filepath.Join(p.Dir, strconv.Itoa(uid), id.Swarm, id.Agent), nil
 }
 
-// Add gives the program an agent's key, for the programs of user uid to have entries signed with.
+// Add gives the program an agent's first key, from a program of user uid, whose programs alone have it sign.
 func (p *Program) Add(id Identity, key ed25519.PrivateKey, uid int) error {
-	dir, err := p.folder(id)
+	dir, err := p.folder(id, uid)
 	if err != nil {
 		return err
 	}
-	if _, err := os.Lstat(filepath.Join(dir, "agent.key")); err == nil {
-		return fmt.Errorf("the program already holds a key for %s in %s", id.Agent, id.Swarm)
-	} else if !errors.Is(err, os.ErrNotExist) {
+	p.files.Lock()
+	defer p.files.Unlock()
+	switch held, err := p.keys(dir); {
+	case err != nil:
 		return err
+	case held[didOf(key)] != nil:
+		return nil // given before, by a command that was cut short
+	case len(held) > 0:
+		return &Refused{Why: fmt.Sprintf("the program already holds another key for %s in %s", id.Agent, id.Swarm)}
 	}
+	if all, err := filepath.Glob(filepath.Join(p.Dir, strconv.Itoa(uid), "*", "*")); err != nil || len(all) >= maxAgents {
+		return &Refused{Why: fmt.Sprintf("this user has %d agents here, and no more fit", len(all))}
+	}
+	return p.store(dir, key)
+}
+
+// store writes key into dir under a name of its own.
+func (p *Program) store(dir string, key ed25519.PrivateKey) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	raw, err := json.Marshal(holder{UID: uid})
-	if err != nil {
-		return err
-	}
-	if err := durable.WriteFile(filepath.Join(dir, "holder.json"), raw, 0o600); err != nil {
-		return err
-	}
-	return durable.WriteFile(filepath.Join(dir, "agent.key"), []byte(hex.EncodeToString(key.Seed())), 0o600)
+	sum := sha256.Sum256([]byte(didOf(key)))
+	return durable.WriteFile(filepath.Join(dir, hex.EncodeToString(sum[:8])+".key"), []byte(hex.EncodeToString(key.Seed())),
+		0o600)
 }
 
-// key is id's key, when a program of user uid may ask for its signatures. Every reason it isn't reads the same, so
-// one user can't learn which agents another has.
-func (p *Program) key(id Identity, uid int) (ed25519.PrivateKey, error) {
-	dir, err := p.folder(id)
+func didOf(k ed25519.PrivateKey) string { return proto.DIDKey(k.Public().(ed25519.PublicKey)) }
+
+// keys reads the keys in an agent's folder by did:key; a folder that isn't there has none.
+func (p *Program) keys(dir string) (map[string]ed25519.PrivateKey, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.key"))
 	if err != nil {
 		return nil, err
 	}
-	none := fmt.Errorf("this user has no agent %s in %s here", id.Agent, id.Swarm)
-	raw, err := os.ReadFile(filepath.Join(dir, "holder.json"))
-	if err != nil {
-		return nil, none
+	out := make(map[string]ed25519.PrivateKey, len(files))
+	for _, path := range files {
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			return nil, fmt.Errorf("others can read %s: its mode is %o, not 600", path, info.Mode().Perm())
+		}
+		k, err := keyfile.Read(path)
+		if err != nil {
+			return nil, err
+		}
+		out[didOf(k)] = k
 	}
-	h := holder{UID: -1}
-	if json.Unmarshal(raw, &h) != nil || h.UID < 0 || h.UID != uid {
-		return nil, none
-	}
-	path := filepath.Join(dir, "agent.key")
-	info, err := os.Stat(path)
+	return out, nil
+}
+
+// key is id's key did, for a program of user uid.
+func (p *Program) key(id Identity, did string, uid int) (ed25519.PrivateKey, error) {
+	dir, err := p.folder(id, uid)
 	if err != nil {
 		return nil, err
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("others can read %s: its mode is %o, not 600", path, info.Mode().Perm())
+	held, err := p.keys(dir)
+	if err != nil {
+		return nil, err
 	}
-	return keyfile.Read(path)
+	if held[did] == nil {
+		return nil, &Refused{Why: fmt.Sprintf("the program holds no key %q of this user's for %s in %s", did, id.Agent,
+			id.Swarm)}
+	}
+	return held[did], nil
 }
 
-// Key is the did:key of id's key.
-func (p *Program) Key(id Identity, uid int) (string, error) {
-	k, err := p.key(id, uid)
+// Keys tells of id's keys, for a program of user uid.
+func (p *Program) Keys(id Identity, uid int) (Keys, error) {
+	dir, err := p.folder(id, uid)
+	if err != nil {
+		return Keys{}, err
+	}
+	held, err := p.keys(dir)
+	if err != nil {
+		return Keys{}, err
+	}
+	to, err := rotateTo(dir)
+	return Keys{Keys: slices.Sorted(maps.Keys(held)), RotateTo: to}, err
+}
+
+func rotateTo(dir string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, rotateFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	return strings.TrimSpace(string(raw)), err
+}
+
+// Agents lists every agent the program holds keys for.
+func (p *Program) Agents() ([]Held, error) {
+	dirs, err := filepath.Glob(filepath.Join(p.Dir, "*", "*", "*"))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Held, 0, len(dirs))
+	for _, dir := range dirs {
+		swarm := filepath.Dir(dir)
+		uid, err := strconv.Atoi(filepath.Base(filepath.Dir(swarm)))
+		if err != nil {
+			continue
+		}
+		h := Held{UID: uid, Identity: Identity{Swarm: filepath.Base(swarm), Agent: filepath.Base(dir)}}
+		if h.Keys, err = p.Keys(h.Identity, uid); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, nil
+}
+
+// Rotate makes id a new key for its owner and lets it rotate to that one: no key an agent's process could ever have
+// read is as good.
+func (p *Program) Rotate(id Identity, uid int) (string, error) {
+	dir, err := p.folder(id, uid)
 	if err != nil {
 		return "", err
 	}
-	return proto.DIDKey(k.Public().(ed25519.PublicKey)), nil
+	p.files.Lock()
+	defer p.files.Unlock()
+	held, err := p.keys(dir)
+	switch {
+	case err != nil:
+		return "", err
+	case len(held) == 0:
+		return "", &Refused{Why: fmt.Sprintf("the program holds no key of user %d for %s in %s", uid, id.Agent, id.Swarm)}
+	case len(held) >= maxKeys:
+		return "", &Refused{Why: fmt.Sprintf("%s has %d keys already", id.Agent, len(held))}
+	}
+	k := proto.NewKey()
+	if err := p.store(dir, k); err != nil {
+		return "", err
+	}
+	return didOf(k), durable.WriteFile(filepath.Join(dir, rotateFile), []byte(didOf(k)+"\n"), 0o600)
 }
 
 // readAction is an action as the program signs it, and its kind. Go reads a JSON object's names whatever their case
@@ -189,9 +294,9 @@ func readAction(raw json.RawMessage) (string, json.RawMessage, error) {
 
 // Sign builds and signs e for a program of user uid, or returns a *Refused.
 func (p *Program) Sign(e Entry, uid int) (proto.Message, error) {
-	key, err := p.key(e.Identity, uid)
+	key, err := p.key(e.Identity, e.Key, uid)
 	if err != nil {
-		return proto.Message{}, &Refused{Why: err.Error()}
+		return proto.Message{}, err
 	}
 	kind, action, err := readAction(e.Action)
 	if err != nil {
@@ -200,7 +305,11 @@ func (p *Program) Sign(e Entry, uid int) (proto.Message, error) {
 	switch does, ask := asks[kind]; {
 	case e.N == 0 && outside[kind], e.N > 0 && signs[kind]:
 	case e.N > 0 && ask:
-		if id, ok := p.approved(e, kind, does, action); !ok {
+		if proved, err := p.rotation(e, kind, action, uid); err != nil {
+			return proto.Message{}, err
+		} else if proved != nil {
+			action = proved
+		} else if id, ok := p.approved(e, kind, does, action, uid); !ok {
 			return proto.Message{}, &Refused{ID: id, Why: fmt.Sprintf("%s %s, so the owner approves it first", kind, does)}
 		}
 	case e.N == 0:
@@ -216,20 +325,47 @@ func (p *Program) Sign(e Entry, uid int) (proto.Message, error) {
 	return m, err
 }
 
-// SignExit signs agent's exit.sign of x in the one form an exit certificate carries.
-func (p *Program) SignExit(agent string, x exitcert.Statement, uid int) (proto.Message, error) {
-	key, err := p.key(Identity{Swarm: x.Swarm, Agent: agent}, uid)
+// rotation is the action of an agent's rotation to the key its owner had the program make, with that key's proof, or
+// nil for any other action. The owner has approved it, and it may be signed again at each place in the chain it takes
+// until the log has it.
+func (p *Program) rotation(e Entry, kind string, action json.RawMessage, uid int) (json.RawMessage, error) {
+	if kind != "member.key_rotate" {
+		return nil, nil
+	}
+	var fields map[string]string
+	if json.Unmarshal(action, &fields) != nil || len(fields) != 2 || fields["key"] == "" {
+		return nil, nil
+	}
+	dir, err := p.folder(e.Identity, uid)
 	if err != nil {
-		return proto.Message{}, &Refused{Why: err.Error()}
+		return nil, err
+	}
+	if to, err := rotateTo(dir); err != nil || to != fields["key"] {
+		return nil, err
+	}
+	next, err := p.key(e.Identity, fields["key"], uid)
+	if err != nil {
+		return nil, err
+	}
+	fields["proof"] = hex.EncodeToString(ed25519.Sign(next, state.KeyRotateStatement(e.Swarm, e.Agent, e.N, e.Agent,
+		fields["key"])))
+	return json.Marshal(fields)
+}
+
+// SignExit signs agent's exit.sign of x, with its key did, in the one form an exit certificate carries.
+func (p *Program) SignExit(agent, did string, x exitcert.Statement, uid int) (proto.Message, error) {
+	key, err := p.key(Identity{Swarm: x.Swarm, Agent: agent}, did, uid)
+	if err != nil {
+		return proto.Message{}, err
 	}
 	return exitcert.Sign(x, agent, key)
 }
 
-// Auth is the OAS-Auth header of a request by id.
-func (p *Program) Auth(id Identity, method, path string, uid int) (string, error) {
-	key, err := p.key(id, uid)
+// Auth is the OAS-Auth header of a request by id, signed with its key did.
+func (p *Program) Auth(id Identity, did, method, path string, uid int) (string, error) {
+	key, err := p.key(id, did, uid)
 	if err != nil {
-		return "", &Refused{Why: err.Error()}
+		return "", err
 	}
 	if strings.ContainsAny(method+path, "\r\n") || !strings.HasPrefix(path, "/") {
 		return "", &Refused{Why: "that isn't a request's method and path"}
@@ -239,8 +375,9 @@ func (p *Program) Auth(id Identity, method, path string, uid int) (string, error
 
 // approved uses up the owner's approval of this entry. Without one the entry waits for it, and id is what the owner
 // approves. An approval leaves out the entry's place in the chain, which can move meanwhile.
-func (p *Program) approved(e Entry, kind, does string, action json.RawMessage) (id string, ok bool) {
-	w := &Waiting{Kind: kind, Does: does, Context: e.Context, Action: action, Text: e.Text, To: e.To, Identity: e.Identity}
+func (p *Program) approved(e Entry, kind, does string, action json.RawMessage, uid int) (id string, ok bool) {
+	w := &Waiting{Kind: kind, Does: does, Context: e.Context, Action: action, Text: e.Text, To: e.To, UID: uid,
+		Identity: e.Identity}
 	raw, err := json.Marshal(w)
 	if err != nil {
 		return "", false
@@ -258,7 +395,7 @@ func (p *Program) approved(e Entry, kind, does string, action json.RawMessage) (
 			}
 			return w.ID, o.OK
 		}
-		if o.Identity == w.Identity {
+		if o.Identity == w.Identity && o.UID == uid {
 			if mine++; oldest < 0 {
 				oldest = i
 			}

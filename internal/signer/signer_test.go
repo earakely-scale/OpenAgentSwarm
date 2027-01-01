@@ -2,8 +2,11 @@ package signer
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/exitcert"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
 )
 
 const person = 501
@@ -23,6 +27,9 @@ var (
 	swarmA = "oas1" + strings.Repeat("a", 52)
 	swarmB = "oas1" + strings.Repeat("b", 52)
 	alice  = Identity{Swarm: swarmA, Agent: "alice"}
+	// bob is the same user's other agent, with alice's key, which the program doesn't mind.
+	bob      = Identity{Swarm: swarmA, Agent: "bob"}
+	aliceKey = proto.NewKey()
 )
 
 // program holds alice's key for person, on a clock the test moves.
@@ -31,19 +38,14 @@ func program(t *testing.T) (p *Program, did string, now *time.Time) {
 	p = New(t.TempDir())
 	at := time.Unix(1_800_000_000, 0)
 	p.now = func() time.Time { return at }
-	key := proto.NewKey()
-	if err := p.Add(alice, key, person); err != nil {
+	if err := p.Add(alice, aliceKey, person); err != nil {
 		t.Fatal(err)
 	}
-	did, err := p.Key(alice, person)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p, did, &at
+	return p, didOf(aliceKey), &at
 }
 
 func entry(action string) Entry {
-	return Entry{Identity: alice, Context: swarmA, Action: json.RawMessage(action), N: 3, Prev: "sha256:00", Seen: "1 x 0"}
+	return Entry{Identity: alice, Key: didOf(aliceKey), Context: swarmA, Action: json.RawMessage(action), N: 3, Prev: "sha256:00", Seen: "1 x 0"}
 }
 
 func refused(t *testing.T, err error) *Refused {
@@ -77,20 +79,20 @@ func TestItSignsTheAgentsWork(t *testing.T) {
 }
 
 func TestOnlyTheAgentsPersonMayAsk(t *testing.T) {
-	p, _, _ := program(t)
+	p, did, _ := program(t)
 	e := entry(`{"oas":"msg.post"}`)
 	for _, uid := range []int{0, person + 1, -1} {
 		if _, err := p.Sign(e, uid); err == nil {
 			t.Errorf("signed for user %d", uid)
 		}
-		if _, err := p.Auth(alice, "GET", "/", uid); err == nil {
+		if _, err := p.Auth(alice, did, "GET", "/", uid); err == nil {
 			t.Errorf("a header for user %d", uid)
 		}
-		if _, err := p.SignExit("alice", exitcert.Statement{Swarm: swarmA}, uid); err == nil {
+		if _, err := p.SignExit("alice", did, exitcert.Statement{Swarm: swarmA}, uid); err == nil {
 			t.Errorf("an exit for user %d", uid)
 		}
-		if _, err := p.Key(alice, uid); err == nil {
-			t.Errorf("told user %d of the key", uid)
+		if k, err := p.Keys(alice, uid); len(k.Keys) != 0 || uid < 0 && err == nil {
+			t.Errorf("told user %d of the key: %+v, %v", uid, k, err)
 		}
 	}
 	for _, id := range []Identity{{swarmB, "alice"}, {swarmA, "bob"}, {swarmA, "../" + swarmA + "/alice"},
@@ -100,23 +102,115 @@ func TestOnlyTheAgentsPersonMayAsk(t *testing.T) {
 			t.Errorf("signed as %+v", id)
 		}
 	}
-	if _, err := p.SignExit("alice", exitcert.Statement{Swarm: swarmB}, person); err == nil {
+	if _, err := p.SignExit("alice", did, exitcert.Statement{Swarm: swarmB}, person); err == nil {
 		t.Error("signed an exit in another swarm")
 	}
 }
 
 func TestAKeyOthersCanRead(t *testing.T) {
 	p, _, _ := program(t)
-	path := filepath.Join(p.Dir, swarmA, "alice", "agent.key")
-	if err := os.Chmod(path, 0o640); err != nil {
+	files, err := filepath.Glob(filepath.Join(p.Dir, "501", swarmA, "alice", "*.key"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("%q, %v", files, err)
+	}
+	if info, err := os.Stat(files[0]); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("%v, %v", info, err)
+	}
+	if err := os.Chmod(files[0], 0o640); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Sign(entry(`{"oas":"msg.post"}`), person); err == nil || !strings.Contains(err.Error(), "others can read") {
 		t.Fatalf("got %v", err)
 	}
-	if err := p.Add(alice, proto.NewKey(), person+1); err == nil {
-		t.Fatal("a second key took the first one's place")
+}
+
+func TestGivingAKey(t *testing.T) {
+	p, did, _ := program(t)
+	if err := p.Add(alice, aliceKey, person); err != nil {
+		t.Fatalf("the same key again: %v", err)
 	}
+	refused(t, p.Add(alice, proto.NewKey(), person))
+	// Another user's agent of that name is another agent.
+	other := proto.NewKey()
+	if err := p.Add(alice, other, person+1); err != nil {
+		t.Fatal(err)
+	}
+	if k, err := p.Keys(alice, person); err != nil || len(k.Keys) != 1 || k.Keys[0] != did || k.RotateTo != "" {
+		t.Fatalf("%+v, %v", k, err)
+	}
+	e := entry(`{"oas":"msg.post"}`)
+	e.Key = didOf(other)
+	refused(t, second(p.Sign(e, person)))
+	refused(t, p.Add(alice, other, -1))
+	for i := 1; i < maxAgents; i++ {
+		if err := p.Add(Identity{swarmA, fmt.Sprintf("a%d", i)}, other, person); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused(t, p.Add(bob, other, person))
+	if hs, err := p.Agents(); err != nil || len(hs) != maxAgents+1 {
+		t.Fatalf("%d agents, %v", len(hs), err)
+	}
+}
+
+func TestARotation(t *testing.T) {
+	p, did, _ := program(t)
+	refused(t, second(p.Rotate(bob, person)))
+	refused(t, second(p.Rotate(alice, person+1)))
+	next, err := p.Rotate(alice, person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k, err := p.Keys(alice, person); err != nil || len(k.Keys) != 2 || k.RotateTo != next || next == did {
+		t.Fatalf("%+v, %v", k, err)
+	}
+	for range 2 { // it may have to be sent again
+		m, err := p.Sign(entry(`{"oas":"member.key_rotate","key":"`+next+`"}`), person)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta, err := proto.Verify(m)
+		if err != nil || meta.Key != did {
+			t.Fatalf("%+v, %v", meta, err)
+		}
+		var act struct{ Key, Proof string }
+		a, _ := m.Action()
+		if err := a.Decode(&act); err != nil || act.Key != next {
+			t.Fatalf("%s, %v", a.Raw, err)
+		}
+		pub, err := proto.ParseDIDKey(next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proof, err := hex.DecodeString(act.Proof)
+		if err != nil || !ed25519.Verify(pub, state.KeyRotateStatement(swarmA, "alice", 3, "alice", next), proof) {
+			t.Fatalf("the proof isn't the new key's: %v", err)
+		}
+	}
+	elsewhere := didOf(proto.NewKey())
+	for _, action := range []string{
+		`{"oas":"member.key_rotate","key":"` + elsewhere + `"}`,
+		`{"oas":"member.key_rotate","key":"` + did + `"}`,
+		`{"oas":"member.key_rotate","key":""}`, `{"oas":"member.key_rotate"}`,
+		`{"oas":"member.key_rotate","key":"` + next + `","member":"bob"}`,
+		`{"oas":"member.key_rotate","key":"` + next + `","KEY":"` + elsewhere + `"}`,
+		`{"oas":"member.leave","key":"` + next + `"}`,
+	} {
+		if r := refused(t, second(p.Sign(entry(action), person))); r.ID == "" {
+			t.Errorf("%s: %+v", action, r)
+		}
+	}
+	e := entry(`{"oas":"msg.post"}`)
+	e.Key = next // once the log has it
+	if _, err := p.Sign(e, person); err != nil {
+		t.Fatal(err)
+	}
+	for i := 2; i < maxKeys; i++ {
+		if _, err := p.Rotate(alice, person); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused(t, second(p.Rotate(alice, person)))
 }
 
 // A kind hidden in the JSON, one this version doesn't know, or one signed in the wrong place gets no signature, and
@@ -193,14 +287,17 @@ func TestTheOwnerApprovesOneEntryOnce(t *testing.T) {
 
 func TestAnApprovalIsForOneAgent(t *testing.T) {
 	p, _, _ := program(t)
-	bob := Identity{swarmA, "bob"}
-	if err := p.Add(bob, proto.NewKey(), person); err != nil {
+	if err := p.Add(bob, aliceKey, person); err != nil {
 		t.Fatal(err)
 	}
 	e := entry(`{"oas":"member.leave"}`)
 	if err := p.Approve(refused(t, second(p.Sign(e, person))).ID); err != nil {
 		t.Fatal(err)
 	}
+	if err := p.Add(alice, aliceKey, person+1); err != nil {
+		t.Fatal(err)
+	}
+	refused(t, second(p.Sign(e, person+1)))
 	e.Identity = bob
 	refused(t, second(p.Sign(e, person)))
 }
@@ -223,42 +320,45 @@ func TestApprovalsEnd(t *testing.T) {
 
 func TestOneAgentsRequestsDontPushOutAnothers(t *testing.T) {
 	p, _, _ := program(t)
-	bob := Identity{swarmA, "bob"}
-	if err := p.Add(bob, proto.NewKey(), person); err != nil {
+	if err := p.Add(bob, aliceKey, person); err != nil {
 		t.Fatal(err)
 	}
 	e := entry(`{"oas":"member.leave"}`)
 	e.Identity = bob
 	first := refused(t, second(p.Sign(e, person))).ID
+	if err := p.Add(alice, aliceKey, person+1); err != nil {
+		t.Fatal(err)
+	}
+	theirs := refused(t, second(p.Sign(entry(`{"oas":"member.leave"}`), person+1))).ID
 	for i := range 3 * maxWaiting {
 		e := entry(`{"oas":"member.leave"}`)
 		e.Text = strings.Repeat("x", i)
 		refused(t, second(p.Sign(e, person)))
 	}
 	ws := p.Waiting()
-	if len(ws) != maxWaiting+1 || ws[0].ID != first || ws[1].Text != strings.Repeat("x", 2*maxWaiting) ||
+	if len(ws) != maxWaiting+2 || ws[0].ID != first || ws[1].ID != theirs || ws[2].Text != strings.Repeat("x", 2*maxWaiting) ||
 		ws[len(ws)-1].Text != strings.Repeat("x", 3*maxWaiting-1) {
 		t.Fatalf("%d waiting", len(ws))
 	}
 }
 
 func TestAHeaderSignsARequestOnly(t *testing.T) {
-	p, _, now := program(t)
-	h, err := p.Auth(alice, "GET", "/s/x/entries?from=1", person)
+	p, did, now := program(t)
+	h, err := p.Auth(alice, did, "GET", "/s/x/entries?from=1", person)
 	if err != nil || !strings.HasPrefix(h, "alice ") || !strings.Contains(h, " 1800000000 ") || now.Unix() != 1_800_000_000 {
 		t.Fatalf("%q, %v", h, err)
 	}
 	for _, r := range [][2]string{{"GET\n/x", "/"}, {"GET", "/\n1"}, {"GET", "/\r"}, {"GET", "x"}, {"GET", ""}} {
-		if _, err := p.Auth(alice, r[0], r[1], person); err == nil {
+		if _, err := p.Auth(alice, did, r[0], r[1], person); err == nil {
 			t.Errorf("signed %q", r)
 		}
 	}
 }
 
 func TestAnExitIsTheFormACertificateTakes(t *testing.T) {
-	p, _, _ := program(t)
+	p, did, _ := program(t)
 	x := exitcert.Statement{Swarm: swarmA, Tenure: 1, BaseSize: 7, BaseRoot: "r"}
-	m, err := p.SignExit("alice", x, person)
+	m, err := p.SignExit("alice", did, x, person)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,15 +440,14 @@ func serve(t *testing.T, p *Program) string {
 
 func TestOverTheSocket(t *testing.T) {
 	p := New(t.TempDir())
-	key := proto.NewKey()
-	if err := p.Add(alice, key, os.Getuid()); err != nil {
+	path, did := serve(t, p), didOf(aliceKey)
+	c, ctx := Dial(path), t.Context()
+	if err := c.Add(ctx, alice, aliceKey); err != nil {
 		t.Fatal(err)
 	}
-	path := serve(t, p)
-	c, ctx := Dial(path), t.Context()
-	did, err := c.Key(ctx, alice)
-	if err != nil {
-		t.Fatal(err)
+	refused(t, c.call(ctx, "add", keyRequest{bob, []byte("short")}, nil))
+	if k, err := c.Keys(ctx, alice); err != nil || len(k.Keys) != 1 || k.Keys[0] != did {
+		t.Fatalf("%+v, %v", k, err)
 	}
 	m, err := c.Sign(ctx, entry(`{"oas":"msg.post"}`))
 	if err != nil {
@@ -357,11 +456,11 @@ func TestOverTheSocket(t *testing.T) {
 	if meta, err := proto.Verify(m); err != nil || meta.Key != did {
 		t.Fatalf("%+v, %v", meta, err)
 	}
-	if h, err := c.Auth(ctx, alice, http.MethodGet, "/"); err != nil || !strings.HasPrefix(h, "alice ") {
+	if h, err := c.Auth(ctx, alice, did, http.MethodGet, "/"); err != nil || !strings.HasPrefix(h, "alice ") {
 		t.Fatalf("%q, %v", h, err)
 	}
 	x := exitcert.Statement{Swarm: swarmA, Tenure: 1}
-	if m, err := c.SignExit(ctx, "alice", x); err != nil {
+	if m, err := c.SignExit(ctx, "alice", did, x); err != nil {
 		t.Fatal(err)
 	} else if _, ok := exitcert.Signature(m, x); !ok {
 		t.Fatal("another form")
@@ -372,6 +471,8 @@ func TestOverTheSocket(t *testing.T) {
 	}
 	if os.Getuid() != 0 {
 		refused(t, second(c.Waiting(ctx)))
+		refused(t, second(c.Agents(ctx)))
+		refused(t, second(c.Rotate(ctx, alice, os.Getuid())))
 		refused(t, c.Approve(ctx, r.ID))
 		if len(p.Waiting()) != 1 || p.Waiting()[0].OK {
 			t.Fatal("approved without the owner")
@@ -388,7 +489,7 @@ func TestOverTheSocket(t *testing.T) {
 // Without the kernel's word on who asks, nobody gets an answer.
 func TestACallerTheSystemDoesntName(t *testing.T) {
 	p, _, _ := program(t)
-	if err := p.Add(Identity{swarmA, "root"}, proto.NewKey(), 0); err != nil {
+	if err := p.Add(Identity{swarmA, "root"}, aliceKey, 0); err != nil {
 		t.Fatal(err)
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -396,9 +497,9 @@ func TestACallerTheSystemDoesntName(t *testing.T) {
 		t.Fatal(err)
 	}
 	go p.Serve(t.Context(), l)
-	for _, what := range []string{"sign", "waiting", "key"} {
+	for _, what := range []string{"sign", "waiting", "keys"} {
 		resp, err := http.Post("http://"+l.Addr().String()+"/"+what, "application/json", strings.NewReader(
-			`{"swarm":"`+swarmA+`","agent":"root","action":{"oas":"msg.post"},"n":1}`))
+			`{"swarm":"`+swarmA+`","agent":"root","key":"`+didOf(aliceKey)+`","action":{"oas":"msg.post"},"n":1}`))
 		if err != nil {
 			t.Fatal(err)
 		}

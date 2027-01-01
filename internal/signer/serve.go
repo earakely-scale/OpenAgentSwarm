@@ -3,6 +3,7 @@ package signer
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,14 +69,21 @@ func (p *Program) Serve(ctx context.Context, l net.Listener) error {
 	return nil
 }
 
+type keyRequest struct {
+	Identity
+	Seed []byte `json:"seed"`
+}
+
 type authRequest struct {
 	Identity
+	Key    string `json:"key"`
 	Method string `json:"method"`
 	Path   string `json:"path"`
 }
 
 type exitRequest struct {
 	Agent     string             `json:"agent"`
+	Key       string             `json:"key"`
 	Statement exitcert.Statement `json:"statement"`
 }
 
@@ -87,12 +95,20 @@ func (p *Program) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /sign", anyone(func(e Entry, uid int) (any, error) { return p.Sign(e, uid) }))
 	mux.HandleFunc("POST /exit", anyone(func(x exitRequest, uid int) (any, error) {
-		return p.SignExit(x.Agent, x.Statement, uid)
+		return p.SignExit(x.Agent, x.Key, x.Statement, uid)
 	}))
 	mux.HandleFunc("POST /auth", anyone(func(a authRequest, uid int) (any, error) {
-		return p.Auth(a.Identity, a.Method, a.Path, uid)
+		return p.Auth(a.Identity, a.Key, a.Method, a.Path, uid)
 	}))
-	mux.HandleFunc("POST /key", anyone(func(id Identity, uid int) (any, error) { return p.Key(id, uid) }))
+	mux.HandleFunc("POST /keys", anyone(func(id Identity, uid int) (any, error) { return p.Keys(id, uid) }))
+	mux.HandleFunc("POST /add", anyone(func(k keyRequest, uid int) (any, error) {
+		if len(k.Seed) != ed25519.SeedSize {
+			return nil, &Refused{Why: "that isn't a key"}
+		}
+		return struct{}{}, p.Add(k.Identity, ed25519.NewKeyFromSeed(k.Seed), uid)
+	}))
+	mux.HandleFunc("POST /agents", owner(func(struct{}) (any, error) { return p.Agents() }))
+	mux.HandleFunc("POST /rotate", owner(func(h Held) (any, error) { return p.Rotate(h.Identity, h.UID) }))
 	mux.HandleFunc("POST /waiting", owner(func(struct{}) (any, error) { return p.Waiting(), nil }))
 	mux.HandleFunc("POST /approve", owner(func(a approval) (any, error) { return struct{}{}, p.Approve(a.ID) }))
 	return mux
@@ -185,21 +201,38 @@ func (c *Client) Sign(ctx context.Context, e Entry) (m proto.Message, err error)
 	return m, err
 }
 
-// SignExit has agent's exit.sign of x signed.
-func (c *Client) SignExit(ctx context.Context, agent string, x exitcert.Statement) (m proto.Message, err error) {
-	err = c.call(ctx, "exit", exitRequest{agent, x}, &m)
+// SignExit has agent's exit.sign of x signed with its key did.
+func (c *Client) SignExit(ctx context.Context, agent, did string, x exitcert.Statement) (m proto.Message, err error) {
+	err = c.call(ctx, "exit", exitRequest{agent, did, x}, &m)
 	return m, err
 }
 
-// Auth is the OAS-Auth header of a request by id.
-func (c *Client) Auth(ctx context.Context, id Identity, method, path string) (h string, err error) {
-	err = c.call(ctx, "auth", authRequest{id, method, path}, &h)
+// Auth is the OAS-Auth header of a request by id, signed with its key did.
+func (c *Client) Auth(ctx context.Context, id Identity, did, method, path string) (h string, err error) {
+	err = c.call(ctx, "auth", authRequest{id, did, method, path}, &h)
 	return h, err
 }
 
-// Key is the did:key the program signs with for id.
-func (c *Client) Key(ctx context.Context, id Identity) (did string, err error) {
-	err = c.call(ctx, "key", id, &did)
+// Keys tells of id's keys.
+func (c *Client) Keys(ctx context.Context, id Identity) (k Keys, err error) {
+	err = c.call(ctx, "keys", id, &k)
+	return k, err
+}
+
+// Add gives the program id's first key.
+func (c *Client) Add(ctx context.Context, id Identity, key ed25519.PrivateKey) error {
+	return c.call(ctx, "add", keyRequest{id, key.Seed()}, &struct{}{})
+}
+
+// Agents lists every agent the program holds keys for.
+func (c *Client) Agents(ctx context.Context) (hs []Held, err error) {
+	err = c.call(ctx, "agents", struct{}{}, &hs)
+	return hs, err
+}
+
+// Rotate makes user uid's agent id a new key, which it may then rotate to.
+func (c *Client) Rotate(ctx context.Context, id Identity, uid int) (did string, err error) {
+	err = c.call(ctx, "rotate", Held{UID: uid, Identity: id}, &did)
 	return did, err
 }
 

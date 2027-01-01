@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -49,9 +50,6 @@ func TestAnotherUser(t *testing.T) {
 	keys := filepath.Join(dir, "keys")
 	sock := filepath.Join(dir, "run", "s")
 	if err := errors.Join(os.Chmod(dir, 0o755), os.Mkdir(keys, 0o700), os.Mkdir(filepath.Dir(sock), 0o755)); err != nil {
-		t.Fatal(err)
-	}
-	if err := New(keys).Add(alice, proto.NewKey(), agentUser); err != nil {
 		t.Fatal(err)
 	}
 	if err := errors.Join(chownAll(keys, programUser), chownAll(filepath.Dir(sock), programUser)); err != nil {
@@ -95,16 +93,27 @@ func TestAnotherUser(t *testing.T) {
 			t.Fatalf("the agent's side: %v", err)
 		}
 	}
+	run("give")
+	hs, err := owner.Agents(ctx)
+	if err != nil || len(hs) != 1 || hs[0].UID != agentUser || hs[0].Identity != alice || len(hs[0].Keys.Keys) != 1 {
+		t.Fatalf("agents: %+v, %v", hs, err)
+	}
 	run("refused")
-	if ws, err = owner.Waiting(ctx); err != nil || len(ws) != 1 || ws[0].Kind != "member.leave" || ws[0].OK {
+	if ws, err = owner.Waiting(ctx); err != nil || len(ws) != 2 || ws[0].Kind != "member.leave" || ws[0].OK {
 		t.Fatalf("waiting: %+v, %v", ws, err)
 	}
 	// Root isn't the agent's user, so it has no signatures of its own either.
-	refused(t, second(owner.Sign(ctx, entry(`{"oas":"msg.post"}`))))
+	e := entry(`{"oas":"msg.post"}`)
+	e.Key = hs[0].Keys.Keys[0]
+	refused(t, second(owner.Sign(ctx, e)))
 	if err := owner.Approve(ctx, ws[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	run("approved")
+	if _, err := owner.Rotate(ctx, alice, agentUser); err != nil {
+		t.Fatal(err)
+	}
+	run("rotated")
 }
 
 func programRole(t *testing.T) {
@@ -123,7 +132,13 @@ func agentRole(t *testing.T) {
 		t.Fatalf("runs as %d", os.Getuid())
 	}
 	keys, sock := os.Getenv("OAS_SIGNER_KEYS"), os.Getenv("OAS_SIGNER_SOCK")
-	for _, path := range []string{keys, filepath.Join(keys, swarmA, "alice", "agent.key"), filepath.Join(keys, swarmA, "alice", "holder.json")} {
+	c, ctx := Dial(sock), t.Context()
+	if os.Getenv("OAS_SIGNER_STEP") == "give" {
+		if err := c.Add(ctx, alice, proto.NewKey()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{keys, filepath.Join(keys, strconv.Itoa(agentUser), swarmA, "alice")} {
 		if _, err := os.Open(path); !errors.Is(err, fs.ErrPermission) {
 			t.Errorf("the agent opens %s: %v", path, err)
 		}
@@ -131,7 +146,15 @@ func agentRole(t *testing.T) {
 	if err := os.Remove(sock); !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("the agent removes the program's socket: %v", err)
 	}
-	c, ctx := Dial(sock), t.Context()
+	held, err := c.Keys(ctx, alice)
+	if err != nil || len(held.Keys) == 0 {
+		t.Fatalf("the program holds %+v, %v", held, err)
+	}
+	entry := func(action string) Entry {
+		e := entry(action)
+		e.Key = held.Keys[0]
+		return e
+	}
 	if _, err := c.Sign(ctx, entry(`{"oas":"msg.post"}`)); err != nil {
 		t.Errorf("the agent's work isn't signed: %v", err)
 	}
@@ -141,6 +164,8 @@ func agentRole(t *testing.T) {
 		r := refused(t, second(c.Sign(ctx, leave)))
 		refused(t, c.Approve(ctx, r.ID))
 		refused(t, second(c.Waiting(ctx)))
+		refused(t, second(c.Rotate(ctx, alice, agentUser)))
+		refused(t, second(c.Sign(ctx, entry(`{"oas":"member.key_rotate","key":"`+didOf(proto.NewKey())+`"}`))))
 		refused(t, second(c.Sign(ctx, leave)))
 		refused(t, second(c.Sign(ctx, entry(`{"oas":"log.end"}`))))
 	case "approved":
@@ -151,6 +176,13 @@ func agentRole(t *testing.T) {
 			t.Errorf("what the owner approved isn't signed: %v", err)
 		}
 		refused(t, second(c.Sign(ctx, leave)))
+	case "rotated":
+		if len(held.Keys) != 2 || held.RotateTo == "" {
+			t.Fatalf("the program holds %+v", held)
+		}
+		if _, err := c.Sign(ctx, entry(`{"oas":"member.key_rotate","key":"`+held.RotateTo+`"}`)); err != nil {
+			t.Errorf("the rotation isn't signed: %v", err)
+		}
 	}
 	if !t.Failed() {
 		fmt.Println("agent: done")
