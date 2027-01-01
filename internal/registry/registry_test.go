@@ -42,8 +42,9 @@ func swarmID(s string) string {
 	return "oas1" + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:]))
 }
 
-// testEntry stands in for a swarm's first entry, which the state's check of first entries will read: here it is the
-// values that check returns, as JSON.
+// testEntry is what a swarm's first entry says, as JSON, read by testRead: the registry's own rules (one handle for a
+// swarm, one swarm for a handle, imports beside claims) need pairs no signed entry makes, since one names a single
+// handle and its hash is its swarm. ReadFirst reads entries signed as a founder signs them (first_test.go).
 func testEntry(t *testing.T, handle, swarm string) []byte {
 	raw, _ := json.Marshal(FirstEntry{Swarm: swarmID(swarm), Handle: handle, Registry: testName,
 		VKey: testSigner(t, testName).VKey})
