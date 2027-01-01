@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -30,12 +31,14 @@ type LoggedEntry struct {
 }
 
 // Batch is what the state needs of a batch: its entries in order; its steps, ascending, the last of them the clock's new
-// round; how many seats sign in its epoch; and whether closing waits because a ballot owed to it didn't fit.
+// round; how many seats sign in its epoch; and whether closing waits because a ballot owed to it didn't fit. Ends is the
+// most different ends it closes, when that is fewer than maxEnds because closing them takes the members too long.
 type Batch struct {
 	Entries  []LoggedEntry
 	Steps    []SignedRound
 	Seats    int
 	Unclosed bool
+	Ends     int
 }
 
 // Outcome is what one entry of a batch did: its effect, and why it had none, if so.
@@ -57,6 +60,10 @@ type Day struct {
 	Round      uint64 `json:"round"`
 	Randomness string `json:"randomness"`
 }
+
+// maxEnds is how many different ends a batch closes at most. Each takes a look at everything that is open. What is left
+// over waits for the next batch, which is due at once.
+const maxEnds = 64
 
 // minDrawDelay is the least a draw's round is ahead of the step that sets it.
 const minDrawDelay = 60
@@ -121,6 +128,9 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	if !s.byMembers() {
 		return res, errors.New("the swarm's members don't hold its log, so it has no batches")
 	}
+	if b.Ends < 0 || b.Ends > maxEnds || b.Unclosed && b.Ends != 0 {
+		return res, fmt.Errorf("a batch closes at most %d ends, or says that it closes none", maxEnds)
+	}
 	s.OpenBatch()
 	defer func() {
 		if err != nil {
@@ -141,7 +151,7 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	}
 	if !b.Unclosed {
 		s.begin()
-		s.closeEnds(index)
+		s.closeEnds(index, cmp.Or(b.Ends, maxEnds))
 		s.markFresh("")
 		s.commit()
 		s.takeEffects(&res.Closed)
@@ -161,15 +171,19 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 }
 
 // closeEnds closes what the steps before this batch brought to its end, in the order of the ends, and then whatever
-// this batch's entries decided early. What a close opens starts at the next step.
-func (s *State) closeEnds(at int64) {
+// this batch's entries decided early. What a close opens starts at the next step. It stops after most ends if more have
+// come, and the batch that closes the last of them does the rest.
+func (s *State) closeEnds(at int64, most int) {
 	for _, p := range s.released(math.MaxInt64) { // passed under the host, and final with its log
 		s.applyProposal(p)
 	}
-	for {
+	for n := 0; ; n++ {
 		end, ok := s.nextEnd()
 		if !ok {
 			break
+		}
+		if n == most {
+			return
 		}
 		s.ClosedRound = end
 		s.closeWindows()

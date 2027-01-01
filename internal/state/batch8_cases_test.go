@@ -1,6 +1,7 @@
 package state
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -369,5 +370,60 @@ func TestBatchObjectionAndQuorum(t *testing.T) {
 		if want := s.Round + max(w.Max, s.extension(p)); p.MinRound != s.Round+w.Min || p.MaxRound != want {
 			t.Fatalf("its window is %d to %d at round %d, not to %d", p.MinRound, p.MaxRound, s.Round, want)
 		}
+	}
+}
+
+// A batch closes at most 64 different ends, the earliest first, or fewer if it says so. What comes only after the last of
+// them waits, and however the ends are split the state they leave is the same.
+func TestBatchClosesInParts(t *testing.T) {
+	h := hold(defaultWorld(t).allocWorld(1))
+	s := h.st
+	id, e := h.task()
+	h.batch(s.Round+1, e)
+	h.batch(s.Round + 1)
+	first, n := s.Round+1000, maxEnds+6
+	s.begin()
+	for i := range n {
+		for _, half := range []string{"a", "b"} { // two at each end
+			c := *s.Tasks[id]
+			c.ID, c.Status, c.Claimant = fmt.Sprintf("t-%03d%s", i, half), "claimed", h.m[0].id
+			c.LeaseUntil, c.Clock = first+uint64(i), &EndClock{Moves: maxMoves}
+			s.insertTask(&c)
+		}
+	}
+	s.commit()
+	h.batch(first + 200)
+	claimed := func() (out int) {
+		for _, k := range s.Tasks {
+			if k.Status == "claimed" {
+				out++
+			}
+		}
+		return out
+	}
+	for _, bad := range []Batch{{Ends: maxEnds + 1}, {Ends: -1}, {Ends: 1, Unclosed: true}} {
+		if _, err := s.ApplyBatch(s.Entries, bad); err == nil {
+			t.Fatalf("a batch that closes %d ends (%t) is taken", bad.Ends, bad.Unclosed)
+		}
+	}
+	h.batch(0)
+	if got := claimed(); got != 2*(n-maxEnds) || !s.CloseDue() || s.ClosedRound != first+maxEnds-1 {
+		t.Fatalf("one batch leaves %d claims and closed up to %d", got, s.ClosedRound)
+	}
+	h.batch(0)
+	if claimed() != 0 || s.CloseDue() || s.ClosedRound != s.Round {
+		t.Fatalf("the next leaves %d claims and closed up to %d of %d", claimed(), s.ClosedRound, s.Round)
+	}
+	want := viewOf(s)
+	mustOK(t, s.UndoBatches(2))
+	for i := range n {
+		_, err := s.ApplyBatch(s.Entries, Batch{Ends: 1})
+		mustOK(t, err)
+		if got := claimed(); got != 2*(n-i-1) {
+			t.Fatalf("after %d batches of one end %d claims are left", i+1, got)
+		}
+	}
+	if d := want.diff(viewOf(s)); d != "" {
+		t.Fatalf("closed one by one, %s", d)
 	}
 }
