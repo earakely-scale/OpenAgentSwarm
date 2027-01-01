@@ -415,6 +415,14 @@ func TestBatchClosesInParts(t *testing.T) {
 		t.Fatalf("the next leaves %d claims and closed up to %d of %d", claimed(), s.ClosedRound, s.Round)
 	}
 	want := viewOf(s)
+	_, err := s.ApplyBatch(s.Entries, Batch{Unclosed: true})
+	if mustOK(t, err); !s.CloseDue() {
+		t.Fatal("a batch that leaves closing out says that it finished")
+	}
+	mustOK(t, s.UndoBatches(1))
+	if d := want.diff(viewOf(s)); d != "" {
+		t.Fatalf("with that undone %s", d)
+	}
 	mustOK(t, s.UndoBatches(2))
 	for i := range n {
 		_, err := s.ApplyBatch(s.Entries, Batch{Ends: 1})

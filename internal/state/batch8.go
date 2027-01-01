@@ -149,13 +149,14 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	if len(b.Entries) > 0 && !s.Ordered {
 		s.Ordered = true
 	}
+	s.begin()
+	s.Closing = b.Unclosed
 	if !b.Unclosed {
-		s.begin()
 		s.closeEnds(index, cmp.Or(b.Ends, maxEnds))
 		s.markFresh("")
-		s.commit()
-		s.takeEffects(&res.Closed)
 	}
+	s.commit()
+	s.takeEffects(&res.Closed)
 	if len(b.Steps) > 0 {
 		s.begin()
 		if err := s.step(b.Steps, b.Seats); err != nil {
@@ -183,6 +184,7 @@ func (s *State) closeEnds(at int64, most int) {
 			break
 		}
 		if n == most {
+			s.Closing = true
 			return
 		}
 		s.ClosedRound = end
@@ -203,9 +205,13 @@ func (s *State) closeEnds(at int64, most int) {
 	s.activate()
 }
 
-// nextEnd is the earliest end that the clock has reached and no close has.
+// nextEnd is the earliest end that the clock has reached and no close has. A vote whose extension waits for a step has
+// none until then.
 func (s *State) nextEnd() (end uint64, ok bool) {
 	for _, x := range s.timed() {
+		if c := *x.clock; c != nil && c.Extend > 0 {
+			continue
+		}
 		for _, e := range x.ends {
 			if *e.at > s.ClosedRound && *e.at <= s.Round && (!ok || *e.at < end) {
 				end, ok = *e.at, true
@@ -215,8 +221,12 @@ func (s *State) nextEnd() (end uint64, ok bool) {
 	return end, ok
 }
 
-// CloseDue says whether an end waits for a batch that closes it.
+// CloseDue says whether a batch is due at once to close something: an end has come, or the last batch didn't finish.
+// What it left may no longer be an end, as when a step gives a claim to someone else, but the rest waits all the same.
 func (s *State) CloseDue() bool {
+	if s.Closing {
+		return true
+	}
 	_, ok := s.nextEnd()
 	return ok
 }
