@@ -398,7 +398,9 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 				if (err == nil) != (todayErr == nil) {
 					// A vote on the rules version, and a member's support for one, mean something else on another.
 					act, _ := e.m.Action()
-					if act.Kind != "rules.support" && !strings.Contains(string(act.Raw), `"rules.set"`) {
+					// So does a person's signature on a proposal, which names a head where members hold the log.
+					signed := act.Kind == "proposal.create" && strings.Contains(string(act.Raw), `"person_sig"`)
+					if act.Kind != "rules.support" && !signed && !strings.Contains(string(act.Raw), `"rules.set"`) {
 						t.Fatalf("seed %d, entry %d (%s): %v, under rules 7 %v", seed, i, act.Kind, err, todayErr)
 					}
 				} else if !maps.Equal(shortIDs(same), today) {

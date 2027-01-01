@@ -22,7 +22,7 @@ type Setting = state.SeatSetting
 const Round = 3 * time.Second
 
 // notYet are the settings the design names that the rules don't take yet.
-var notYet = []string{"seats.max", "seat.wait", "seat.new", "voters.new", "voter.yes", "direct.size", "direct.days"}
+var notYet = []string{"seats.max", "seat.wait", "seat.new", "voters.new", "voter.yes"}
 
 // why says why a floor is where it is, where the design says.
 var why = map[string]string{

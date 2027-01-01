@@ -87,7 +87,8 @@ func (s *State) ProposalSigStatement(principal, typ, value, rationale string, ev
 }
 
 // personSigOf reads the person_sig of a vote.cast or proposal.create under rules 7: nil when the action has none, else
-// {"round", "sig"} by exact names, a key that names neither refusing it.
+// {"round", "sig"} by exact names, a key that names neither refusing it. Where members hold the log there is also "seen",
+// the final head its person knew.
 func (s *State) personSigOf(act proto.Action) (*person.PersonSig, error) {
 	var a struct {
 		PersonSig json.RawMessage `json:"person_sig"`
@@ -99,10 +100,20 @@ func (s *State) personSigOf(act proto.Action) (*person.PersonSig, error) {
 		return nil, nil
 	}
 	var ps person.PersonSig
-	if err := readExact(a.PersonSig, &ps, false, true); err != nil {
+	if s.byMembers() {
+		if err := readExact(a.PersonSig, &ps, false, true); err != nil {
+			return nil, fmt.Errorf("person_sig: %w", err)
+		}
+		return &ps, nil
+	}
+	var old struct {
+		Round uint64 `json:"round"`
+		Sig   string `json:"sig"`
+	}
+	if err := readExact(a.PersonSig, &old, false, true); err != nil {
 		return nil, fmt.Errorf("person_sig: %w", err)
 	}
-	return &ps, nil
+	return &person.PersonSig{Round: old.Round, Sig: old.Sig}, nil
 }
 
 // personSigned checks ps, the person_sig mem's entry carries, over stmt against the key bound to mem's principal now,
@@ -134,11 +145,32 @@ func (s *State) openOK7(mem *Member, typ, value, rationale string, ev []int64, p
 		return false, nil
 	}
 	stmt := s.ProposalSigStatement(mem.Principal, typ, value, rationale, ev, ps.Round)
-	stmt.Text = s.textHash()
+	stmt.Text, stmt.Seen = s.textHash(), ps.Seen
+	if err := s.personKnew(ps.Seen, ev); err != nil {
+		return false, err
+	}
 	if _, err := s.personSigned(mem, stmt, ps); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// personKnew refuses a proposal whose person knew another log than this one, or not yet the entries it cites. An agent can
+// put the signature into a new entry for a day, and after the members' log was split the same numbers may be others there.
+func (s *State) personKnew(seen string, ev []int64) error {
+	if !s.byMembers() {
+		return nil
+	}
+	size, err := s.head(seen)
+	if err != nil {
+		return fmt.Errorf("person_sig: %w", err)
+	}
+	for _, e := range ev {
+		if e >= size {
+			return fmt.Errorf("person_sig: entry %d isn't among the %d that the person knew as final", e, size)
+		}
+	}
+	return nil
 }
 
 // voteOK7 is People.tla's VoteOK beyond rules 4's checks, under rules 7: a person_sig checks against the key bound to

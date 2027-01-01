@@ -37,9 +37,9 @@ type Seat struct {
 	Lost    bool     `json:"lost,omitempty"`
 	// Out is the round before which the person holds no seat.
 	Out uint64 `json:"out,omitempty"`
-	// ReadyDue says that the seat went because its program did none of the work, so it needs a new signed statement that
-	// it is ready, and not only an answer, to come back.
-	ReadyDue bool      `json:"ready_due,omitempty"`
+	// ReadyDue is the size of the log with the batch that took the seat away because its program did none of the work. To
+	// come back it signs anew that it is ready, naming a log of at least that size: an answer, or an old one, isn't enough.
+	ReadyDue int64     `json:"ready_due,omitempty"`
 	Left     *DayCount `json:"left,omitempty"`
 	Idled    *DayCount `json:"idled,omitempty"`
 }
@@ -94,6 +94,8 @@ type SeatSettings struct {
 	RestartAfter uint64 `json:"restart_after_rounds"` // with half the seats or fewer left, they may restart after this
 	SeatsMin     int    `json:"seats_min"`            // once it has had this many, the swarm goes on with no fewer
 	KeyLosses    int    `json:"key_losses"`           // this many new keys in a week put the person out for the rest of it
+	DirectSize   int    `json:"direct_size_bytes"`    // the largest direct message between two agents
+	DirectDays   int    `json:"direct_days"`          // the oldest one that is still taken
 }
 
 // SeatSetting is one of the settings of the seats: the name people use, its field in the log, and what it may be.
@@ -102,6 +104,7 @@ type SeatSetting struct {
 	Rounds      bool // a length of time in rounds, not a number
 	Default     uint64
 	Least       uint64
+	Most        uint64 // 0 for no limit
 	Help        string
 	of          func(SeatSettings) uint64
 }
@@ -109,17 +112,22 @@ type SeatSetting struct {
 // SeatSettingList are all settings of the seats, in the order they are shown. away.after is at most drop.after too.
 func SeatSettingList() []SeatSetting {
 	return []SeatSetting{
-		{"drop.after", "drop_after_rounds", true, 300, 300, "silent or idle this long, a seat goes",
+		{"drop.after", "drop_after_rounds", true, 300, 300, 0, "silent or idle this long, a seat goes",
 			func(c SeatSettings) uint64 { return c.DropAfter }},
-		{"away.after", "away_after_rounds", true, 200, 40, "silent this long, a person counts as away; at most drop.after",
+		{"away.after", "away_after_rounds", true, 200, 40, 0, "silent this long, a person counts as away; at most drop.after",
 			func(c SeatSettings) uint64 { return c.AwayAfter }},
-		{"restart.after", "restart_after_rounds", true, DayRounds, HourRounds,
+		{"restart.after", "restart_after_rounds", true, DayRounds, HourRounds, 0,
 			"with half the seats or fewer left, they may restart after this",
 			func(c SeatSettings) uint64 { return c.RestartAfter }},
-		{"seats.min", "seats_min", false, 1, 1, "once it has had this many seats, the swarm goes on with no fewer",
+		{"seats.min", "seats_min", false, 1, 1, 0, "once it has had this many seats, the swarm goes on with no fewer",
 			func(c SeatSettings) uint64 { return uint64(max(0, c.SeatsMin)) }},
-		{"key.losses", "key_losses", false, 2, 2, "this many new keys in a week put the person out for the rest of it",
+		{"key.losses", "key_losses", false, 2, 2, 0, "this many new keys in a week put the person out for the rest of it",
 			func(c SeatSettings) uint64 { return uint64(max(0, c.KeyLosses)) }},
+		{"direct.size", "direct_size_bytes", false, 8 << 10, 2 << 10, 16 << 10,
+			"the largest direct message, in bytes, with its signature", // three fit in one member.report
+			func(c SeatSettings) uint64 { return uint64(max(0, c.DirectSize)) }},
+		{"direct.days", "direct_days", false, 7, 1, 30, "the oldest direct message that is still taken, in days",
+			func(c SeatSettings) uint64 { return uint64(max(0, c.DirectDays)) }},
 	}
 }
 
@@ -128,7 +136,8 @@ func (d SeatSetting) Of(c SeatSettings) uint64 { return d.of(c) }
 
 // DefaultSeatSettings are the settings of a swarm that names none.
 func DefaultSeatSettings() SeatSettings {
-	return SeatSettings{DropAfter: 300, AwayAfter: 200, RestartAfter: DayRounds, SeatsMin: 1, KeyLosses: 2}
+	return SeatSettings{DropAfter: 300, AwayAfter: 200, RestartAfter: DayRounds, SeatsMin: 1, KeyLosses: 2, DirectSize: 8 << 10,
+		DirectDays: 7}
 }
 
 // Check refuses settings below what the rules allow.
@@ -136,6 +145,8 @@ func (c SeatSettings) Check() error {
 	for _, d := range SeatSettingList() {
 		if v := d.Of(c); v < d.Least {
 			return fmt.Errorf("%s is at least %d, not %d", d.Field, d.Least, v)
+		} else if d.Most > 0 && v > d.Most {
+			return fmt.Errorf("%s is at most %d, not %d", d.Field, d.Most, v)
 		}
 	}
 	if c.AwayAfter > c.DropAfter {
@@ -178,8 +189,9 @@ func (s *State) SeatHolders() []SeatHolder {
 // SeatStatement is what a machine signs about its person's place: a new seat key, or, with none, a seat.leave. It names
 // the last number the person used, so whatever the person signs next ends all that a machine signed before. Like every
 // statement about a place it has no effect from round until on: one that had none could otherwise be sent again when it
-// does more. Whoever signs one picks that round, a day ahead at most.
-func SeatStatement(swarm, kind, place string, person, number, until uint64, key string) []byte {
+// does more. Whoever signs one picks that round: a day ahead at most, and an hour for a seat.leave, which a machine that
+// shuts down signs and which shouldn't come after it is back.
+func SeatStatement(swarm, kind, place string, person, number, until uint64, key, seen string) []byte {
 	return append([]byte("oas-seat\n"), mustCanonical(struct {
 		Swarm  string `json:"swarm"`
 		Kind   string `json:"kind"`
@@ -188,12 +200,13 @@ func SeatStatement(swarm, kind, place string, person, number, until uint64, key 
 		Number uint64 `json:"number"`
 		Until  uint64 `json:"until"`
 		Key    string `json:"key,omitempty"`
-	}{swarm, kind, place, person, number, until, key})...)
+		Seen   string `json:"seen"`
+	}{swarm, kind, place, person, number, until, key, seen})...)
 }
 
 // SeatKeyStatement is what a newly named key signs, a machine's and a seat's alike, so that nobody names one that
 // someone else showed. Besides it and SupportStatement a seat key signs only what is about the log's batches.
-func SeatKeyStatement(swarm, kind, place string, person, number, until uint64, machine, key string) []byte {
+func SeatKeyStatement(swarm, kind, place string, person, number, until uint64, machine, key, seen string) []byte {
 	return append([]byte("oas-seat-key\n"), mustCanonical(struct {
 		Swarm   string `json:"swarm"`
 		Kind    string `json:"kind"`
@@ -203,7 +216,8 @@ func SeatKeyStatement(swarm, kind, place string, person, number, until uint64, m
 		Until   uint64 `json:"until"`
 		Machine string `json:"machine"`
 		Key     string `json:"key"`
-	}{swarm, kind, place, person, number, until, machine, key})...)
+		Seen    string `json:"seen,omitempty"`
+	}{swarm, kind, place, person, number, until, machine, key, seen})...)
 }
 
 // The seat entries. What counts in one is the person's or the machine's signature in it, so any member may send it, and
@@ -218,10 +232,37 @@ const (
 // ErrLastSeat refuses an entry that takes away the last key that signs batches. Its person names another machine instead.
 var ErrLastSeat = errors.New("it would leave the swarm with nobody to sign; its last seat can't go")
 
+// spent is a seat.leave or seat.cancel in time and signed by whom it takes, but without effect. It still uses its number
+// up, so that nobody can send it again once it would have one.
+type spent struct {
+	entry     seatEntry
+	byMachine bool
+	why       error
+}
+
+func (e *spent) Error() string { return e.why.Error() }
+func (e *spent) Unwrap() error { return e.why }
+
+// spend uses up the number of an entry that had no effect, if that is why.
+func (s *State) spend(refused error) {
+	var e *spent
+	if !errors.As(refused, &e) || s.Seats[e.entry.Place] == nil { // the first seat.machine has that number
+		return
+	}
+	c := *s.Seats[e.entry.Place]
+	if e.byMachine {
+		c.Used = e.entry.Number
+	} else {
+		c.Number = e.entry.Number
+	}
+	s.setSeat(e.entry.Place, c)
+}
+
 type seatEntry struct {
 	Place     string `json:"place"`
 	Number    uint64 `json:"number"`
 	Until     uint64 `json:"until"` // the round from which on it has no effect
+	Seen      string `json:"seen"`  // the final head that whoever signs it knew
 	Machine   string `json:"machine"`
 	Key       string `json:"key"`
 	Sig       string `json:"sig"`        // the machine's, in hex
@@ -256,8 +297,17 @@ func (s *State) seatEntry(act proto.Action) (string, error) {
 	if s.Round >= e.Until {
 		return e.Place, fmt.Errorf("it had an effect until round %d, and the clock is at %d", e.Until, s.Round)
 	}
+	if _, err := s.head(e.Seen); err != nil { // the clock of another log may not have come to its end round
+		return e.Place, err
+	}
 	if err := s.seatSigned(act.Kind, e, c); err != nil {
 		return e.Place, err
+	}
+	none := func(why error) error {
+		if act.Kind == seatMachine || act.Kind == seatKey {
+			return why
+		}
+		return &spent{entry: e, byMachine: e.byMachine(act.Kind), why: why}
 	}
 	switch act.Kind {
 	case seatMachine, seatKey:
@@ -265,7 +315,7 @@ func (s *State) seatEntry(act proto.Action) (string, error) {
 		if act.Kind == seatMachine {
 			machine = e.Machine
 		}
-		held := SeatKeyStatement(s.SwarmID, act.Kind, e.Place, c.Number, e.Number, e.Until, machine, e.Key)
+		held := SeatKeyStatement(s.SwarmID, act.Kind, e.Place, c.Number, e.Number, e.Until, machine, e.Key, e.Seen)
 		if err := keySigned(e.Key, held, e.KeySig); err != nil {
 			return e.Place, fmt.Errorf("key_sig: %w", err)
 		}
@@ -299,7 +349,7 @@ func (s *State) seatEntry(act proto.Action) (string, error) {
 		c.Key = e.Key
 	case seatLeave:
 		if !c.Seated || c.Leaving {
-			return e.Place, fmt.Errorf("%s holds no seat, or has given it up already", e.Place)
+			return e.Place, none(fmt.Errorf("%s holds no seat, or has given it up already", e.Place))
 		}
 		c.Leaving, c.Left = true, c.Left.again(s.Round)
 		if c.Left.Times >= leavesPerDay {
@@ -307,12 +357,12 @@ func (s *State) seatEntry(act proto.Action) (string, error) {
 		}
 	case seatCancel:
 		if c.Key == "" {
-			return e.Place, fmt.Errorf("%s has no seat key", e.Place)
+			return e.Place, none(fmt.Errorf("%s has no seat key", e.Place))
 		}
 		c.Machine, c.Key = "", ""
 	}
 	if c.Seated && (c.Leaving || c.emptied()) && !s.othersSign(e.Place) {
-		return e.Place, ErrLastSeat
+		return e.Place, none(ErrLastSeat)
 	}
 	*number = e.Number
 	s.setSeat(e.Place, c)
@@ -334,7 +384,7 @@ func (s *State) seatSigned(kind string, e seatEntry, c Seat) error {
 		if c.Machine == "" {
 			return fmt.Errorf("%s has no machine named", e.Place)
 		}
-		text := SeatStatement(s.SwarmID, kind, e.Place, c.Number, e.Number, e.Until, e.Key)
+		text := SeatStatement(s.SwarmID, kind, e.Place, c.Number, e.Number, e.Until, e.Key, e.Seen)
 		if err := keySigned(c.Machine, text, e.Sig); err != nil {
 			return fmt.Errorf("sig: not by the place's machine: %w", err)
 		}
@@ -348,7 +398,7 @@ func (s *State) seatSigned(kind string, e seatEntry, c Seat) error {
 	if err != nil {
 		return err
 	}
-	st := person.SeatStatement(kind, s.SwarmID, e.Place, e.Number, e.Until, e.Machine, e.Key)
+	st := person.SeatStatement(kind, s.SwarmID, e.Place, e.Number, e.Until, e.Machine, e.Key, e.Seen)
 	if err := person.VerifyBase64(key, st.Bytes(), e.PersonSig); err != nil {
 		return fmt.Errorf("person_sig: %w", err)
 	}
@@ -505,13 +555,13 @@ func (s *State) settleSeats(n SeatNotes, stepped, day bool) (ended bool, err err
 				c.Signs = c.Key
 			}
 			if !was.Seated {
-				c.ReadyDue = false
+				c.ReadyDue = 0
 			}
 			rekeyed = rekeyed || c.Signs != was.Signs
 		case was.Seated:
 			c.Seated, c.Signs, c.Leaving = false, "", false
 			if slices.Contains(n.Idle, p) {
-				c.ReadyDue, c.Idled = true, c.Idled.again(s.Round)
+				c.ReadyDue, c.Idled = s.Entries, c.Idled.again(s.Round)
 				if c.Idled.Times >= idlesPerDay {
 					c.Out = max(c.Out, nextDay(s.Round))
 				}
@@ -562,7 +612,7 @@ func (s *State) checkNotes(n SeatNotes, stepped bool, may func(string) bool) err
 		switch c := s.Seats[p]; {
 		case c.Seated || !may(p):
 			return fmt.Errorf("the notes seat %s, which has a seat or may have none now", p)
-		case c.ReadyDue && !slices.Contains(n.Ready, p):
+		case c.ReadyDue > 0 && !slices.Contains(n.Ready, p):
 			return fmt.Errorf("%s lost its seat for doing none of its work, and hasn't signed that it is ready", p)
 		}
 	}

@@ -32,10 +32,12 @@ type Sig struct {
 }
 
 // PersonSig is the person signature a vote.cast or proposal.create carries: the swarm's round when it was signed, and
-// the SSHSIG blob in standard base64.
+// the SSHSIG blob in standard base64. On a proposal.create where members hold the log it also has the final head that the
+// person knew.
 type PersonSig struct {
 	Round uint64 `json:"round"`
 	Sig   string `json:"sig"`
+	Seen  string `json:"seen,omitempty"`
 }
 
 // Signers are the keys a change of binding from prev to next must be signed by, each a slot that one of its keys

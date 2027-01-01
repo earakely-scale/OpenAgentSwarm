@@ -30,7 +30,7 @@ func wantIn(t *testing.T, got string, want ...string) {
 
 func TestEachSettingReadsBackAsGiven(t *testing.T) {
 	given := map[string]string{"drop.after": "2h", "away.after": "1h", "restart.after": "2d", "seats.min": "3",
-		"key.losses": "4/7d"}
+		"key.losses": "4/7d", "direct.size": "4096", "direct.days": "14"}
 	var sets []string
 	for _, s := range rules8 {
 		sets = append(sets, s.Name+"="+given[s.Name])
@@ -58,7 +58,7 @@ func TestEachSettingReadsBackAsGiven(t *testing.T) {
 
 func TestADefaultIsntWrittenOut(t *testing.T) {
 	v, err := ParseSettings(rules8, []string{"drop.after=15m", "away.after=10m", "restart.after=1d", "seats.min=1",
-		"key.losses=2/7d"})
+		"key.losses=2/7d", "direct.size=8192", "direct.days=7"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestADefaultIsntWrittenOut(t *testing.T) {
 
 func TestEverySettingRefusesBelowItsFloor(t *testing.T) {
 	below := map[string]string{"drop.after": "14m", "away.after": "1m", "restart.after": "59m", "seats.min": "0",
-		"key.losses": "1/7d"}
+		"key.losses": "1/7d", "direct.size": "2047", "direct.days": "0"}
 	for _, s := range rules8 {
 		got := parseErr(t, s.Name+"="+below[s.Name])
 		wantIn(t, got, "below its floor, "+Format(s, s.Least)+".")
@@ -101,7 +101,7 @@ func TestASettingNotInTheRulesSaysSo(t *testing.T) {
 	for _, name := range notYet {
 		got := parseErr(t, name+"=5")
 		wantIn(t, got, name+" isn't in the rules yet", "The settings are drop.after, away.after, restart.after, "+
-			"seats.min, key.losses.")
+			"seats.min, key.losses, direct.size, direct.days.")
 	}
 }
 

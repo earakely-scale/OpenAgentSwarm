@@ -73,7 +73,8 @@ var (
 	signedAt = fields{"round": aNumber, "sig": aSig}.object // a person's signature, and the round it names
 	aReceipt = written(`[a-z0-9.-]{1,253}/registry receipt\nhandle [a-z0-9-]{1,41}\nswarm [a-z0-9]{1,100}\nindex [0-9]{1,19}\n` +
 		`root [A-Za-z0-9+/=]{44}\n\n— [a-z0-9.-]{1,253} [A-Za-z0-9+/=]{1,200}\n`)
-	cited    = listOf(maxEvidence, aNumber) // entries
+	aHead    = written(`[1-9][0-9]{0,18} [A-Za-z0-9+/=]{1,100}`) // of the log
+	cited    = listOf(maxEvidence, aNumber)                      // entries
 	aProfile = fields{"model": aName, "model_family": aName, "skills": listOf(20, aName)}.object
 )
 
@@ -83,7 +84,7 @@ func onTask(more fields) fields {
 	return f
 }
 
-var seatForm = fields{"place": aRef, "number": aNumber, "until": aNumber, "machine": aKey, "key": aKey, "sig": aSig,
+var seatForm = fields{"place": aRef, "number": aNumber, "until": aNumber, "seen": aHead, "machine": aKey, "key": aKey, "sig": aSig,
 	"person_sig": aSig, "machine_sig": aSig, "key_sig": aSig}
 
 // forms are the kinds that are read from a log held by its members, with what an entry of each may hold besides its kind and its
@@ -115,7 +116,7 @@ var forms = map[string]fields{
 	"task.confirm":   {"challenge": aRef, "evidence": cited},
 	"task.audit":     onTask(fields{"result": aWord, "evidence": cited}),
 	"proposal.create": {"change": fields{"type": aWord, "value": aString}.object, "reconfirms": aRef,
-		"person_sig": signedAt, "evidence": cited},
+		"person_sig": fields{"round": aNumber, "sig": aSig, "seen": aHead}.object, "evidence": cited},
 	"vote.cast":        {"proposal": aRef, "choice": aWord, "person_sig": signedAt},
 	"proposal.contest": {"proposal": aRef},
 	"rules.support": {"version": aNumber, "seat": fields{"proposal": aRef, "place": aRef, "on": aFlag, "round": aNumber,

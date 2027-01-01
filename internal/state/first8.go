@@ -117,6 +117,8 @@ type Settings8 struct {
 	RestartAfter uint64 `json:"restart_after_rounds,omitempty"`
 	SeatsMin     int    `json:"seats_min,omitempty"`
 	KeyLosses    int    `json:"key_losses,omitempty"`
+	DirectSize   int    `json:"direct_size_bytes,omitempty"`
+	DirectDays   int    `json:"direct_days,omitempty"`
 }
 
 // Founder8 is who holds the swarm's first seat: the founder's person key, with a recovery key if there is one, and the
@@ -309,7 +311,8 @@ func (g Genesis8) settings() SeatSettings {
 	if q := g.Settings; q != nil {
 		c = SeatSettings{DropAfter: cmp.Or(q.DropAfter, c.DropAfter), AwayAfter: cmp.Or(q.AwayAfter, c.AwayAfter),
 			RestartAfter: cmp.Or(q.RestartAfter, c.RestartAfter), SeatsMin: cmp.Or(q.SeatsMin, c.SeatsMin),
-			KeyLosses: cmp.Or(q.KeyLosses, c.KeyLosses)}
+			KeyLosses: cmp.Or(q.KeyLosses, c.KeyLosses), DirectSize: cmp.Or(q.DirectSize, c.DirectSize),
+			DirectDays: cmp.Or(q.DirectDays, c.DirectDays)}
 	}
 	return c
 }
@@ -322,7 +325,7 @@ func (g Genesis8) statements(agent, key string) (byPerson, byKeys []byte) {
 	sum := sha256.Sum256(mustCanonical(g))
 	hash := "sha256:" + hex.EncodeToString(sum[:])
 	return person.FoundingStatement(agent, key, f.Machine, f.SeatKey, hash).Bytes(),
-		SeatKeyStatement(hash, "swarm.genesis", key, 0, 1, 0, f.Machine, f.SeatKey)
+		SeatKeyStatement(hash, "swarm.genesis", key, 0, 1, 0, f.Machine, f.SeatKey, "")
 }
 
 func (g Genesis8) checkFounder(meta proto.Meta) error {

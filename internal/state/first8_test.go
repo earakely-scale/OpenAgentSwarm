@@ -450,9 +450,13 @@ func TestSeatSettingList(t *testing.T) {
 			t.Errorf("%s is %d by default, and the log has %v", d.Name, d.Default, fields)
 		}
 		delete(fields, d.Field)
-		for v, ok := range map[uint64]bool{d.Least: true, d.Least - 1: false} {
+		limits := map[uint64]bool{d.Least: true, d.Least - 1: false}
+		if d.Most > 0 {
+			limits[d.Most], limits[d.Most+1] = true, false
+		}
+		for v, ok := range limits {
 			all := map[string]uint64{"drop_after_rounds": 300, "away_after_rounds": 40, "restart_after_rounds": DayRounds,
-				"seats_min": 1, "key_losses": 2}
+				"seats_min": 1, "key_losses": 2, "direct_size_bytes": 2048, "direct_days": 1}
 			all[d.Field] = v
 			raw, err := json.Marshal(all)
 			mustOK(t, err)
@@ -466,7 +470,8 @@ func TestSeatSettingList(t *testing.T) {
 	if len(fields) != 0 {
 		t.Errorf("not listed: %v", fields)
 	}
-	if c := (SeatSettings{DropAfter: 300, AwayAfter: 301, RestartAfter: DayRounds, SeatsMin: 1, KeyLosses: 2}); c.Check() == nil {
+	c := DefaultSeatSettings()
+	if c.AwayAfter = c.DropAfter + 1; c.Check() == nil {
 		t.Error("away.after above drop.after: accepted")
 	}
 }
