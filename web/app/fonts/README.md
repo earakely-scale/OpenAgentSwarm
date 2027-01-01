@@ -32,7 +32,9 @@ Each family is under the SIL Open Font License 1.1, in its `*-OFL.txt` (from goo
 | `jetbrains-mono-latin.woff2` | 31,340 | https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwgknk-4.woff2 |
 
 `lib/og.tsx` draws the link previews with the TrueType files Google Fonts serves a user agent it doesn't know (the
-renderer reads no WOFF2), whole fonts of one weight each:
+renderer reads no WOFF2), whole fonts of one weight each. It draws only what these draw: text none of them has a
+glyph for (Chinese, Japanese, Korean, emoji) is left out of the picture, since the renderer would otherwise fetch a
+font for it from Google as the card is drawn.
 
 | File | Bytes | Source |
 |---|---|---|
