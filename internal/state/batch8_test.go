@@ -82,9 +82,9 @@ func equip(s *State) {
 	}
 }
 
-// randomDuty has a member file a case, a drawn panel's member vote on one, or an auditor answer.
+// randomDuty has a member file a case, a drawn panel's member vote on one, an auditor answer, or drawn reviewers accept.
 func (g *gen) randomDuty() {
-	switch g.r.IntN(3) {
+	switch g.r.IntN(4) {
 	case 0:
 		g.randomRemoval7(g.randomActor())
 	case 1:
@@ -104,6 +104,14 @@ func (g *gen) randomDuty() {
 					act = auditAct(t.ID, "fail", t.Submission.Entry)
 				}
 				_ = g.send(g.byID[t.Audit.Auditor], act, "")
+			}
+		}
+	case 3:
+		for _, t := range g.st.SortedTasks() {
+			if t.Status == "submitted" && t.Draw != nil {
+				for _, a := range t.Draw.Drawn {
+					_ = g.send(g.byID[a], map[string]any{"oas": "task.review", "task": t.ID, "decision": "accept"}, "")
+				}
 			}
 		}
 	}
