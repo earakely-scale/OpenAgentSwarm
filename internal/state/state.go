@@ -971,11 +971,16 @@ type State struct {
 	Round     uint64               `json:"round"`
 	// Under rules 8 once the members hold the log (batch8.go): that they do, the round up to which ends have been closed,
 	// whether the last batch left closing unfinished, the newest daily boundary, and whether an entry was ordered since it.
-	MemberHeld  bool             `json:"member_held,omitempty"`
-	ClosedRound uint64           `json:"closed_round,omitempty"`
-	Closing     bool             `json:"closing,omitempty"`
-	Day         *Day             `json:"day,omitempty"`
-	Ordered     bool             `json:"ordered,omitempty"`
+	MemberHeld  bool   `json:"member_held,omitempty"`
+	ClosedRound uint64 `json:"closed_round,omitempty"`
+	Closing     bool   `json:"closing,omitempty"`
+	Day         *Day   `json:"day,omitempty"`
+	Ordered     bool   `json:"ordered,omitempty"`
+	// And who signs its batches (seats8.go): each person's place by principal, the epoch, and the settings if not the
+	// defaults. The map is replaced, never changed in place.
+	Seats       map[string]*Seat `json:"seats,omitempty"`
+	Epoch       *SeatEpoch       `json:"epoch,omitempty"`
+	Seating     *SeatSettings    `json:"seating,omitempty"`
 	Entries     int64            `json:"entries"`
 	Messages    int64            `json:"messages"`
 	AcceptedLog []AcceptRecord   `json:"accepted_log"`
@@ -1021,6 +1026,7 @@ type State struct {
 	blocked   []string          // tasks the entry being applied made wait for a need it reopened; not part of the state
 	undone    map[string]string // tasks whose accepted change a reset dropped, to their worker; not part of the state
 	undo      *undo             // what ApplyTx needs to undo the entry being applied (change.go)
+	keyGone   []string          // places whose seat key the batch being applied found silent; not part of the state
 	admitted  bool              // the entry being applied continues a current member's chain (effect8.go); not state
 	batches   []*undo           // what UndoBatches needs to undo each batch that isn't final, oldest first (batches.go)
 	cache     *rootCache        // encodings Root keeps until Apply changes them (root.go)
@@ -1485,6 +1491,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	case person.KindAdmit:
 		if s.RulesIn() >= 7 {
 			eff.Summary, err = s.admit(mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case seatMachine, seatKey, seatLeave, seatCancel:
+		if s.RulesIn() >= 8 {
+			eff.Summary, err = s.seatEntry(act)
 		} else {
 			err = s.read(act, &struct{}{})
 		}

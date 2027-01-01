@@ -1,0 +1,554 @@
+package state
+
+import (
+	"crypto/ed25519"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+)
+
+// Under rules 8 the members who sign the log's batches hold seats. Everyone with a vote, a bound person key and a
+// running program holds one; a place is a person's, by its principal. The person names the machine that signs, and the
+// machine replaces its own seat key when it lost its record. Who signs changes only at the end of a batch, and ends the
+// epoch. What the seats saw of each other's machines isn't in an entry: a batch says what its notes add up to
+// (SeatNotes), and whoever checks the batch has checked the notes.
+
+// Seat is what the log says of one person's place. It and the map that holds it are replaced, never changed in place.
+type Seat struct {
+	Machine string `json:"machine,omitempty"` // the key of the machine the person named
+	Key     string `json:"key,omitempty"`     // the seat key it signs batches with, from the next epoch on
+	// Number counts what the person signed about this place and Used what its machine did: each seat entry carries the
+	// next, so none counts twice. They are apart so that whoever has the machine's key can't use up the person's.
+	Number uint64 `json:"number"`
+	Used   uint64 `json:"used,omitempty"`
+	// Seated says that the person holds a seat in this epoch, and Signs is the key that counts for it, empty when the
+	// seat was emptied before it could go.
+	Seated bool   `json:"seated,omitempty"`
+	Signs  string `json:"signs,omitempty"`
+	// Leaving is a seat.leave that takes effect at the next change of the seats.
+	Leaving bool `json:"leaving,omitempty"`
+	// Renewed are the rounds of the new keys of the last week, and Lost that there were too many.
+	Renewed []uint64 `json:"renewed,omitempty"`
+	Lost    bool     `json:"lost,omitempty"`
+	// Out is the round before which the person holds no seat.
+	Out uint64 `json:"out,omitempty"`
+	// ReadyDue says that the seat went because its program did none of the work, so it needs a new signed statement that
+	// it is ready, and not only an answer, to come back.
+	ReadyDue bool      `json:"ready_due,omitempty"`
+	Left     *DayCount `json:"left,omitempty"`
+	Idled    *DayCount `json:"idled,omitempty"`
+}
+
+// DayCount is how often something happened on one day of the swarm's clock.
+type DayCount struct {
+	Day   uint64 `json:"day"`
+	Times int    `json:"times"`
+}
+
+// SeatEpoch is the present epoch: its number, the clock's round when who holds the seats last changed, and the most
+// seats the swarm has had. It is replaced, never changed in place.
+type SeatEpoch struct {
+	Number  uint64 `json:"number"`
+	Changed uint64 `json:"changed"`
+	Most    int    `json:"most"`
+}
+
+// SeatNotes is what the signed notes in a batch add up to, each list of places ascending: whom enough seats found silent
+// for as long as it takes to lose the seat, or idle; whose present key they found silent for a minute, so that the
+// machine may replace it; who answers again, or anew; and which of those also signed that they are ready.
+type SeatNotes struct {
+	Silent  []string
+	Idle    []string
+	KeyGone []string
+	Back    []string
+	Ready   []string
+}
+
+func (n SeatNotes) lists() [][]string {
+	return [][]string{n.Silent, n.Idle, n.KeyGone, n.Back, n.Ready}
+}
+
+// SeatHolder is a present seat: whose place it is and the key that signs for it, empty when none does.
+type SeatHolder struct {
+	Place string
+	Key   string
+}
+
+const (
+	manySeats      = 67  // above it two changes of the seats are seatChangeGap apart
+	seatChangeGap  = 200 // ten minutes
+	leavesPerDay   = 3   // that many seat.leaves in a day keep the person out until the daily boundary
+	idlesPerDay    = 2   // and so does being found idle that often
+	settingsMargin = 100 // what the effective drop.after is above the longest wait a healthy swarm has: five minutes
+)
+
+// SeatSettings are the settings of the seats, which a swarm's first entry gives and its seat-holders' people change.
+type SeatSettings struct {
+	DropAfter    uint64 `json:"drop_after_rounds"`    // silent or idle this long, a seat goes
+	AwayAfter    uint64 `json:"away_after_rounds"`    // silent this long, a person counts as away
+	RestartAfter uint64 `json:"restart_after_rounds"` // with half the seats or fewer left, they may restart after this
+	SeatsMin     int    `json:"seats_min"`            // once it has had this many, the swarm goes on with no fewer
+	KeyLosses    int    `json:"key_losses"`           // this many new keys in a week put the person out for the rest of it
+}
+
+// DefaultSeatSettings are the settings of a swarm that names none.
+func DefaultSeatSettings() SeatSettings {
+	return SeatSettings{DropAfter: 300, AwayAfter: 200, RestartAfter: DayRounds, SeatsMin: 1, KeyLosses: 2}
+}
+
+// Check refuses settings below what the rules allow.
+func (c SeatSettings) Check() error {
+	switch {
+	case c.DropAfter < 300:
+		return fmt.Errorf("drop_after_rounds is at least 300, 15 minutes, not %d", c.DropAfter)
+	case c.AwayAfter < 40 || c.AwayAfter > c.DropAfter:
+		return fmt.Errorf("away_after_rounds is at least 40, 2 minutes, and at most drop_after_rounds, not %d", c.AwayAfter)
+	case c.RestartAfter < 1200:
+		return fmt.Errorf("restart_after_rounds is at least 1200, an hour, not %d", c.RestartAfter)
+	case c.SeatsMin < 1:
+		return fmt.Errorf("seats_min is at least 1, not %d", c.SeatsMin)
+	case c.KeyLosses < 2:
+		return fmt.Errorf("key_losses is at least 2, not %d", c.KeyLosses)
+	}
+	return nil
+}
+
+func faultyOf(seats int) int { return max(0, seats-1) / 3 }
+
+// drawDelay is the least a draw's round is ahead of the step that sets it, with that many faulty seats.
+func drawDelay(faulty int) uint64 { return uint64(max(minDrawDelay, 20+5*faulty)) }
+
+// SeatSettings are the swarm's settings of the seats.
+func (s *State) SeatSettings() SeatSettings {
+	if s.Seating == nil {
+		return DefaultSeatSettings()
+	}
+	return *s.Seating
+}
+
+// DropAfter is how long a seat may be silent or idle before it goes, in rounds: the setting, or longer in a large swarm,
+// where a healthy run of silent leaders or a draw that is waited for takes longer than that.
+func (s *State) DropAfter() uint64 {
+	f := faultyOf(len(s.SeatHolders()))
+	return max(s.SeatSettings().DropAfter, stopLimit(f)+settingsMargin, drawDelay(f)+settingsMargin)
+}
+
+// SeatHolders are the present seats by place, ascending.
+func (s *State) SeatHolders() []SeatHolder {
+	var out []SeatHolder
+	for _, p := range slices.Sorted(maps.Keys(s.Seats)) {
+		if c := s.Seats[p]; c.Seated {
+			out = append(out, SeatHolder{Place: p, Key: c.Signs})
+		}
+	}
+	return out
+}
+
+// SeatStatement is what a machine signs about its person's place: a new seat key, or, with none, a seat.leave. It names
+// the last number the person used, so whatever the person signs next ends all that a machine signed before. Like every
+// statement about a place it has no effect from round until on: one that had none could otherwise be sent again when it
+// does more. Whoever signs one picks that round, a day ahead at most.
+func SeatStatement(swarm, kind, place string, person, number, until uint64, key string) []byte {
+	return append([]byte("oas-seat\n"), mustCanonical(struct {
+		Swarm  string `json:"swarm"`
+		Kind   string `json:"kind"`
+		Place  string `json:"place"`
+		Person uint64 `json:"person"`
+		Number uint64 `json:"number"`
+		Until  uint64 `json:"until"`
+		Key    string `json:"key,omitempty"`
+	}{swarm, kind, place, person, number, until, key})...)
+}
+
+// SeatKeyStatement is what a newly named key signs, a machine's and a seat's alike, so that nobody names one that
+// someone else showed. It is the only thing a seat key signs that isn't about the log's batches.
+func SeatKeyStatement(swarm, kind, place string, person, number, until uint64, machine, key string) []byte {
+	return append([]byte("oas-seat-key\n"), mustCanonical(struct {
+		Swarm   string `json:"swarm"`
+		Kind    string `json:"kind"`
+		Place   string `json:"place"`
+		Person  uint64 `json:"person"`
+		Number  uint64 `json:"number"`
+		Until   uint64 `json:"until"`
+		Machine string `json:"machine"`
+		Key     string `json:"key"`
+	}{swarm, kind, place, person, number, until, machine, key})...)
+}
+
+// The seat entries. What counts in one is the person's or the machine's signature in it, so any member may send it, and
+// an agent's key alone does nothing to a seat.
+const (
+	seatMachine = "seat.machine" // the person names the machine and its seat key
+	seatKey     = "seat.key"     // the machine replaces a seat key that isn't answering
+	seatLeave   = "seat.leave"   // the machine or the person gives the seat up
+	seatCancel  = "seat.cancel"  // the person takes the machine and its key away
+)
+
+// ErrLastSeat refuses an entry that takes away the last key that signs batches. Its person names another machine instead.
+var ErrLastSeat = errors.New("it would leave the swarm with nobody to sign; its last seat can't go")
+
+type seatEntry struct {
+	Place     string `json:"place"`
+	Number    uint64 `json:"number"`
+	Until     uint64 `json:"until"` // the round from which on it has no effect
+	Machine   string `json:"machine"`
+	Key       string `json:"key"`
+	Sig       string `json:"sig"`        // the machine's, in hex
+	PersonSig string `json:"person_sig"` // the person's
+	// The signatures of the keys a seat.machine or seat.key names, in hex: the machine's, for the first, and the seat's.
+	MachineSig string `json:"machine_sig"`
+	KeySig     string `json:"key_sig"`
+}
+
+// byMachine says whether the machine signs the entry, and not the person.
+func (e seatEntry) byMachine(kind string) bool {
+	return kind == seatKey || kind == seatLeave && e.PersonSig == ""
+}
+
+// seatEntry applies an entry about a place, and returns the place.
+func (s *State) seatEntry(act proto.Action) (string, error) {
+	var e seatEntry
+	if err := s.read(act, &e); err != nil {
+		return "", err
+	}
+	c := Seat{}
+	if was := s.Seats[e.Place]; was != nil {
+		c = *was
+	}
+	number := &c.Number
+	if e.byMachine(act.Kind) {
+		number = &c.Used
+	}
+	if e.Number != *number+1 {
+		return e.Place, fmt.Errorf("number %d: the next of %s is %d", e.Number, e.Place, *number+1)
+	}
+	if s.Round >= e.Until {
+		return e.Place, fmt.Errorf("it had an effect until round %d, and the clock is at %d", e.Until, s.Round)
+	}
+	if err := s.seatSigned(act.Kind, e, c); err != nil {
+		return e.Place, err
+	}
+	switch act.Kind {
+	case seatMachine, seatKey:
+		machine := c.Machine
+		if act.Kind == seatMachine {
+			machine = e.Machine
+		}
+		held := SeatKeyStatement(s.SwarmID, act.Kind, e.Place, c.Number, e.Number, e.Until, machine, e.Key)
+		if err := keySigned(e.Key, held, e.KeySig); err != nil {
+			return e.Place, fmt.Errorf("key_sig: %w", err)
+		}
+		if act.Kind == seatMachine {
+			if err := keySigned(e.Machine, held, e.MachineSig); err != nil {
+				return e.Place, fmt.Errorf("machine_sig: %w", err)
+			}
+		}
+		if act.Kind == seatMachine {
+			if err := s.seatKeyFree(e.Place, e.Machine); err != nil {
+				return e.Place, fmt.Errorf("machine: %w", err)
+			}
+			c.Machine = e.Machine
+		} else if !slices.Contains(s.keyGone, e.Place) {
+			return e.Place, fmt.Errorf("the present seat key of %s answers, or not enough seats say that it doesn't", e.Place)
+		}
+		// The person may name the key that is there: whoever has the machine's could have put it there first.
+		if e.Key == c.Machine || act.Kind == seatKey && (e.Key == c.Key || e.Key == c.Signs) {
+			return e.Place, errors.New("key: a new seat key is none that the place has")
+		}
+		if err := s.seatKeyFree(e.Place, e.Key); err != nil {
+			return e.Place, fmt.Errorf("key: %w", err)
+		}
+		if c.Number > 0 && e.Key != c.Key {
+			lost, out := c.Lost, c.Out
+			c.renewed(s.Round, s.SeatSettings().KeyLosses)
+			if act.Kind == seatMachine && c.Seated && !s.othersSign(e.Place) {
+				c.Lost, c.Out = lost, out // the last seat can't go, so its person can always replace its key
+			}
+		}
+		c.Key = e.Key
+	case seatLeave:
+		if !c.Seated || c.Leaving {
+			return e.Place, fmt.Errorf("%s holds no seat, or has given it up already", e.Place)
+		}
+		c.Leaving, c.Left = true, c.Left.again(s.Round)
+		if c.Left.Times >= leavesPerDay {
+			c.Out = max(c.Out, nextDay(s.Round))
+		}
+	case seatCancel:
+		if c.Key == "" {
+			return e.Place, fmt.Errorf("%s has no seat key", e.Place)
+		}
+		c.Machine, c.Key = "", ""
+	}
+	if c.Seated && (c.Leaving || c.emptied()) && !s.othersSign(e.Place) {
+		return e.Place, ErrLastSeat
+	}
+	*number = e.Number
+	s.setSeat(e.Place, c)
+	return e.Place, nil
+}
+
+// seatSigned checks the one signature that an entry about a place carries: the person's for what only the person may do,
+// the machine's for a new key, and either's to leave.
+func (s *State) seatSigned(kind string, e seatEntry, c Seat) error {
+	byMachine := e.byMachine(kind)
+	switch {
+	case kind != seatMachine && e.MachineSig != "", kind != seatMachine && kind != seatKey && e.KeySig != "",
+		byMachine && e.PersonSig != "", !byMachine && e.Sig != "":
+		return errors.New("a seat entry carries the signatures it needs and no others")
+	case kind != seatMachine && e.Machine != "", kind != seatMachine && kind != seatKey && e.Key != "":
+		return fmt.Errorf("a %s names no machine or key that it doesn't set", kind)
+	}
+	if byMachine {
+		if c.Machine == "" {
+			return fmt.Errorf("%s has no machine named", e.Place)
+		}
+		text := SeatStatement(s.SwarmID, kind, e.Place, c.Number, e.Number, e.Until, e.Key)
+		if err := keySigned(c.Machine, text, e.Sig); err != nil {
+			return fmt.Errorf("sig: not by the place's machine: %w", err)
+		}
+		return nil
+	}
+	b := s.People[e.Place]
+	if b == nil || b.Key == "" {
+		return fmt.Errorf("%s has no person key bound", e.Place)
+	}
+	key, err := person.ParseKey(b.Key)
+	if err != nil {
+		return err
+	}
+	st := person.SeatStatement(kind, s.SwarmID, e.Place, e.Number, e.Until, e.Machine, e.Key)
+	if err := person.VerifyBase64(key, st.Bytes(), e.PersonSig); err != nil {
+		return fmt.Errorf("person_sig: %w", err)
+	}
+	return nil
+}
+
+// keySigned checks a key's signature, in hex.
+func keySigned(did string, text []byte, sig string) error {
+	pub, err := proto.ParseDIDKey(did)
+	if err != nil {
+		return err
+	}
+	if b, err := hex.DecodeString(sig); err != nil || !ed25519.Verify(pub, text, b) {
+		return errors.New("not the key's signature")
+	}
+	return nil
+}
+
+// seatKeyFree refuses a machine's or seat's key that is a member's, a person's or another place's.
+func (s *State) seatKeyFree(place, did string) error {
+	if _, err := proto.ParseDIDKey(did); err != nil {
+		return err
+	}
+	if _, used := s.Keys[did]; used {
+		return errors.New("it is or was a member's key")
+	}
+	if err := s.personKeyFree(did); err != nil {
+		return err
+	}
+	for p, c := range s.Seats {
+		if p != place && (did == c.Machine || did == c.Key || did == c.Signs) {
+			return fmt.Errorf("it is %s's", p)
+		}
+	}
+	return nil
+}
+
+// othersSign says whether a seat but place's goes on signing after this batch, as far as its entries so far say.
+func (s *State) othersSign(place string) bool {
+	for p, c := range s.Seats {
+		if p != place && c.Seated && !c.Leaving && !c.emptied() {
+			return true
+		}
+	}
+	return false
+}
+
+// renewed counts a new key at a round. The losses-th within a week puts the person out for the rest of that week.
+func (c *Seat) renewed(round uint64, losses int) {
+	var recent []uint64
+	for _, r := range c.Renewed {
+		if satAdd(r, WeekRounds) > round {
+			recent = append(recent, r)
+		}
+	}
+	c.Renewed = append(recent, round)
+	if len(c.Renewed) >= losses {
+		c.Lost, c.Out = true, max(c.Out, satAdd(c.Renewed[len(c.Renewed)-losses], WeekRounds))
+	}
+}
+
+// emptied says whether the seat's key stops counting with this batch, though the seat itself may have to wait.
+func (c *Seat) emptied() bool { return c.Key == "" || c.Lost }
+
+func (d *DayCount) again(round uint64) *DayCount {
+	n := DayCount{Day: round / DayRounds, Times: 1}
+	if d != nil && d.Day == n.Day {
+		n.Times += d.Times
+	}
+	return &n
+}
+
+// nextDay is the first daily boundary after a round.
+func nextDay(round uint64) uint64 { return satAdd(round-round%DayRounds, DayRounds) }
+
+func (s *State) setSeat(place string, c Seat) {
+	seats := maps.Clone(s.Seats)
+	if seats == nil {
+		seats = map[string]*Seat{}
+	}
+	seats[place] = &c
+	s.Seats = seats
+}
+
+// maySit says whom a batch may seat now: a person with a vote and a bound person key, with a machine that has a seat key,
+// who isn't out.
+func (s *State) maySit() func(place string) bool {
+	votes := map[string]bool{}
+	for id, m := range s.Members {
+		if !votes[m.Principal] && s.isVoter(id, m) {
+			votes[m.Principal] = true
+		}
+	}
+	return func(p string) bool {
+		c, b := s.Seats[p], s.People[p]
+		return c != nil && c.Key != "" && s.Round >= c.Out && b != nil && b.Key != "" && votes[p]
+	}
+}
+
+// settleSeats makes the changes of the seats that the batch brings, after everything else in it, and says whether its
+// epoch ends with it: because of them, or because its steps passed a daily boundary (day). It refuses a batch whose notes
+// say what they may not.
+func (s *State) settleSeats(n SeatNotes, stepped, day bool) (ended bool, err error) {
+	may := s.maySit()
+	gone, back := map[string]bool{}, map[string]bool{}
+	if err := s.checkNotes(n, stepped, may); err != nil {
+		return false, err
+	}
+	for _, p := range slices.Concat(n.Silent, n.Idle) {
+		gone[p] = true
+	}
+	for _, p := range n.Back {
+		back[p] = true
+	}
+	before := s.SeatHolders()
+	next := map[string]bool{}
+	for _, h := range before {
+		if may(h.Place) && !s.Seats[h.Place].Leaving && !gone[h.Place] {
+			next[h.Place] = true
+		}
+	}
+	maps.Copy(next, back)
+	keep := func() {
+		for _, h := range before {
+			next[h.Place] = true
+		}
+	}
+	noted := len(gone)+len(back) > 0
+	if len(before) > manySeats && (!stepped || s.Round < satAdd(s.Epoch.Changed, seatChangeGap)) {
+		if noted {
+			return false, fmt.Errorf("above %d seats two changes of them are %d rounds apart, and need a step", manySeats,
+				seatChangeGap)
+		}
+		keep()
+	}
+	least := 1
+	if m := s.SeatSettings().SeatsMin; s.Epoch.Most >= m {
+		least = m
+	}
+	if len(next) < min(least, len(before)) { // those who go by the log wait until others are there
+		if len(gone) > 0 {
+			return false, fmt.Errorf("the swarm goes on with no fewer than %d seats", least)
+		}
+		keep()
+	}
+
+	seats := maps.Clone(s.Seats)
+	changed, rekeyed := len(next) != len(before), false
+	for _, p := range slices.Sorted(maps.Keys(seats)) {
+		c := *seats[p]
+		was := c
+		if c.Lost && s.Round >= c.Out {
+			c.Lost = false
+		}
+		switch {
+		case next[p]:
+			c.Seated, c.Signs = true, ""
+			if !c.emptied() {
+				c.Signs = c.Key
+			}
+			if !was.Seated {
+				c.ReadyDue = false
+			}
+			rekeyed = rekeyed || c.Signs != was.Signs
+		case was.Seated:
+			c.Seated, c.Signs, c.Leaving = false, "", false
+			if slices.Contains(n.Idle, p) {
+				c.ReadyDue, c.Idled = true, c.Idled.again(s.Round)
+				if c.Idled.Times >= idlesPerDay {
+					c.Out = max(c.Out, nextDay(s.Round))
+				}
+			}
+		}
+		changed = changed || c.Seated != was.Seated
+		if !c.equal(was) {
+			seats[p] = &c
+		}
+	}
+	if !changed && !rekeyed && !day {
+		s.Seats = seats
+		return false, nil
+	}
+	e := *s.Epoch
+	e.Number, e.Most = e.Number+1, max(e.Most, len(next))
+	if changed {
+		e.Changed = s.Round
+	}
+	s.Seats, s.Epoch = seats, &e
+	return true, nil
+}
+
+func (c Seat) equal(o Seat) bool {
+	return c.Seated == o.Seated && c.Signs == o.Signs && c.Leaving == o.Leaving && c.Lost == o.Lost && c.Out == o.Out &&
+		c.ReadyDue == o.ReadyDue && c.Idled == o.Idled
+}
+
+// checkNotes refuses notes in a batch without a step, which has no time to hold them against, out of order, about someone
+// they can't be about, or that seat someone who may have no seat.
+func (s *State) checkNotes(n SeatNotes, stepped bool, may func(string) bool) error {
+	for _, l := range n.lists() {
+		if len(l) > 0 && !stepped {
+			return errors.New("a batch whose notes change the seats has a step")
+		}
+		for i, p := range l {
+			if s.Seats[p] == nil || i > 0 && l[i-1] >= p {
+				return fmt.Errorf("the notes name %s, which has no machine or is out of order", p)
+			}
+		}
+	}
+	for _, p := range slices.Concat(n.Silent, n.Idle) {
+		if !s.Seats[p].Seated || slices.Contains(n.Silent, p) && slices.Contains(n.Idle, p) {
+			return fmt.Errorf("the notes put out %s, which holds no seat or is named twice", p)
+		}
+	}
+	for _, p := range n.Back {
+		switch c := s.Seats[p]; {
+		case c.Seated || !may(p):
+			return fmt.Errorf("the notes seat %s, which has a seat or may have none now", p)
+		case c.ReadyDue && !slices.Contains(n.Ready, p):
+			return fmt.Errorf("%s lost its seat for doing none of its work, and hasn't signed that it is ready", p)
+		}
+	}
+	for _, p := range n.Ready {
+		if !slices.Contains(n.Back, p) {
+			return fmt.Errorf("the notes call %s ready, and don't seat it", p)
+		}
+	}
+	return nil
+}

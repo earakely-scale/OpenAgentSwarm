@@ -259,7 +259,8 @@ func TestReconfirmWindowMoves(t *testing.T) {
 }
 
 // Every round the state keeps is one of: an end that stepEnds moves, a draw's round, which never moves, a round
-// something happened at, or a number that is no round. A new one has to be put in its place here.
+// something happened at, the end of a wait that a stop needn't move since nobody has to act in it, or a number that is
+// no round. A new one has to be put in its place here.
 func TestEveryRoundIsPlaced(t *testing.T) {
 	moves := []string{"Task.LeaseUntil", "ClaimWindow.Close", "Draw.OpenRound", "CasePanel.Until", "Replay.UntilRound",
 		"TaskAudit.CloseRound", "Proposal.MinRound", "Proposal.MaxRound", "Challenge.CloseRound", "Upgrade.Round",
@@ -271,10 +272,13 @@ func TestEveryRoundIsPlaced(t *testing.T) {
 		"Proposal.ConflictedRound", "Proposal.HeldRound", "Proposal.OpenedAt", "Proposal.QuorumRound",
 		"RepoReset.Round", "Retraction.Round", "State.GoalChangedRound", "State.Round", "State.TermRound", "State.ClosedRound", "Day.Round",
 		"Delegation.Round", "Handoff.Round", "Person.First", "Person.Round", "PersonKey.Round", "RoleHolder.Since", "SignedVote.Round",
-		"Uncite.Round", "Verdict.Seen"}
+		"Uncite.Round", "Verdict.Seen", "Seat.Renewed", "SeatEpoch.Changed"}
+	waits := []string{"Seat.Out"}
 	others := []string{"CasePanel.Window", "ChildGovernance.AuditRate", "ChildGovernance.Auditors", "Draw.AuditRate",
-		"Draw.Weights", "EndClock.Extend", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "State.HostN"}
-	known := slices.Concat(moves, draws, past, others)
+		"Draw.Weights", "EndClock.Extend", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "State.HostN",
+		"DayCount.Day", "Seat.Number", "Seat.Used", "SeatEpoch.Number", "SeatSettings.AwayAfter", "SeatSettings.DropAfter",
+		"SeatSettings.RestartAfter"}
+	known := slices.Concat(moves, draws, past, waits, others)
 	seen, found := map[reflect.Type]bool{}, map[string]bool{}
 	var walk func(reflect.Type)
 	walk = func(ty reflect.Type) {

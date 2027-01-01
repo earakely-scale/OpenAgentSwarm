@@ -31,12 +31,12 @@ type LoggedEntry struct {
 }
 
 // Batch is what the state needs of a batch: its entries in order; its steps, ascending, the last of them the clock's new
-// round; how many seats sign in its epoch; and whether closing waits because a ballot owed to it didn't fit. Ends is the
+// round; what its notes say of the seats; and whether closing waits because a ballot owed to it didn't fit. Ends is the
 // most different ends it closes, when that is fewer than maxEnds because closing them takes the members too long.
 type Batch struct {
 	Entries  []LoggedEntry
 	Steps    []SignedRound
-	Seats    int
+	Notes    SeatNotes
 	Unclosed bool
 	Ends     int
 }
@@ -47,11 +47,13 @@ type Outcome struct {
 	Refused error
 }
 
-// BatchResult is what a batch did: each entry's outcome, what closed after them, and what the steps did.
+// BatchResult is what a batch did: each entry's outcome, what closed after them, what the steps did, and whether its
+// epoch ends with it.
 type BatchResult struct {
 	Entries []Outcome
 	Closed  Effect
 	Stepped Effect
+	Ended   bool
 }
 
 // Day is the newest daily boundary the clock has passed, with its round's randomness in hex. It is replaced, never
@@ -91,9 +93,11 @@ func (s *State) past(end uint64) bool {
 
 // holdByMembers turns a state that a host's log left into one that batches go on from, at consensus.start: every end
 // the clock has reached was closed by its tick, and a draw keeps its next round, but those after it, and those still to
-// be set, are set one at a time from here on.
-func (s *State) holdByMembers() {
+// be set, are set one at a time from here on. The places in seats hold the first epoch's.
+func (s *State) holdByMembers(seats map[string]*Seat) {
 	s.MemberHeld, s.ClosedRound = true, s.Round
+	s.Seats, s.Epoch = seats, &SeatEpoch{Number: 1, Changed: s.Round}
+	s.Epoch.Most = len(s.SeatHolders())
 	for _, t := range s.Tasks {
 		if d := t.Draw; t.Status == "submitted" && d != nil && d.Made < len(d.Rounds) {
 			s.touchTask(t)
@@ -138,6 +142,9 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 			err = errors.Join(err, s.UndoBatches(1))
 		}
 	}()
+	s.keyGone = b.Notes.KeyGone
+	defer func() { s.keyGone = nil }()
+	day := s.Day
 	for i, e := range b.Entries {
 		eff, refused, err := s.ApplyLogged(index, e.ID, e.Message)
 		if err != nil {
@@ -159,7 +166,7 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	s.takeEffects(&res.Closed)
 	if len(b.Steps) > 0 {
 		s.begin()
-		if err := s.step(b.Steps, b.Seats); err != nil {
+		if err := s.step(b.Steps); err != nil {
 			s.rollback()
 			return res, err
 		}
@@ -168,6 +175,12 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 		res.Stepped.Kind = "clock.step"
 		s.takeEffects(&res.Stepped)
 	}
+	s.begin()
+	if res.Ended, err = s.settleSeats(b.Notes, len(b.Steps) > 0, s.Day != day); err != nil {
+		s.rollback()
+		return res, err
+	}
+	s.commit()
 	return res, nil
 }
 
@@ -383,8 +396,8 @@ func (s *State) StepRounds(now uint64) []uint64 {
 	return slices.Compact(out)
 }
 
-// step moves the clock to the last of steps, in an epoch of that many seats.
-func (s *State) step(steps []SignedRound, seats int) error {
+// step moves the clock to the last of steps.
+func (s *State) step(steps []SignedRound) error {
 	last, now := s.Round, steps[len(steps)-1].Round
 	if now <= last {
 		return fmt.Errorf("a step to round %d doesn't move the clock on from %d", now, last)
@@ -401,11 +414,11 @@ func (s *State) step(steps []SignedRound, seats int) error {
 			return err
 		}
 	}
-	faulty := max(0, seats-1) / 3
+	faulty := faultyOf(len(s.SeatHolders()))
 	s.Round = now
 	s.stepEnds(last, now, faulty)
 	// What waits has been fixed by an entry before this step; what this step's draws open waits for the next.
-	s.setRounds(uint64(max(minDrawDelay, 20+5*faulty)))
+	s.setRounds(drawDelay(faulty))
 	for i, g := range steps {
 		s.drawAt(g.Round, random[i])
 		if g.Round%DayRounds == 0 {
