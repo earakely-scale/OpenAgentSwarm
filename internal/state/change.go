@@ -179,13 +179,19 @@ func (s *State) begin() {
 	s.undo = &undo{fields: *s, saved: map[any]bool{}}
 }
 
-// commit keeps the entry's changes.
-func (s *State) commit() { s.undo = nil }
+// commit keeps the entry's changes, and hands its undo log to the open batch, if there is one (batches.go).
+func (s *State) commit() {
+	if n := len(s.batches); n > 0 && s.undo != nil {
+		s.batches[n-1].fold(s.undo)
+	}
+	s.undo = nil
+}
 
 // rollback puts back the state's fields and every object the entry changed, and deletes what it added, marking each
 // for Root to encode again.
-func (s *State) rollback() {
-	u := s.undo
+func (s *State) rollback() { s.restore(s.undo) }
+
+func (s *State) restore(u *undo) {
 	*s = u.fields // the maps are the same maps; the slices and pointers are the ones the state had
 	for _, x := range u.members {
 		if x.added {
