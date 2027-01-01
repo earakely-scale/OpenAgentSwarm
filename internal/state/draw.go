@@ -81,6 +81,9 @@ type Draw struct {
 	Verdicts   []Verdict `json:"verdicts,omitempty"`
 	AuditRate  uint64    `json:"audit_rate,omitempty"`
 	Withheld   []string  `json:"withheld,omitempty"`
+	// Next says, where the members hold the log, that one more draw waits for the step that sets its round: there each is
+	// set only once it is needed, and OpenRound is when the last one drawn has had its time.
+	Next bool `json:"next,omitempty"`
 }
 
 // Pending is the round of the next draw still to be made, if any.
@@ -129,7 +132,7 @@ func (s *State) checkSeenRound(round uint64, sig string) error {
 
 // Unscheduled reports whether a draw waits for the tick that fixes its rounds.
 func (d *Draw) Unscheduled() bool {
-	return d != nil && d.Rounds == nil
+	return d != nil && (d.Rounds == nil || d.Next)
 }
 
 // scheduleDraws fixes the rounds of every draw still waiting for them, from the round a rules-4 tick just moved to, or
@@ -386,12 +389,15 @@ func (s *State) drawRefusal(t *Task, id string) error {
 			return s.stageRefusal(t, id)
 		}
 	}
+	if slices.Contains(d.Drawn, id) {
+		return nil
+	}
 	if d.Unscheduled() {
 		return fmt.Errorf("the reviewer of %s's submission is drawn from the %d voters who could review it when it "+
 			"was submitted, at rounds the swarm's next tick fixes, and until then no one reviews it (rules 4 draws "+
 			"reviewers so that no one picks whose work they review)", t.ID, len(d.Candidates))
 	}
-	if s.Round >= d.OpenRound || slices.Contains(d.Drawn, id) {
+	if _, pending := d.Pending(); s.reached(d.OpenRound) && !(pending && s.byMembers()) {
 		return nil
 	}
 	var b strings.Builder

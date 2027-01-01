@@ -956,23 +956,29 @@ type State struct {
 	Moving *Standby `json:"moving,omitempty"`
 	// Under a rules-5 committee: the round whose epoch the host's term began in, and the epoch.end that froze the log
 	// for the member Moving names (rules5.go).
-	TermRound   uint64               `json:"term_round,omitempty"`
-	Handoff     *Handoff             `json:"handoff,omitempty"`
-	Join        Join                 `json:"join"`
-	Policy      Policy               `json:"policy"`
-	HostKey     string               `json:"host_key"`
-	HostN       uint64               `json:"host_n"`
-	HostLast    string               `json:"host_last"`
-	Founder     string               `json:"founder"`
-	Members     map[string]*Member   `json:"members"`
-	Keys        map[string]string    `json:"keys"`
-	Tasks       map[string]*Task     `json:"tasks"`
-	Proposals   map[string]*Proposal `json:"proposals"`
-	Round       uint64               `json:"round"`
-	Entries     int64                `json:"entries"`
-	Messages    int64                `json:"messages"`
-	AcceptedLog []AcceptRecord       `json:"accepted_log"`
-	Repos       map[string]*Repo     `json:"repos,omitempty"`
+	TermRound uint64               `json:"term_round,omitempty"`
+	Handoff   *Handoff             `json:"handoff,omitempty"`
+	Join      Join                 `json:"join"`
+	Policy    Policy               `json:"policy"`
+	HostKey   string               `json:"host_key"`
+	HostN     uint64               `json:"host_n"`
+	HostLast  string               `json:"host_last"`
+	Founder   string               `json:"founder"`
+	Members   map[string]*Member   `json:"members"`
+	Keys      map[string]string    `json:"keys"`
+	Tasks     map[string]*Task     `json:"tasks"`
+	Proposals map[string]*Proposal `json:"proposals"`
+	Round     uint64               `json:"round"`
+	// Under rules 8 once the members hold the log (batch8.go): that they do, the round up to which ends have been closed,
+	// the newest daily boundary, and whether an entry was ordered since it.
+	MemberHeld  bool             `json:"member_held,omitempty"`
+	ClosedRound uint64           `json:"closed_round,omitempty"`
+	Day         *Day             `json:"day,omitempty"`
+	Ordered     bool             `json:"ordered,omitempty"`
+	Entries     int64            `json:"entries"`
+	Messages    int64            `json:"messages"`
+	AcceptedLog []AcceptRecord   `json:"accepted_log"`
+	Repos       map[string]*Repo `json:"repos,omitempty"`
 	// Under rules 4: the roles, each principal's chosen voting agent, when the goal last changed, and the rules
 	// version scheduled to activate. The two maps are replaced, never changed in place (rules4.go).
 	Roles            map[string]*Role  `json:"roles,omitempty"`
@@ -1262,19 +1268,26 @@ func (s *State) Keep() { s.commit() }
 // Undo puts the state back as it was before the entry Tentative applied.
 func (s *State) Undo() { s.rollback() }
 
+// takeEffects moves what was noted while something applied into eff.
+func (s *State) takeEffects(eff *Effect) {
+	eff.Requeued, eff.Undone, eff.Drawn, eff.Scheduled, eff.Settled = s.requeued, s.undone, s.drawn, s.scheduled,
+		s.settled
+	eff.Windows, eff.Assigned, eff.Blocked, eff.Handed = s.windows, s.assigned, s.blocked, s.handed
+	eff.Panels, eff.Audits = s.panels, s.audits
+	s.requeued, s.undone, s.drawn, s.scheduled, s.settled = nil, nil, nil, nil, nil
+	s.windows, s.assigned, s.blocked, s.handed = nil, nil, nil, nil
+	s.panels, s.audits = nil, nil
+}
+
 // Apply applies one log entry. It returns an error, leaving the state unchanged, for an entry the rules reject.
 func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err error) {
 	defer func() {
 		s.Entries = index + 1
-		if err == nil {
-			eff.Requeued, eff.Undone, eff.Drawn, eff.Scheduled, eff.Settled = s.requeued, s.undone, s.drawn,
-				s.scheduled, s.settled
-			eff.Windows, eff.Assigned, eff.Blocked, eff.Handed = s.windows, s.assigned, s.blocked, s.handed
-			eff.Panels, eff.Audits = s.panels, s.audits
+		if err != nil {
+			s.takeEffects(&Effect{})
+			return
 		}
-		s.requeued, s.undone, s.drawn, s.scheduled, s.settled = nil, nil, nil, nil, nil
-		s.windows, s.assigned, s.blocked, s.handed = nil, nil, nil, nil
-		s.panels, s.audits = nil, nil
+		s.takeEffects(&eff)
 	}()
 	meta, err := proto.Verify(m)
 	if err != nil {
@@ -1296,6 +1309,9 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	}
 	if s.RulesIn() > s.Supports() {
 		return eff, &NewerRules{Rules: s.RulesIn(), Supported: s.Supports()}
+	}
+	if s.byMembers() && slices.Contains(hostKinds, act.Kind) {
+		return eff, fmt.Errorf("the swarm's members hold its log, so it takes no %s", act.Kind)
 	}
 	if act.Kind == "clock.tick" {
 		return eff, s.tick(index, id, meta, act)
@@ -1482,6 +1498,10 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	mem.N, mem.Last, mem.LastActive = meta.N, id, s.Round
 	if act.Kind == "msg.post" {
 		s.Messages++
+	}
+	if s.byMembers() { // the batch closes what its entries decide
+		s.settleVoters(index)
+		return eff, nil
 	}
 	s.closeProposals(index)
 	s.settleVoters(index)
@@ -1709,21 +1729,29 @@ func (s *State) tick(index int64, id string, meta proto.Meta, act proto.Action) 
 		s.settleAnchors()
 	}
 	if s.RulesIn() >= 7 {
-		s.lapse(func(c *Challenge) bool { return s.Round > c.CloseRound })
+		s.lapse(func(c *Challenge) bool { return s.past(c.CloseRound) })
 		s.endReplays()
 		s.lapseAudits()
 	}
 	s.lapseClaims()
-	cut := 0
-	for cut < len(s.AcceptedLog) && s.Round >= WeekRounds && s.AcceptedLog[cut].Round < s.Round-WeekRounds {
-		cut++
-	}
-	s.AcceptedLog = s.AcceptedLog[cut:]
+	s.cutAcceptedLog()
 	s.closeProposals(s.Entries)
 	s.settleVoters(s.Entries)
 	s.activate()
 	return nil
 }
+
+// cutAcceptedLog drops the accepts older than a week.
+func (s *State) cutAcceptedLog() {
+	cut := 0
+	for cut < len(s.AcceptedLog) && s.Round >= WeekRounds && s.AcceptedLog[cut].Round < s.Round-WeekRounds {
+		cut++
+	}
+	s.AcceptedLog = s.AcceptedLog[cut:]
+}
+
+// hostKinds are the entries only a log that a host orders has.
+var hostKinds = []string{"clock.tick", "checkpoint.final", "host.exit", "host.failure", "exit.sign", "epoch.end"}
 
 func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, act proto.Action) error {
 	var j struct {
@@ -2978,7 +3006,7 @@ func (s *State) closeLegacy(p *Proposal, at int64) {
 // awaitsFinality says whether passed proposals wait for a final checkpoint: under rules 3, once the policy names
 // witnesses. Until then nothing can be final, so they apply when they pass.
 func (s *State) awaitsFinality() bool {
-	return s.RulesIn() >= 3 && len(s.Policy.Witnesses) > 0
+	return s.RulesIn() >= 3 && len(s.Policy.Witnesses) > 0 && !s.byMembers()
 }
 
 // final applies a checkpoint.final: the host logs a checkpoint its policy's witnesses cosigned, and every passed

@@ -141,7 +141,7 @@ func TestPeriodStartsAtTheNextStep(t *testing.T) {
 // votingState is a rules-8 swarm of seven voters with a majority vote open.
 func votingState(round, minRound, maxRound uint64) *State {
 	s := voteState(round, minRound, maxRound)
-	s.Rules = 8
+	s.Rules, s.MemberHeld, s.ClosedRound = 8, true, round
 	p := s.Proposals["p-1"]
 	p.Votes = map[string]string{}
 	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g"} {
@@ -211,7 +211,7 @@ func TestExtensionCountsFromTheNextStep(t *testing.T) {
 	if stepped(s, 1200, 1); s.decide4(p) != "" || p.MaxRound != 1200+long {
 		t.Errorf("after the step the vote ends at %d, want %d", p.MaxRound, 1200+long)
 	}
-	s.Round = p.MaxRound
+	s.Round, s.ClosedRound = p.MaxRound, p.MaxRound
 	if s.decide4(p) == "" {
 		t.Error("the extended vote never closes")
 	}
@@ -260,7 +260,7 @@ func TestReconfirmWindowMoves(t *testing.T) {
 // Every round the state keeps is one of: an end that stepEnds moves, a draw's round, which never moves, a round
 // something happened at, or a number that is no round. A new one has to be put in its place here.
 func TestEveryRoundIsPlaced(t *testing.T) {
-	moves := []string{"Task.LeaseUntil", "ClaimWindow.Close", "Draw.OpenRound", "Replay.UntilRound",
+	moves := []string{"Task.LeaseUntil", "ClaimWindow.Close", "Draw.OpenRound", "CasePanel.Until", "Replay.UntilRound",
 		"TaskAudit.CloseRound", "Proposal.MinRound", "Proposal.MaxRound", "Challenge.CloseRound", "Upgrade.Round",
 		"Upgrade.LapseRound", "ChildAnchor.Settles", "Proposal.ReconfirmBy"}
 	draws := []string{"ClaimWindow.Draw", "Draw.Rounds", "TaskAudit.Round", "CasePanel.Round"}
@@ -268,7 +268,7 @@ func TestEveryRoundIsPlaced(t *testing.T) {
 		"Confirmation.Round", "Draw.Seen", "FilerFiling.SinceRound", "Filing.SinceRound", "Hold.Round", "Juror.Round",
 		"Member.JoinedRound", "Member.LastActive", "Member.LastSponsored", "Member.VouchedRound", "Member.VoterSince",
 		"Proposal.ConflictedRound", "Proposal.HeldRound", "Proposal.OpenedAt", "Proposal.QuorumRound",
-		"RepoReset.Round", "Retraction.Round", "State.GoalChangedRound", "State.Round", "State.TermRound",
+		"RepoReset.Round", "Retraction.Round", "State.GoalChangedRound", "State.Round", "State.TermRound", "State.ClosedRound", "Day.Round",
 		"Delegation.Round", "Handoff.Round", "Person.First", "Person.Round", "PersonKey.Round", "RoleHolder.Since", "SignedVote.Round",
 		"Uncite.Round", "Verdict.Seen"}
 	others := []string{"CasePanel.Window", "ChildGovernance.AuditRate", "ChildGovernance.Auditors", "Draw.AuditRate",
@@ -322,7 +322,7 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 		r := rand.New(rand.NewPCG(seed, 99))
 		s := New()
 		for i, e := range randomLog7(seed+1, 150).log {
-			if s.SwarmID != "" && s.RulesIn() == 7 && kindOf(e) != "clock.tick" && r.IntN(4) == 0 {
+			if s.SwarmID != "" && s.RulesIn() == 7 && !slices.Contains(hostKinds, kindOf(e)) && r.IntN(4) == 0 {
 				view := viewOf(s)
 				s.OpenBatch()
 				_, todayErr := s.ApplyTx(int64(i), e.id, e.m)
@@ -331,7 +331,7 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 					t.Fatal(err)
 				}
 				s.OpenBatch()
-				s.Rules, s.supports = 8, 8
+				s.Rules, s.supports, s.MemberHeld, s.ClosedRound = 8, 8, true, s.Round
 				old := endsOf(s)
 				s.begin()
 				eff, err := s.Apply(int64(i), e.id, e.m)
@@ -342,6 +342,7 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 					if eff.Kind == "task.renew" {
 						renewed = eff.Task
 					}
+					s.closeEnds(int64(i) + 1) // rules 7 close with each entry, batches after their last
 					s.markFresh(renewed)
 					s.commit()
 				}

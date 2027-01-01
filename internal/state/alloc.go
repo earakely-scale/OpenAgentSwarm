@@ -71,6 +71,19 @@ func (w *ClaimWindow) Unscheduled() bool { return w != nil && w.Close == 0 }
 // Takes reports whether the window still takes contests at round: until its close.
 func (w *ClaimWindow) Takes(round uint64) bool { return w != nil && (w.Close == 0 || round < w.Close) }
 
+// windowTakes is w.Takes now.
+func (s *State) windowTakes(w *ClaimWindow) bool {
+	return w != nil && (w.Close == 0 || !s.reached(w.Close))
+}
+
+// drawRound words a draw's round, which in batches the step after the window closed sets.
+func drawRound(round uint64) string {
+	if round == 0 {
+		return "a round the clock's next step sets"
+	}
+	return fmt.Sprintf("round %d", round)
+}
+
 // Pending is the round of the window's next forced tick at round: its close before it, then its draw.
 func (w *ClaimWindow) Pending(round uint64) uint64 {
 	if round < w.Close {
@@ -147,14 +160,14 @@ func (s *State) claim5(index int64, mem *Member, t *Task) error {
 		return fmt.Errorf("a retraction took back your principal's work on %s, so another principal does it", t.ID)
 	}
 	s.touchTask(t)
-	if t.Status == "claimed" && t.LeaseUntil < s.Round {
+	if t.Status == "claimed" && s.past(t.LeaseUntil) {
 		t.Status, t.Claimant, t.Claim, t.LeaseUntil, t.Window, t.RunnersUp = "open", "", 0, 0, nil, nil
 	}
-	contest := t.Status == "claimed" && t.Window.Takes(s.Round)
+	contest := t.Status == "claimed" && s.windowTakes(t.Window)
 	if t.Status != "open" && !contest {
 		if t.Status == "claimed" && t.Window != nil {
-			return fmt.Errorf("task %s's claim window closed at round %d; a draw at round %d settles who of its %d "+
-				"bidders holds it", t.ID, t.Window.Close, t.Window.Draw, len(t.Window.Bids))
+			return fmt.Errorf("task %s's claim window closed at round %d; a draw at %s settles who of its %d "+
+				"bidders holds it", t.ID, t.Window.Close, drawRound(t.Window.Draw), len(t.Window.Bids))
 		}
 		return fmt.Errorf("task %s is %s", t.ID, t.Status)
 	}
@@ -274,7 +287,7 @@ func (s *State) lapseClaims() {
 	var handOn []*Task
 	lapsed := map[string]bool{}
 	for _, t := range s.Tasks {
-		if t.Status != "claimed" || t.LeaseUntil >= s.Round {
+		if t.Status != "claimed" || !s.past(t.LeaseUntil) {
 			continue
 		}
 		lapsed[t.Claimant] = true
@@ -311,12 +324,12 @@ func (s *State) submitRefusal5(t *Task) error {
 			return fmt.Errorf("task %s's claim may be contested until the claim window the swarm's next tick opens "+
 				"closes: submit after it", t.ID)
 		}
-		if w.Takes(s.Round) {
+		if s.windowTakes(w) {
 			return fmt.Errorf("task %s's claim may be contested until round %d (the swarm is at round %d): submit "+
 				"after it", t.ID, w.Close, s.Round)
 		}
-		return fmt.Errorf("task %s's claim is contested, and a draw at round %d settles who holds it: submit after it "+
-			"if it's yours", t.ID, w.Draw)
+		return fmt.Errorf("task %s's claim is contested, and a draw at %s settles who holds it: submit after it "+
+			"if it's yours", t.ID, drawRound(w.Draw))
 	}
 	return s.needsRefusal(t, "submitted")
 }
@@ -365,17 +378,22 @@ func (s *State) settleWindows(sig string) bool {
 			continue
 		}
 		rnd, _ := TickRandomness(sig) // the tick's beacon signature verified
-		order := ClaimOrder(rnd, t.ID, w.Bids, s.vouchedBidder())
-		s.touchTask(t)
-		t.Claimant, t.Claim, t.LeaseUntil, t.Window = order[0].Member, order[0].Entry,
-			s.addRounds(s.Round, s.Policy.Lease), nil
-		if len(order) > 1 { // a bid may withdraw between the close and the draw
-			t.RunnersUp = order[1:]
-		}
+		s.drawWindow(t, rnd)
 		s.assigned = append(s.assigned, t.ID)
 	}
 	slices.Sort(s.assigned)
 	return forced
+}
+
+// drawWindow settles who holds t's contested claim, from its draw round's randomness.
+func (s *State) drawWindow(t *Task, rnd [32]byte) {
+	order := ClaimOrder(rnd, t.ID, t.Window.Bids, s.vouchedBidder())
+	s.touchTask(t)
+	t.Claimant, t.Claim, t.LeaseUntil, t.Window = order[0].Member, order[0].Entry,
+		s.addRounds(s.Round, s.Policy.Lease), nil
+	if len(order) > 1 { // a bid may withdraw between the close and the draw
+		t.RunnersUp = order[1:]
+	}
 }
 
 // DrawClaim is the bid a contested claim goes to without vouching, from its draw round's randomness: the first of

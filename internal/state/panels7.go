@@ -31,6 +31,9 @@ type CasePanel struct {
 	Window     uint64   `json:"window_rounds,omitempty"`
 	Drawn      []string `json:"drawn,omitempty"`
 	Passed     []string `json:"passed,omitempty"`
+	// Until is, where the members hold the log, when the members last drawn have had their time. Each draw's round is set
+	// only once it is needed there, and Round is the last one set.
+	Until uint64 `json:"until_round,omitempty"`
 }
 
 // Filing is filings/<type>/<subject>: the round of the last dismissal of a case of that type about that subject and
@@ -131,6 +134,9 @@ func (s *State) panelDue(p *Proposal, after uint64) (uint64, bool) {
 	c := p.Panel
 	if p.Status != "open" || c == nil || c.Round == 0 {
 		return 0, false
+	}
+	if s.byMembers() {
+		return c.Round, c.Until == 0
 	}
 	r := c.Round
 	if after >= r {

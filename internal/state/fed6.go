@@ -793,7 +793,7 @@ func (s *State) settleAnchors() {
 			continue
 		}
 		n := 0
-		for n < len(old.Pending) && old.Pending[n].Settles <= s.Round {
+		for n < len(old.Pending) && s.reached(old.Pending[n].Settles) {
 			n++
 		}
 		if n == 0 {

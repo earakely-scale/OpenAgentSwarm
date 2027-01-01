@@ -241,14 +241,14 @@ func (c peopleCount) passMax() bool   { return c.nMax > 0 && 3*c.yes >= 2*c.nMax
 func (s *State) decide7(p *Proposal) string {
 	c := p.countPeople()
 	switch {
-	case s.Round >= p.MaxRound && !p.extending():
+	case s.reached(p.MaxRound) && !p.extending():
 		if c.passMax() {
 			return "pass"
 		}
 		return "fail"
-	case s.Round >= p.MinRound && c.passEarly():
+	case s.reached(p.MinRound) && c.passEarly():
 		return "pass"
-	case s.Round >= p.MinRound && c.failEarly():
+	case s.reached(p.MinRound) && c.failEarly():
 		return "fail"
 	}
 	return ""

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Under rules 8 no host keeps the clock going, so a swarm can stand still while its members sleep. Two rules keep that
+// Under rules 8, once the members hold the log, no host keeps the clock going, so a swarm can stand still while its members sleep. Two rules keep that
 // from using up the time people have to act:
 //   - a period starts at the first step of the clock after the entry that opens it, never at an older one;
 //   - when a step shows that the swarm was stopped, every open period keeps what was left of it at the last step.
@@ -34,7 +34,7 @@ type EndClock struct {
 // they count from the next step, and until it the vote doesn't close for having reached its end.
 func (s *State) extend(p *Proposal, rounds uint64) {
 	p.QuorumRound = s.Round
-	if s.RulesIn() >= 8 {
+	if s.byMembers() {
 		c := EndClock{}
 		if p.Clock != nil {
 			c = *p.Clock
@@ -53,7 +53,7 @@ func (p *Proposal) extending() bool { return p.Clock != nil && p.Clock.Extend > 
 // conflicted notes the round p ended conflicted, and under rules 8 until when a re-confirm may open.
 func (s *State) conflicted(p *Proposal) {
 	p.ConflictedRound = s.Round
-	if s.RulesIn() >= 8 {
+	if s.byMembers() {
 		p.ReconfirmBy = satAdd(s.Round, s.reconfirmRounds())
 	}
 }
@@ -113,7 +113,7 @@ func (s *State) taskEnds(t *Task) timed {
 		c.Window = &w
 		x.ends = append(x.ends, end{"window", &w.Close, ""})
 	}
-	if c.Status == "submitted" && c.Draw != nil && !c.Draw.Unscheduled() {
+	if c.Status == "submitted" && c.Draw != nil && !c.Draw.Unscheduled() && c.Draw.Made == len(c.Draw.Rounds) {
 		d := *c.Draw
 		c.Draw = &d
 		x.ends = append(x.ends, end{"review", &d.OpenRound, string(rune('0' + d.Stage))})
@@ -138,6 +138,11 @@ func (s *State) proposalEnds(p *Proposal) timed {
 	x := timed{id: "proposals/" + p.ID, clock: &c.Clock, quorum: &c.QuorumRound, put: func() { s.touchProposal(p); *p = c }}
 	if c.Rule != "" && (c.Status == "open" || c.objectable()) {
 		x.ends = []end{{"min", &c.MinRound, ""}, {"max", &c.MaxRound, ""}}
+	}
+	if c.Status == "open" && c.Panel != nil && c.Panel.Until != 0 {
+		n := *c.Panel
+		c.Panel = &n
+		x.ends = append(x.ends, end{"panel", &n.Until, ""})
 	}
 	if c.Status == "conflicted" && c.ReconfirmedBy == "" && c.ReconfirmBy != 0 {
 		x.ends = []end{{"reconfirm", &c.ReconfirmBy, ""}}

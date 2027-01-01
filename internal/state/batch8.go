@@ -1,0 +1,491 @@
+package state
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+)
+
+// Under rules 8 a swarm's members hold its log themselves from its consensus.start on. What the state then applies is a
+// batch: its entries first, each of which may have no effect; then whatever the steps of earlier batches brought to its
+// end closes, so an entry that was on its way when an end came still counts; then the batch's own steps of the clock,
+// which move ends, make the draws whose rounds have come and set the rounds of those that wait. Until consensus.start a
+// host orders the log, and its ticks work as under rules 7.
+
+// SignedRound is a round of the swarm's beacon with its signature, in hex.
+type SignedRound struct {
+	Round     uint64 `json:"round"`
+	Signature string `json:"signature"`
+}
+
+// LoggedEntry is an entry of a batch, with its message id.
+type LoggedEntry struct {
+	ID      string
+	Message proto.Message
+}
+
+// Batch is what the state needs of a batch: its entries in order; its steps, ascending, the last of them the clock's new
+// round; how many seats sign in its epoch; and whether closing waits because a ballot owed to it didn't fit.
+type Batch struct {
+	Entries  []LoggedEntry
+	Steps    []SignedRound
+	Seats    int
+	Unclosed bool
+}
+
+// Outcome is what one entry of a batch did: its effect, and why it had none, if so.
+type Outcome struct {
+	Effect  Effect
+	Refused error
+}
+
+// BatchResult is what a batch did: each entry's outcome, what closed after them, and what the steps did.
+type BatchResult struct {
+	Entries []Outcome
+	Closed  Effect
+	Stepped Effect
+}
+
+// Day is the newest daily boundary the clock has passed, with its round's randomness in hex. It is replaced, never
+// changed in place.
+type Day struct {
+	Round      uint64 `json:"round"`
+	Randomness string `json:"randomness"`
+}
+
+// minDrawDelay is the least a draw's round is ahead of the step that sets it.
+const minDrawDelay = 60
+
+// byMembers says whether the swarm's members order its log in batches, rather than a host entry by entry.
+func (s *State) byMembers() bool { return s.MemberHeld && s.RulesIn() >= 8 }
+
+// reached says whether the end at a round has come, for an entry or for what closes. In batches that is once the close
+// has got to it, which is later than the clock: the entries of the batch after the step that passed it still come before.
+func (s *State) reached(end uint64) bool {
+	if s.byMembers() {
+		return s.ClosedRound >= end
+	}
+	return s.Round >= end
+}
+
+// past is reached for an end whose own round still counts as in time under a host's ticks. In batches every end is
+// reached at its round.
+func (s *State) past(end uint64) bool {
+	if s.byMembers() {
+		return s.ClosedRound >= end
+	}
+	return s.Round > end
+}
+
+// holdByMembers turns a state that a host's log left into one that batches go on from, at consensus.start: every end
+// the clock has reached was closed by its tick, and a draw keeps its next round, but those after it, and those still to
+// be set, are set one at a time from here on.
+func (s *State) holdByMembers() {
+	s.MemberHeld, s.ClosedRound = true, s.Round
+	for _, t := range s.Tasks {
+		if d := t.Draw; t.Status == "submitted" && d != nil && d.Made < len(d.Rounds) {
+			s.touchTask(t)
+			nd := *d
+			if d.Made == 0 {
+				nd.Rounds, nd.OpenRound = d.Rounds[:1:1], 0
+			} else {
+				nd.Rounds, nd.OpenRound = d.Rounds[:d.Made:d.Made], d.Rounds[d.Made]
+			}
+			t.Draw = &nd
+		}
+		if w := t.Window; w != nil && w.Close > s.Round {
+			s.touchTask(t)
+			nw := *w
+			nw.Draw = 0
+			t.Window = &nw
+		}
+	}
+	for _, p := range s.Proposals {
+		if c := p.Panel; p.Status == "open" && c != nil && c.Round != 0 && c.Round <= s.Round {
+			s.touchProposal(p)
+			nc := *c
+			nc.Until = satAdd(s.Round-(s.Round-c.Round)%c.Window, c.Window)
+			p.Panel = &nc
+		}
+	}
+}
+
+// ApplyBatch applies a batch whose first entry or step has log index index. A batch the rules don't allow returns an
+// error and leaves the state as it was; one they do stays open, for UndoBatches or SettleBatches.
+func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
+	if !s.byMembers() {
+		return res, errors.New("the swarm's members don't hold its log, so it has no batches")
+	}
+	s.OpenBatch()
+	defer func() {
+		if err != nil {
+			res = BatchResult{}
+			err = errors.Join(err, s.UndoBatches(1))
+		}
+	}()
+	for i, e := range b.Entries {
+		eff, refused, err := s.ApplyLogged(index, e.ID, e.Message)
+		if err != nil {
+			return res, fmt.Errorf("entry %d of the batch can't be logged: %w", i, err)
+		}
+		res.Entries = append(res.Entries, Outcome{Effect: eff, Refused: refused})
+		index++
+	}
+	if len(b.Entries) > 0 && !s.Ordered {
+		s.Ordered = true
+	}
+	if !b.Unclosed {
+		s.begin()
+		s.closeEnds(index)
+		s.markFresh("")
+		s.commit()
+		s.takeEffects(&res.Closed)
+	}
+	if len(b.Steps) > 0 {
+		s.begin()
+		if err := s.step(b.Steps, b.Seats); err != nil {
+			s.rollback()
+			return res, err
+		}
+		s.Entries = index + int64(len(b.Steps))
+		s.commit()
+		res.Stepped.Kind = "clock.step"
+		s.takeEffects(&res.Stepped)
+	}
+	return res, nil
+}
+
+// closeEnds closes what the steps before this batch brought to its end, in the order of the ends, and then whatever
+// this batch's entries decided early. What a close opens starts at the next step.
+func (s *State) closeEnds(at int64) {
+	for _, p := range s.released(math.MaxInt64) { // passed under the host, and final with its log
+		s.applyProposal(p)
+	}
+	for {
+		end, ok := s.nextEnd()
+		if !ok {
+			break
+		}
+		s.ClosedRound = end
+		s.closeWindows()
+		s.closeReviews()
+		s.lapseStages()
+		s.settleAnchors()
+		s.lapse(func(c *Challenge) bool { return s.past(c.CloseRound) })
+		s.endReplays()
+		s.lapseAudits()
+		s.lapseClaims()
+		s.closeProposals(at)
+	}
+	s.ClosedRound = s.Round
+	s.redrawPanels()
+	s.closeProposals(at)
+	s.settleVoters(at)
+	s.activate()
+}
+
+// nextEnd is the earliest end that the clock has reached and no close has.
+func (s *State) nextEnd() (end uint64, ok bool) {
+	for _, x := range s.timed() {
+		for _, e := range x.ends {
+			if *e.at > s.ClosedRound && *e.at <= s.Round && (!ok || *e.at < end) {
+				end, ok = *e.at, true
+			}
+		}
+	}
+	return end, ok
+}
+
+// CloseDue says whether an end waits for a batch that closes it.
+func (s *State) CloseDue() bool {
+	_, ok := s.nextEnd()
+	return ok
+}
+
+// closeWindows closes each claim window at its end: with one bid its claim stands, and with more a draw waits for the
+// step that sets its round.
+func (s *State) closeWindows() {
+	for _, t := range s.Tasks { // each task's change depends only on itself
+		if w := t.Window; w != nil && w.Close == s.ClosedRound && w.Draw == 0 && len(w.Bids) == 1 {
+			s.touchTask(t)
+			t.Window = nil
+		}
+	}
+}
+
+// closeReviews has one more reviewer drawn for each submission whose last one's time is up, while the policy's draws
+// and the candidates allow. Without one a review opens to everyone, and an audit moves on (lapseStages).
+func (s *State) closeReviews() {
+	_, _, draws := s.reviewPolicy()
+	for _, t := range s.Tasks { // each task's change depends only on itself
+		d := t.Draw
+		if t.Status != "submitted" || d == nil || d.Stage == 2 || d.Unscheduled() || d.OpenRound != s.ClosedRound ||
+			s.waits(t) || uint64(d.Made) >= draws {
+			continue
+		}
+		if out := s.out(d); !slices.ContainsFunc(d.Candidates, func(c string) bool { return !slices.Contains(out, c) }) {
+			continue
+		}
+		s.touchTask(t)
+		nd := *d
+		nd.Next, nd.OpenRound = true, 0
+		t.Draw = &nd
+	}
+}
+
+// redrawPanels has the empty seats of each case's panel drawn again once the time of the last draw is up, and has no
+// draw wait for a panel that has no seat to fill or no one to fill it.
+func (s *State) redrawPanels() {
+	for _, p := range s.Proposals { // each case's change depends only on itself
+		c := p.Panel
+		if p.Status != "open" || c == nil || c.Until == 0 || !s.reached(c.Until) || !s.panelWants(p) {
+			continue
+		}
+		s.touchProposal(p)
+		nc := *c
+		nc.Round, nc.Until = 0, 0
+		p.Panel = &nc
+	}
+}
+
+// panelWants says whether a seat of case p's panel waits for a member and a candidate is left for it.
+func (s *State) panelWants(p *Proposal) bool {
+	return len(panelWaits(p, p.Panel)) > 0 && len(s.panelCandidates(p.Panel)) > 0
+}
+
+// The draws that wait for a step to set their round.
+func (s *State) reviewWaits(t *Task) bool {
+	return t.Status == "submitted" && t.Draw.Unscheduled() && !s.waits(t)
+}
+
+func (s *State) windowWaits(w *ClaimWindow) bool {
+	return w.Unscheduled() || w != nil && w.Draw == 0 && s.reached(w.Close)
+}
+
+func (s *State) panelStarts(p *Proposal) bool {
+	return p.Status == "open" && p.Panel != nil && p.Panel.Round == 0 && s.panelWants(p)
+}
+
+// stepWaits says whether something waits for the next step, which is then due at once: an end to start, a vote's
+// extension, or a draw without a round.
+func (s *State) stepWaits() bool {
+	for _, t := range s.Tasks {
+		if s.reviewWaits(t) || s.windowWaits(t.Window) || t.Audit.waits() && t.Audit.Round == 0 {
+			return true
+		}
+	}
+	for _, p := range s.Proposals {
+		if s.panelStarts(p) {
+			return true
+		}
+	}
+	return s.stepStarts()
+}
+
+// StepDue is the round at which the next step of the clock is due, at most the clock's own when it is due at once: an
+// hour after the last while a period is open, at each end, at each draw's round, and at the daily boundary if an entry
+// was ordered since the last one. ok is false when nothing needs one.
+func (s *State) StepDue() (round uint64, ok bool) {
+	if s.stepWaits() {
+		return s.Round, true
+	}
+	due := func(r uint64) {
+		if !ok || r < round {
+			round, ok = r, true
+		}
+	}
+	for _, x := range s.timed() {
+		for _, e := range x.ends {
+			if *e.at > s.Round {
+				due(*e.at)
+			}
+			if *e.at > s.ClosedRound {
+				due(satAdd(s.Round, hourlyStep))
+			}
+		}
+	}
+	for _, r := range s.drawRounds() {
+		due(r)
+	}
+	if s.Ordered {
+		due(s.Round - s.Round%DayRounds + DayRounds)
+	}
+	return round, ok
+}
+
+// drawRounds are the rounds of the draws still to be made, ascending, each once.
+func (s *State) drawRounds() []uint64 {
+	var out []uint64
+	for _, t := range s.Tasks {
+		if r, ok := t.pendingDraw(); ok && !s.waits(t) {
+			out = append(out, r)
+		}
+		if w := t.Window; w != nil && w.Draw != 0 {
+			out = append(out, w.Draw)
+		}
+		if a := t.Audit; a.waits() && a.Round != 0 {
+			out = append(out, a.Round)
+		}
+	}
+	for _, p := range s.Proposals {
+		if r, ok := s.panelDue(p, s.Round); ok {
+			out = append(out, r)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// StepRounds are the rounds whose signatures a batch that brings the clock to round now carries, ascending: each draw's
+// that the clock passes, the newest daily boundary's that it passes, and now. A clock that hasn't started passes none.
+// A batch's entries and its close can end a draw, so whoever proposes one asks for these, and for StepDue, after them.
+func (s *State) StepRounds(now uint64) []uint64 {
+	out := []uint64{now}
+	for _, r := range s.drawRounds() {
+		if r < now {
+			out = append(out, r)
+		}
+	}
+	if day := now - now%DayRounds; s.Round > 0 && day > s.Round {
+		out = append(out, day)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// step moves the clock to the last of steps, in an epoch of that many seats.
+func (s *State) step(steps []SignedRound, seats int) error {
+	last, now := s.Round, steps[len(steps)-1].Round
+	if now <= last {
+		return fmt.Errorf("a step to round %d doesn't move the clock on from %d", now, last)
+	}
+	want := s.StepRounds(now)
+	if !slices.EqualFunc(steps, want, func(g SignedRound, w uint64) bool { return g.Round == w }) {
+		return fmt.Errorf("a batch that moves the clock from round %d to %d carries the signatures of rounds %v, no "+
+			"others and in order", last, now, want)
+	}
+	random := make([][32]byte, len(steps))
+	for i, g := range steps {
+		var err error
+		if random[i], err = s.VerifyBeacon(g.Round, g.Signature); err != nil {
+			return err
+		}
+	}
+	faulty := max(0, seats-1) / 3
+	s.Round = now
+	s.stepEnds(last, now, faulty)
+	// What waits has been fixed by an entry before this step; what this step's draws open waits for the next.
+	s.setRounds(uint64(max(minDrawDelay, 20+5*faulty)))
+	for i, g := range steps {
+		s.drawAt(g.Round, random[i])
+		if last > 0 && g.Round%DayRounds == 0 {
+			s.Day, s.Ordered = &Day{Round: g.Round, Randomness: hex.EncodeToString(random[i][:])}, false
+		}
+	}
+	s.cutAcceptedLog()
+	return nil
+}
+
+// setRounds sets the rounds of every draw and claim window that waits for a step, from the clock's new round. A draw's
+// is at least least ahead.
+func (s *State) setRounds(least uint64) {
+	delay, window, _ := s.reviewPolicy()
+	delay = max(delay, least)
+	length := s.ClaimWindowLength()
+	for _, t := range s.sortedTasks() {
+		if s.reviewWaits(t) {
+			s.touchTask(t)
+			d := *t.Draw
+			from := max(s.Round, d.from())
+			if d.Stage == 2 {
+				d.Rounds, d.OpenRound = []uint64{}, satAdd(from, window)
+			} else {
+				d.Rounds, d.Next = append(slices.Clone(d.Rounds), satAdd(from, delay)), false
+			}
+			t.Draw = &d
+			s.scheduled = append(s.scheduled, t.ID)
+		}
+		if s.windowWaits(t.Window) {
+			s.touchTask(t)
+			w := *t.Window
+			if w.Close == 0 {
+				w.Close = satAdd(s.Round, length)
+			} else {
+				w.Draw = satAdd(s.Round, delay)
+			}
+			t.Window = &w
+			s.windows = append(s.windows, t.ID)
+		}
+		if t.Audit.waits() && t.Audit.Round == 0 {
+			s.touchTask(t)
+			a := *t.Audit
+			a.Round = satAdd(s.Round, delay)
+			t.Audit = &a
+			s.audits = append(s.audits, t.ID)
+		}
+	}
+	for _, p := range s.sortedProposals() {
+		if !s.panelStarts(p) {
+			continue
+		}
+		s.touchProposal(p)
+		c := *p.Panel
+		c.Round, c.Window = satAdd(s.Round, delay), window
+		if c.Round >= p.MaxRound { // the vote ends first, so there is no draw unless its end moves
+			c.Round, c.Until = s.Round, p.MaxRound
+		}
+		p.Panel = &c
+		s.panels = append(s.panels, p.ID)
+	}
+}
+
+// drawAt makes the draws of round from its randomness. What they open counts from the clock's new round.
+func (s *State) drawAt(round uint64, random [32]byte) {
+	_, window, _ := s.reviewPolicy()
+	tasks := s.sortedTasks()
+	for _, t := range tasks {
+		if r, ok := t.pendingDraw(); !ok || r != round || s.waits(t) {
+			continue
+		}
+		s.touchTask(t)
+		if s.drawStage(t, random) {
+			d := *t.Draw
+			d.OpenRound = satAdd(s.Round, window)
+			t.Draw = &d
+			s.drawn = append(s.drawn, t.ID)
+		}
+	}
+	for _, t := range tasks {
+		if t.Window != nil && t.Window.Draw == round {
+			s.drawWindow(t, random)
+			s.assigned = append(s.assigned, t.ID)
+		}
+	}
+	for _, p := range s.sortedProposals() {
+		if r, ok := s.panelDue(p, 0); ok && r == round {
+			s.drawPanel(p, random)
+			c := *p.Panel
+			c.Until = satAdd(s.Round, c.Window)
+			p.Panel = &c
+		}
+	}
+	for _, t := range tasks {
+		if a := t.Audit; a.waits() && a.Round == round {
+			s.drawAudit(t, random, s.Round)
+		}
+	}
+}
+
+func (s *State) sortedProposals() []*Proposal {
+	out := make([]*Proposal, 0, len(s.Proposals))
+	for _, p := range s.Proposals {
+		out = append(out, p)
+	}
+	slices.SortFunc(out, func(a, b *Proposal) int { return strings.Compare(a.ID, b.ID) })
+	return out
+}
