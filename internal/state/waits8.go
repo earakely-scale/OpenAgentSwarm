@@ -55,7 +55,7 @@ func (s *State) Waits(id string, m proto.Message) (order.Waiting, error) {
 		w.Urgent = true
 	case "vote.cast", "proposal.contest":
 		// From anyone else it has no effect, so it may not push a ballot back.
-		w.Urgent = s.IsVoter(mem.ID)
+		w.Urgent = s.IsVoter(mem.ID) || s.inSeatVote(act, mem.Principal)
 	}
 	return w, nil
 }

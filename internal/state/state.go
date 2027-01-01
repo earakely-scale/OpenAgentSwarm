@@ -947,6 +947,8 @@ type Proposal struct {
 	HeldRound   uint64     `json:"held_round,omitempty"`
 	// Clock is what rules 8 keeps of its ends (ends8.go).
 	Clock *EndClock `json:"clock,omitempty"`
+	// Seats is its seat vote under rules 8 (seatvote8.go).
+	Seats *SeatVote `json:"seats,omitempty"`
 }
 
 // State is the swarm state. Every field is derived from the log.
@@ -1000,6 +1002,7 @@ type State struct {
 	Seats   map[string]*Seat `json:"seats,omitempty"`
 	Epoch   *SeatEpoch       `json:"epoch,omitempty"`
 	Seating *SeatSettings    `json:"seating,omitempty"`
+	Planned *SeatsChange     `json:"planned,omitempty"` // what seat votes decided, from the next epoch on
 	// Founding is what its first entry said of a swarm whose members held its log from the start (first8.go).
 	Founding *Founding `json:"founding,omitempty"`
 	// What came of entries the members couldn't get through (waits8.go): the joins among them by id, each with the round
@@ -2636,8 +2639,10 @@ func (s *State) vote(mem *Member, act proto.Action) (string, error) {
 	if p == nil {
 		return "", fmt.Errorf("no proposal %q", v.Proposal)
 	}
-	if err := s.heldVote(mem, p); err != nil {
-		return p.ID, err
+	if p.Seats == nil {
+		if err := s.heldVote(mem, p); err != nil {
+			return p.ID, err
+		}
 	}
 	var ps *person.PersonSig
 	if s.RulesIn() >= 7 {
@@ -2645,6 +2650,9 @@ func (s *State) vote(mem *Member, act proto.Action) (string, error) {
 		if ps, err = s.personSigOf(act); err != nil {
 			return p.ID, err
 		}
+	}
+	if p.Seats != nil {
+		return s.castSeat(mem, p, v.Choice, ps)
 	}
 	if p.Rule != "" {
 		return s.vote4(mem, p, v.Choice, ps)

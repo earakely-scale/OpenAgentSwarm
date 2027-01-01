@@ -192,7 +192,7 @@ func SeatStatement(swarm, kind, place string, person, number, until uint64, key 
 }
 
 // SeatKeyStatement is what a newly named key signs, a machine's and a seat's alike, so that nobody names one that
-// someone else showed. It is the only thing a seat key signs that isn't about the log's batches.
+// someone else showed. Besides it and SupportStatement a seat key signs only what is about the log's batches.
 func SeatKeyStatement(swarm, kind, place string, person, number, until uint64, machine, key string) []byte {
 	return append([]byte("oas-seat-key\n"), mustCanonical(struct {
 		Swarm   string `json:"swarm"`
@@ -436,12 +436,7 @@ func (s *State) setSeat(place string, c Seat) {
 // maySit says whom a batch may seat now: a person with a vote and a bound person key, with a machine that has a seat key,
 // who isn't out.
 func (s *State) maySit() func(place string) bool {
-	votes := map[string]bool{}
-	for id, m := range s.Members {
-		if !votes[m.Principal] && s.isVoter(id, m) {
-			votes[m.Principal] = true
-		}
-	}
+	votes := s.votingPrincipals()
 	return func(p string) bool {
 		c, b := s.Seats[p], s.People[p]
 		return c != nil && c.Key != "" && s.Round >= c.Out && b != nil && b.Key != "" && votes[p]
