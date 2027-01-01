@@ -205,7 +205,7 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 				fail("after a refused batch %s", d)
 			}
 		}
-		if _, err := s.ApplyBatch(s.Entries, Batch{Entries: b.Entries}); err != nil {
+		if _, err := s.ApplyBatch(s.Entries, Batch{Roots: testRoots, Entries: b.Entries}); err != nil {
 			fail("%v", err)
 		}
 		if s.CloseDue() {
@@ -217,7 +217,7 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 		}
 		parts := 0
 		for es := b.Entries; parts == 0 || s.CloseDue(); parts++ {
-			if _, err := s.ApplyBatch(s.Entries, Batch{Entries: es, Ends: 1}); err != nil {
+			if _, err := s.ApplyBatch(s.Entries, Batch{Roots: testRoots, Entries: es, Ends: 1}); err != nil {
 				fail("%v", err)
 			}
 			es = nil
@@ -305,7 +305,7 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 		if err := s.UndoBatches(1); err != nil { // the entries so far, which the generator tried one by one
 			fail("%v", err)
 		}
-		b := Batch{Entries: g.batch, Unclosed: r.IntN(10) == 0}
+		b := Batch{Roots: testRoots, Entries: g.batch, Unclosed: r.IntN(10) == 0}
 		if !b.Unclosed && r.IntN(4) == 0 {
 			b.Ends = 1 + r.IntN(2)
 		}

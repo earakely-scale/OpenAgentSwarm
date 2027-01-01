@@ -1196,7 +1196,7 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 			return "", err
 		}
 	}
-	pid := ShortID("p-", id)
+	pid := s.NewID("p-", id)
 	p := &Proposal{ID: pid, Type: typ, Value: value, Rationale: rationale, Proposer: mem.ID, OpenedAt: s.Round,
 		Votes: map[string]string{}, Status: "open", Pre: s.GoalVersion, Thread: id, Rule: rule, OpenedEntry: index,
 		Preconditions: s.preconditions(typ, value)}

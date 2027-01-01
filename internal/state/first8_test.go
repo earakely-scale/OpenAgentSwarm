@@ -397,7 +397,7 @@ func TestRegistryReceipt(t *testing.T) {
 	}
 	send := func(receipt string) error {
 		t.Helper()
-		res, err := s.ApplyBatch(s.Entries, Batch{Entries: []LoggedEntry{h.say(h.founder, map[string]any{"oas": registryReceipt,
+		res, err := s.ApplyBatch(s.Entries, Batch{Roots: testRoots, Entries: []LoggedEntry{h.say(h.founder, map[string]any{"oas": registryReceipt,
 			"receipt": receipt})}})
 		mustOK(t, err)
 		return res.Entries[0].Refused

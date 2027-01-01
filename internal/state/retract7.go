@@ -106,7 +106,7 @@ func (s *State) challenge(index int64, id string, mem *Member, act proto.Action)
 		return c.Task, "", errors.New(`a challenge is {"task", "evidence"} under rules 7: evidence names 1 to 10 ` +
 			`entries logged before it, by log index (the bridges' earlier form, with head, file and log, isn't read)`)
 	}
-	if err := checkEvidence(c.Evidence, index, 1); err != nil {
+	if err := s.checkEvidence(c.Evidence, index, 1); err != nil {
 		return c.Task, "", err
 	}
 	return s.fileChallenge(index, id, mem, c.Task, c.Evidence)
@@ -138,7 +138,7 @@ func (s *State) fileChallenge(index int64, id string, mem *Member, task string, 
 		// no challenge waits for a case that can't open
 		return t.ID, "", err
 	}
-	cid := ShortID("c-", id)
+	cid := s.NewID("c-", id)
 	if _, dup := s.Challenges[cid]; dup {
 		return t.ID, "", errors.New("challenge id collision")
 	}
@@ -164,7 +164,7 @@ func (s *State) confirm(index int64, id string, mem *Member, act proto.Action) (
 	if err := s.read(act, &c); err != nil {
 		return "", "", err
 	}
-	if err := checkEvidence(c.Evidence, index, 0); err != nil {
+	if err := s.checkEvidence(c.Evidence, index, 0); err != nil {
 		return "", c.Challenge, err
 	}
 	k := s.retractOn()
@@ -306,7 +306,7 @@ func (s *State) openCase(index int64, id string, c *Challenge) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p := &Proposal{ID: ShortID("p-", id), Type: "task.retract", Value: t.ID, Proposer: c.By, OpenedAt: s.Round,
+	p := &Proposal{ID: s.NewID("p-", id), Type: "task.retract", Value: t.ID, Proposer: c.By, OpenedAt: s.Round,
 		Votes: map[string]string{}, Status: "open", Pre: s.GoalVersion, Thread: id, OpenedEntry: index,
 		Preconditions: s.preconditions("task.retract", t.ID), Evidence: c.Evidence}
 	if err := s.seatCase(p, append(s.behind(c), s.taskParties(t)...),
@@ -412,13 +412,13 @@ func (s *State) takeBack(worker, task string) {
 // repairID is the id of the repair task a case creates, unless a task has it already: the case's, as a task's.
 func repairID(caseID string) string { return "t-" + strings.TrimPrefix(caseID, "p-") }
 
-// freeRepairID is the id the repair of case caseID takes now: repairID's, or when a task has it, t- and the first ten
-// hex digits of the SHA-256 of "<case id>/<n>", for the least n from 1 whose id no task has.
+// freeRepairID is the id the repair of case caseID takes now: repairID's, or when a task has it, t- and as many of
+// the first hex digits as any new id has of the SHA-256 of "<case id>/<n>", for the least n from 1 whose id no task has.
 func (s *State) freeRepairID(caseID string) string {
 	id := repairID(caseID)
 	for n := 1; s.Tasks[id] != nil; n++ {
 		sum := sha256.Sum256([]byte(caseID + "/" + strconv.Itoa(n)))
-		id = ShortID("t-", hex.EncodeToString(sum[:]))
+		id = s.NewID("t-", hex.EncodeToString(sum[:]))
 	}
 	return id
 }

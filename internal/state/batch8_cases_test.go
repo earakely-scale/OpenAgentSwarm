@@ -19,6 +19,7 @@ func defaultWorld(t *testing.T) *vctx { return &vctx{t: t, p: profiles()[0]} }
 
 // say is a's next message, for a batch.
 func (h held) say(a *actor, action any) LoggedEntry {
+	a.seen = testSeen
 	id, m := a.msg(h.t, h.st.SwarmID, action, "")
 	a.n, a.last = a.n+1, id
 	return LoggedEntry{ID: id, Message: m}
@@ -31,7 +32,7 @@ func (h held) on(a *actor, kind, tid string) LoggedEntry {
 // batch logs es, each of which must have an effect, then brings the clock to now, or leaves it if it is there.
 func (h held) batch(now uint64, es ...LoggedEntry) BatchResult {
 	h.t.Helper()
-	b := Batch{Entries: es}
+	b := Batch{Entries: es, Roots: testRoots}
 	if now > h.st.Round {
 		_, err := h.st.ApplyBatch(h.st.Entries, b)
 		mustOK(h.t, err)
@@ -57,7 +58,7 @@ func (h held) due(want uint64) {
 
 func (h held) task() (string, LoggedEntry) {
 	e := h.say(h.founder, map[string]any{"oas": "task.create", "title": "work"})
-	return ShortID("t-", e.ID), e
+	return h.st.NewID("t-", e.ID), e
 }
 
 // A claim's window starts at a step, a claim on its way at its end is still a bid, and the draw's round is set only
@@ -88,7 +89,7 @@ func TestBatchClaims(t *testing.T) {
 		t.Fatalf("after the close the window is %+v", w)
 	}
 	late := h.on(h.m[0], "task.claim", two)
-	res, err := s.ApplyBatch(s.Entries, Batch{Entries: []LoggedEntry{late}})
+	res, err := s.ApplyBatch(s.Entries, Batch{Roots: testRoots, Entries: []LoggedEntry{late}})
 	mustOK(t, err)
 	if res.Entries[0].Refused == nil {
 		t.Fatal("a claim after the close is a bid")
@@ -175,7 +176,7 @@ func TestBatchPanels(t *testing.T) {
 	s := h.st
 	e := h.say(h.founder, map[string]any{"oas": "proposal.create", "change": map[string]string{"type": "member.remove",
 		"value": "m10"}, "rationale": "because", "evidence": []int64{0}})
-	pid := ShortID("p-", e.ID)
+	pid := s.NewID("p-", e.ID)
 	h.batch(s.Round+2, e)
 	c := s.Proposals[pid].Panel
 	if c.Round != s.Round+minDrawDelay || c.Until != 0 {

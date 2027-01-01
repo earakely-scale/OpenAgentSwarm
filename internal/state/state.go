@@ -1036,6 +1036,8 @@ type State struct {
 	undone    map[string]string // tasks whose accepted change a reset dropped, to their worker; not part of the state
 	undo      *undo             // what ApplyTx needs to undo the entry being applied (change.go)
 	keyGone   []string          // places whose seat key the batch being applied found silent; not part of the state
+	log       *finalLog         // the log before the batch being applied; not part of the state
+	knew      int64             // how many of its entries the author of the entry being applied knew; not state
 	admitted  bool              // the entry being applied continues a current member's chain (effect8.go); not state
 	batches   []*undo           // what UndoBatches needs to undo each batch that isn't final, oldest first (batches.go)
 	cache     *rootCache        // encodings Root keeps until Apply changes them (root.go)
@@ -1345,6 +1347,11 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		return eff, fmt.Errorf("the swarm is moving to %s; only its host.exit may follow", s.Moving.Name)
 	}
 	if act.Kind == "member.join" {
+		if s.byMembers() {
+			if err := s.checkSeen(meta); err != nil {
+				return eff, err
+			}
+		}
 		return eff, s.join(index, id, m, meta, act)
 	}
 	mem := s.Members[meta.Author]
@@ -1359,6 +1366,11 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 			meta.Prev, mem.N+1, mem.Last)
 	}
 	s.admitted = true
+	if s.byMembers() {
+		if err := s.checkSeen(meta); err != nil {
+			return eff, err
+		}
+	}
 	if act.Kind == "msg.post" || act.Kind == "member.leave" {
 		if err := s.read(act, &struct{}{}); err != nil { // rules 4 checks its oas, though nothing else is read
 			return eff, err
@@ -2002,7 +2014,7 @@ func (s *State) createTask(index int64, id string, m proto.Message, mem *Member,
 			return "", err
 		}
 	}
-	tid := ShortID("t-", id)
+	tid := s.NewID("t-", id)
 	if _, dup := s.Tasks[tid]; dup {
 		return "", errors.New("task id collision")
 	}
@@ -2561,7 +2573,7 @@ func (s *State) propose(index int64, id string, m proto.Message, mem *Member, ac
 			return "", errors.New("an identical proposal is already open")
 		}
 	}
-	pid := ShortID("p-", id)
+	pid := s.NewID("p-", id)
 	electorate := s.Voters()
 	if p.Change.Type == "member.remove" {
 		electorate = without(electorate, p.Change.Value)

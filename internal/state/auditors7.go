@@ -264,7 +264,7 @@ func (s *State) audit(index int64, id string, mem *Member, act proto.Action) (st
 	default:
 		return a.Task, "", fmt.Errorf("an audit's result is pass or fail, not %q", a.Result)
 	}
-	if err := checkEvidence(a.Evidence, index, least); err != nil {
+	if err := s.checkEvidence(a.Evidence, index, least); err != nil {
 		return a.Task, "", err
 	}
 	t := s.Tasks[a.Task]

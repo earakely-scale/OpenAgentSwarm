@@ -18,6 +18,7 @@ type actor struct {
 	key  ed25519.PrivateKey
 	n    uint64
 	last string
+	seen string // the final head it knows, in batches
 }
 
 func (a *actor) msg(t *testing.T, swarm string, action any, text string) (string, proto.Message) {
@@ -26,7 +27,7 @@ func (a *actor) msg(t *testing.T, swarm string, action any, text string) (string
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := proto.Sign(&m, proto.Meta{Swarm: swarm, Author: a.id, N: a.n + 1, Prev: a.last}, a.key); err != nil {
+	if err := proto.Sign(&m, proto.Meta{Swarm: swarm, Author: a.id, N: a.n + 1, Prev: a.last, Seen: a.seen}, a.key); err != nil {
 		t.Fatal(err)
 	}
 	id, _, err := proto.ID(m)
