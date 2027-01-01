@@ -139,6 +139,7 @@ func TestCheckFirst(t *testing.T) {
 		"a one-letter handle":      func(g *Genesis8) { g.Name = "o" },
 		"no texts":                 func(g *Genesis8) { g.About = TextRef{} },
 		"a hash in capitals":       func(g *Genesis8) { g.About.Hash = "sha256:" + strings.Repeat("AB", 32) },
+		"texts too long together":  func(g *Genesis8) { g.About.Size, g.Profile.Size = MaxText/2, MaxText/2 },
 		"a text that's too long":   func(g *Genesis8) { g.About.Size = MaxText + 1 },
 		"a text of no length":      func(g *Genesis8) { g.Profile.Size = 0 },
 		"another registry's name":  func(g *Genesis8) { g.Registry = &Registry{Name: "other.example", VKey: g.Registry.VKey} },
@@ -363,7 +364,7 @@ func TestASwarmStartsWithItsMembersHoldingTheLog(t *testing.T) {
 	}
 	tid, e := h.task()
 	h.batch(0, e)
-	h.batch(3*DayRounds+77, h.on(h.founder, "member.status", ""))
+	h.batch(3*DayRounds+77, h.say(h.founder, map[string]any{"oas": "member.status"}))
 	if s.Tasks[tid] == nil || s.Day == nil || s.Day.Round != 3*DayRounds || len(s.SeatHolders()) != 1 {
 		t.Fatalf("after its first step the day is %+v and the seats %+v", s.Day, s.SeatHolders())
 	}

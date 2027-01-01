@@ -110,7 +110,7 @@ func (w *world) sealReview(a *actor, action any) (any, *sealedVerdict) {
 			out[k] = v
 		}
 	}
-	out["commitment"] = VerdictCommitment(tid, seal.entry, a.id, decision, seal.salt, note)
+	out["commitment"] = VerdictCommitment(tid, seal.entry, a.id, decision, seal.salt, w.st.noted(note))
 	return out, seal
 }
 

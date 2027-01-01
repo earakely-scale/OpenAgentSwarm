@@ -20,7 +20,7 @@ func defaultWorld(t *testing.T) *vctx { return &vctx{t: t, p: profiles()[0]} }
 // say is a's next message, for a batch.
 func (h held) say(a *actor, action any) LoggedEntry {
 	a.seen = testSeen
-	id, m := a.msg(h.t, h.st.SwarmID, action, "")
+	id, m := a.msg(h.t, h.st.SwarmID, inText(action, ""), "")
 	a.n, a.last = a.n+1, id
 	return LoggedEntry{ID: id, Message: m}
 }

@@ -16,7 +16,15 @@ import (
 func (s *State) ApplyLogged(index int64, id string, m proto.Message) (eff Effect, refused, err error) {
 	s.admitted = false
 	s.begin()
+	var words error
+	if s.byMembers() {
+		s.text, words = inForm(m)
+		defer func() { s.text = nil }()
+	}
 	eff, err = s.Apply(index, id, m)
+	if words != nil {
+		err = words
+	}
 	if err == nil {
 		if s.byMembers() {
 			renewed := ""

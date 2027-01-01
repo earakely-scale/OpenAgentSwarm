@@ -17,6 +17,7 @@ import (
 	"github.com/gowebpki/jcs"
 	"golang.org/x/mod/sumdb/note"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/order"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
@@ -40,7 +41,7 @@ type TextRef struct {
 }
 
 // MaxText is the longest text a TextRef may stand for.
-const MaxText = 1 << 20
+const MaxText = order.MaxEntry
 
 // Directory is a directory whose receipts count, by the note key it signs them with and who runs it, as that person says.
 // Its address changes, so it travels beside the log.
@@ -173,7 +174,8 @@ func readFirst(m proto.Message) (Genesis8, proto.Meta, error) {
 		!msgIDRe.MatchString(m.MessageID) || !slices.Equal(m.Extensions, []string{proto.ExtURI}) || len(m.Metadata) != 1 {
 		return g, meta, errors.New("a first entry holds its action and no text")
 	}
-	if _, err := entrySize(m); err != nil {
+	size, err := entrySize(m)
+	if err != nil {
 		return g, meta, err
 	}
 	act, ok := m.Action()
@@ -193,7 +195,14 @@ func readFirst(m proto.Message) (Genesis8, proto.Meta, error) {
 	if back, err := proto.Canonical(g); err != nil || !bytes.Equal(back, raw) {
 		return g, meta, errors.New("a first entry has every field it must have, and leaves out the others where they say nothing")
 	}
-	return g, meta, g.check(meta)
+	if err := g.check(meta); err != nil {
+		return g, meta, err
+	}
+	if size += int(g.About.Size + g.Profile.Size); size > order.MaxEntry {
+		return g, meta, fmt.Errorf("with its texts the first entry is %d bytes long, and at most %d are allowed", size,
+			order.MaxEntry)
+	}
+	return g, meta, nil
 }
 
 func rulesNamed(act proto.Action) int {
@@ -222,7 +231,7 @@ func (g Genesis8) check(meta proto.Meta) error {
 		name string
 		TextRef
 	}{{"about", g.About}, {"profile", g.Profile}} {
-		if !textHashRe.MatchString(t.Hash) || t.Size <= 0 || t.Size > MaxText {
+		if !t.ok() {
 			return fmt.Errorf("%s needs a sha256 hash and a length of 1 to %d", t.name, MaxText)
 		}
 	}

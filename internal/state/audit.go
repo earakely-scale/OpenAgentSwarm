@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -46,7 +47,8 @@ func (v Verdict) sealed() bool { return v.Decision == "" && !v.Disclosed }
 //	"oas-verdict-5\n" + task + "\n" + decimal(entry) + "\n" + reviewer + "\n" + decision + "\n" + salt + "\n" + note
 //
 // salt being 32 random bytes in lowercase hex. It binds the reviewer, so no one can reveal a copy of another's, and the
-// submission, so no one can reuse one; the note comes last, so no field's text can stand for another's.
+// submission, so no one can reuse one; the note comes last, so no field's text can stand for another's. While members
+// hold the log, the hash of the reveal's text stands for the note.
 func VerdictCommitment(task string, entry int64, reviewer, decision, salt, note string) string {
 	h := sha256.Sum256([]byte("oas-verdict-5\n" + task + "\n" + strconv.FormatInt(entry, 10) + "\n" + reviewer + "\n" +
 		decision + "\n" + salt + "\n" + note))
@@ -419,7 +421,8 @@ func (s *State) reveal(mem *Member, act proto.Action) (string, error) {
 	if !hex64Re.MatchString(r.Salt) {
 		return t.ID, errors.New("salt: 32 bytes in lowercase hex")
 	}
-	if VerdictCommitment(t.ID, t.Submission.Entry, mem.ID, r.Decision, r.Salt, r.Note) != t.Draw.Verdicts[i].Commitment {
+	note := cmp.Or(s.textHash(), r.Note)
+	if VerdictCommitment(t.ID, t.Submission.Entry, mem.ID, r.Decision, r.Salt, note) != t.Draw.Verdicts[i].Commitment {
 		return t.ID, fmt.Errorf("the decision, note and salt don't give the commitment you logged for %s's submission",
 			t.ID)
 	}

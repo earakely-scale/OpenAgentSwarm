@@ -105,7 +105,7 @@ func TestEntriesSetAsideCount(t *testing.T) {
 	h.batch(first + HourRounds - 1)
 	waits(first + HourRounds)
 	h.batch(first + HourRounds)
-	h.batch(0, h.on(a, "member.status", ""))
+	h.batch(0, h.say(a, map[string]any{"oas": "member.status"}))
 	bad(a)
 	waits(first + HourRounds + DayRounds)
 	h.batch(first + HourRounds + DayRounds)
@@ -195,7 +195,7 @@ func TestClosingWaitsAfterAnEntryIsSetAside(t *testing.T) {
 	}
 	h.due(from)
 	h.batch(from - 1)
-	h.batch(0, h.on(h.founder, "member.status", ""))
+	h.batch(0, h.say(h.founder, map[string]any{"oas": "member.status"}))
 	if s.Tasks[tid].Window == nil || s.CloseDue() {
 		t.Fatal("it closed before its time")
 	}
