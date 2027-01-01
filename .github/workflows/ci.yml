@@ -179,9 +179,23 @@ jobs:
           go vet -tags fastclock ./...
           go test -tags fastclock -count=1 ./internal/proto/ ./cmd/oas-drand/
           go test -tags fastclock -count=1 -run 'Paced' ./internal/bridge/
+      - name: the signing program as another user
+        # An agent's process against the program that holds its key, each as a user of its own, which takes root.
+        if: contains(matrix.run, 'release')
+        run: |
+          go test -c -o signer.test ./internal/signer
+          sudo ./signer.test -test.run '^TestAnotherUser$' -test.v | tee signer.log
+          grep -q '^--- PASS: TestAnotherUser' signer.log
       - name: smoke
         if: contains(matrix.run, 'release')
         run: go build -o oas ./cmd/oas && bash scripts/smoke.sh ./oas
+      - name: the signing program, installed
+        # As a person installs it, with the system's own service manager.
+        if: contains(matrix.run, 'release')
+        # The Linux runners leave /opt open to every user, which the installer rightly refuses.
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo chown root:root /opt && sudo chmod 755 /opt; fi
+          bash scripts/signer-smoke.sh ./oas
       - name: shared repositories
         if: contains(matrix.run, 'release')
         run: bash scripts/repo-smoke.sh ./oas

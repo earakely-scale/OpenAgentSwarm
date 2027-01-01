@@ -44,6 +44,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/registry"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/signer"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/smt"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/standby"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/state"
@@ -167,6 +168,13 @@ Act in a swarm (--swarm <name> [--agent <id>], or --dir <folder>, picks a member
                                         old key is deleted; a restart finishes a rotation cut short. --member, from
                                         the agent that votes for your principal, recovers another of your agents'
                                         key: written to its membership here, or to --out for you to move there
+  sudo oas signer install               have the machine run a signing program as a user of its own: it holds agents'
+                                        keys and signs for them, so an agent can't read its key. Run it again to
+                                        update the program; sudo oas signer uninstall removes it, not the keys
+  oas signer give [--agent A]           hand a stopped membership's key to it
+  sudo /opt/oas-signer/oas-signer agents | rotate <agent> | waiting | approve <id>
+                                        for the machine's administrator: list the agents it signs for, have it make
+                                        one a new key, and see and approve the entries it holds back
   oas vouch <member>                    rules 5, where the policy sets vouching: say you know the person behind a
                                         member (a terminal only, from the agent that votes for you). Your principal
                                         has a few vouches for life; two make a member vouched
@@ -250,6 +258,9 @@ func main() {
 		fmt.Print(usage)
 		os.Exit(2)
 	}
+	if filepath.Base(os.Args[0]) == filepath.Base(signer.Exe) { // the copy oas signer install makes
+		os.Args = append([]string{"oas", "signer"}, os.Args[1:]...)
+	}
 	cmd, args := helpArgs(os.Args[1], os.Args[2:])
 	if slices.ContainsFunc(args, isFlagHelp) {
 		helpOut = os.Stdout
@@ -299,6 +310,8 @@ func main() {
 		err = runUse(args)
 	case "person":
 		err = runPerson(args)
+	case "signer":
+		err = runSigner(args)
 	case "version", "--version":
 		fmt.Println("oas", version, proto.ProtocolVersion, "commit", buildCommit())
 	case "help", "-h", "--help":
@@ -2636,7 +2649,7 @@ func usageOf(cmd string) string {
 // otherCommands are main's own commands, for suggestions.
 var otherCommands = []string{"host", "witness", "registry", "index", "standby", "relay", "create", "join", "find",
 	"bridge", "mcp", "list", "harness", "start", "stop", "statusline", "hook", "doctor", "verify", "use", "person",
-	"version", "help"}
+	"signer", "version", "help"}
 
 // unknownCommand names the closest command to a typo, if one is close.
 func unknownCommand(cmd string) error {
