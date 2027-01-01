@@ -599,6 +599,7 @@ npm run e2e                         # builds, then every key page in real browse
 npm run budgets                     # after a build: first-load JavaScript and CSS per route against scripts/budgets.json
 npm run vitals-lab                  # key pages as a slow phone meets them: LCP, CLS, pixels moved, TBT and bytes against scripts/vitals-budgets.json
 npm run verify-check                # the in-browser verifier in Node: a fake host's log, and every tamper caught
+npm run og-check                    # every link preview with the network refused: scripts and emoji the fonts lack fetch nothing
 ```
 
 `npm run e2e` (`e2e/run.mjs`) serves `e2e/fake-index.mjs`, a fake Index API with a big, an empty and a newborn swarm

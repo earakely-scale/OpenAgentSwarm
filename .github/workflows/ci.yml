@@ -297,6 +297,8 @@ jobs:
       - run: npm run typecheck
       - name: the log verifier against its test logs
         run: npm run verify-check
+      - name: the link previews with the network refused
+        run: npm run og-check
       - name: build
         run: npm run build
         env:

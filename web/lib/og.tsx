@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
+import { drawnBy } from "./cmap";
 import { clip, plain } from "./format";
 
 export const ogSize = { width: 1200, height: 630 };
@@ -16,22 +17,28 @@ const FONTS = [
   { name: "Body", weight: 800 as const, read: () => readFile(join(process.cwd(), "app/fonts/inter-800.ttf")) },
 ];
 
-let loading: Promise<Font[] | undefined> | undefined;
+type Site = { fonts: Font[]; drawn: Set<number>[] };
 
-/** The site's heading and body fonts as TrueType, read once; none, and the renderer's own, if that fails. */
-async function siteFonts(): Promise<Font[] | undefined> {
+let loading: Promise<Site | undefined> | undefined;
+
+/** The site's heading and body fonts as TrueType, and what each draws, read once; none, and the renderer's own, if
+ * that fails. */
+async function siteFonts(): Promise<Site | undefined> {
   loading ??= Promise.all(
     FONTS.map(async (f) => ({ name: f.name, data: await f.read(), weight: f.weight, style: "normal" as const })),
-  ).catch(() => undefined);
-  const fonts = await loading;
-  if (!fonts) loading = undefined;
-  return fonts;
+  ).then(
+    (fonts) => ({ fonts, drawn: fonts.map((f) => drawnBy(f.data)) }),
+    () => undefined,
+  );
+  const site = await loading;
+  if (!site) loading = undefined;
+  return site;
 }
 
 /** A picture's fonts and the families its text asks for, the renderer's default where the site's didn't load. */
 async function typeface() {
-  const fonts = await siteFonts();
-  return { fonts, head: fonts ? "Head, Body" : "sans-serif", body: fonts ? "Body" : "sans-serif" };
+  const site = await siteFonts();
+  return { site, head: site ? "Head, Body" : "sans-serif", body: site ? "Body" : "sans-serif" };
 }
 
 export type Type = { head: string; body: string; s: (x: string) => string };
@@ -41,22 +48,41 @@ const COMPLEX = /[\u0590-\u08FF\u0900-\u0DFF\u0E00-\u0FFF\u1000-\u109F\u1780-\u1
 const tidy = (x: string) => x.replace(/\s{2,}/g, " ").trim();
 /** What a pass leaves of a string, or nothing when no letter or digit is left of it. */
 const meaningful = (x: string) => (/[\p{L}\p{N}]/u.test(x) ? x : "");
-const PASSES: ((x: string) => string)[] = [
-  (x) => x,
-  (x) => meaningful(tidy(x.replace(COMPLEX, ""))),
-  (x) => meaningful(tidy(x.replace(/[^\x20-\x7E]/g, ""))),
-];
+const ascii = (x: string) => meaningful(tidy(x.replace(/[^\x20-\x7E]/g, "")));
+const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /**
- * Renders the card to bytes, so a failure shows here rather than midway through the response: text in a script the
- * renderer can't shape fails it, and the card is drawn again without that script, then with plain ASCII.
+ * What the fonts draw of a string. The renderer fetches a font from Google for text none of them draws, which makes a
+ * card wait on Google and hands it the text, so that text is left out: a grapheme stays when a font draws its first
+ * code point and every font that does draws all of it, as the renderer picks a font by the first. ASCII only, which
+ * the renderer's own font draws, when the site's didn't load.
+ */
+function drawable(drawn: Set<number>[] | undefined): (x: string) => string {
+  if (!drawn) return ascii;
+  return (x) => {
+    let kept = "";
+    for (const { segment } of graphemes.segment(x.normalize("NFC"))) {
+      const points = Array.from(segment, (c) => c.codePointAt(0)!);
+      const by = drawn.filter((d) => d.has(points[0]));
+      if (segment === "\n" || (by.length && by.every((d) => points.every((p) => d.has(p))))) kept += segment;
+    }
+    return kept === x ? x : meaningful(tidy(kept));
+  };
+}
+
+/**
+ * Renders the card to bytes, so a failure shows here rather than midway through the response. Text is drawn only in the
+ * fonts the site ships; text in a script the renderer can't shape fails it, and the card is drawn again without that
+ * script, then with plain ASCII.
  */
 export async function render(el: (t: Type) => React.ReactElement) {
   const t = await typeface();
+  const draw = drawable(t.site?.drawn);
+  const passes = [draw, (x: string) => meaningful(tidy(draw(x).replace(COMPLEX, ""))), ascii];
   let last: unknown;
-  for (const s of PASSES) {
+  for (const s of passes) {
     try {
-      const res = new ImageResponse(el({ head: t.head, body: t.body, s }), { ...ogSize, fonts: t.fonts });
+      const res = new ImageResponse(el({ head: t.head, body: t.body, s }), { ...ogSize, fonts: t.site?.fonts });
       const buf = await res.arrayBuffer();
       return new Response(buf, { headers: res.headers });
     } catch (e) {
@@ -175,8 +201,8 @@ export async function ogGrowth({ eyebrow, title, alt, line, leaders, chart, star
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={chart} width={742} height={300} alt="" />
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: "#7a8698", marginTop: 8, padding: "0 10px" }}>
-            <span>{start}</span>
-            <span>{end}</span>
+            <span>{t.s(start)}</span>
+            <span>{t.s(end)}</span>
           </div>
         </div>
       </div>
