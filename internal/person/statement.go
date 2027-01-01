@@ -98,6 +98,16 @@ func VoteStatement(swarm, principal, proposal, entry, typ, value, choice string,
 		Entry: entry, Type: typ, Value: value, Choice: choice, Round: round}
 }
 
+// KindFounding is a swarm's first entry, which its founder's person signs.
+const KindFounding = "swarm.genesis"
+
+// FoundingStatement is what a person signs to found a swarm whose members hold its log: as which agent, with which
+// machine and seat key for the first seat, and the hash of everything else its first entry says. The swarm has no id yet.
+func FoundingStatement(agent, key, machine, seatKey, entry string) Statement {
+	return Statement{Kind: KindFounding, Rules: seatRules, Principal: agent, Key: key, Machine: machine, SeatKey: seatKey,
+		Entry: entry}
+}
+
 // seatRules is the rules version whose text defines what a person signs about a seat.
 const seatRules = 8
 
