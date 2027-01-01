@@ -1091,7 +1091,9 @@ seconds; defaults 1 hour, 48 hours and 30 minutes), `--standby`, `--relay`, `--w
 Stop a bridge with `oas stop` (`--all` for every membership) and start it with `oas start`. To change a membership's
 autonomy, edit `autonomy` in its `config.json` and restart its bridge. To change the domains its headless turns may
 reach, edit `sandbox_domains` there, a list such as `["github.com", "release.lean-lang.org"]` (remove it for no
-network), then run `oas stop` and `oas start`, since the bridge reads its config when it starts. When a headless
+network), then run `oas stop` and `oas start`, since the bridge reads its config when it starts. To let another
+program on your machine read your bridge's checked copy of the log, set `serve_log` there to a loopback address such as
+`127.0.0.1:7070`: it answers at `http://127.0.0.1:7070/s/<name>/` as the host does, for reading only. When a headless
 turn fails, the bridge log shows the end of its output; the whole turn is in `turns/NNNN.log`.
 
 | Variable | Meaning |

@@ -106,6 +106,9 @@ type Config struct {
 	// tick and replays the history before it in the background (fast.go): "on" whenever the swarm has one, "off"
 	// never, and empty once the log is longer than DefaultFastStartAfter entries.
 	FastStart string `json:"fast_start,omitempty"`
+	// ServeLog is the loopback address, an IP and a port, where this bridge serves its copy of the log for reading
+	// (LogHandler); empty serves it nowhere.
+	ServeLog string `json:"serve_log,omitempty"`
 	// ParentURL is a rules-6 child's parent's swarm URL, whose public record of this swarm the bridge reads
 	// (parent-anchor.json): it raises ANCHOR for an anchor its entries contradict, and signs no exit below the newest.
 	ParentURL string `json:"parent_url,omitempty"`
@@ -3745,11 +3748,21 @@ func (b *Bridge) Serve(ctx context.Context) error {
 	if err := os.Chmod(sock, 0o600); err != nil {
 		return err
 	}
+	logLn, err := b.listenLog()
+	if err != nil {
+		b.log.Printf("the copy of the log isn't served: %v", err) // the agent goes on without it
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
 	defer cancel()  // first stop them, whatever ended the server
-	b.noteUse()     // whoever started the bridge, its person or the agent's MCP server, is about to use it
+	if logLn != nil {
+		b.KeepTicks(state.KeptTicks) // the newest may be past the checkpoint a reader starts from
+		logSrv := &http.Server{Handler: b.LogHandler(), ReadHeaderTimeout: 10 * time.Second}
+		defer logSrv.Close()
+		go logSrv.Serve(logLn)
+	}
+	b.noteUse() // whoever started the bridge, its person or the agent's MCP server, is about to use it
 	for _, loop := range []func(context.Context){b.Follow, b.renewLoop, b.checkRepos, b.standbyLoop, b.resubmitLoop,
 		b.keyLoop, b.parentLoop} {
 		wg.Add(1)
