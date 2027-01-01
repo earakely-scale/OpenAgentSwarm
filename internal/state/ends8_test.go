@@ -356,9 +356,10 @@ func TestStepEndsOnRandomLogs(t *testing.T) {
 					})
 				}
 				if (err == nil) != (todayErr == nil) {
-					// These name the version to move to, and mean something else on another.
-					if err == nil || !strings.Contains(err.Error(), "version") || !slices.Contains([]string{"proposal.create", "rules.support"}, kindOf(e)) {
-						t.Fatalf("seed %d, entry %d (%s): %v, under rules 7 %v", seed, i, kindOf(e), err, todayErr)
+					// A vote on the rules version, and a member's support for one, mean something else on another.
+					act, _ := e.m.Action()
+					if act.Kind != "rules.support" && !strings.Contains(string(act.Raw), `"rules.set"`) {
+						t.Fatalf("seed %d, entry %d (%s): %v, under rules 7 %v", seed, i, act.Kind, err, todayErr)
 					}
 				} else if !maps.Equal(same, today) {
 					t.Fatalf("seed %d, entry %d (%s): the ends are %v, under rules 7 %v", seed, i, kindOf(e), same, today)
