@@ -18,6 +18,13 @@ func (s *State) ApplyLogged(index int64, id string, m proto.Message) (eff Effect
 	s.begin()
 	eff, err = s.Apply(index, id, m)
 	if err == nil {
+		if s.byMembers() {
+			renewed := ""
+			if eff.Kind == "task.renew" {
+				renewed = eff.Task
+			}
+			s.markFresh(renewed)
+		}
 		s.commit()
 		return eff, nil, nil
 	}

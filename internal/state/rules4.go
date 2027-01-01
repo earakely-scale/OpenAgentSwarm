@@ -149,10 +149,11 @@ const auditPermission = "audit"
 // clears unactivated at LapseRound: Round, or the round it was scheduled at if later, plus the policy's
 // upgrade_lapse_rounds then.
 type Upgrade struct {
-	Version    int    `json:"version"`
-	Round      uint64 `json:"round"`
-	Proposal   string `json:"proposal"`
-	LapseRound uint64 `json:"lapse_round"`
+	Version    int       `json:"version"`
+	Round      uint64    `json:"round"`
+	Proposal   string    `json:"proposal"`
+	LapseRound uint64    `json:"lapse_round"`
+	Clock      *EndClock `json:"clock,omitempty"` // rules 8 (ends8.go)
 }
 
 // PrincipalClaim joins an agent to an existing principal: By, a current agent of it, signs PrincipalStatement.
@@ -1160,7 +1161,7 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 		if old.Type != typ || old.Value != value {
 			return "", fmt.Errorf("a re-confirm of %s carries its change, %s %q", old.ID, old.Type, old.Value)
 		}
-		if until := satAdd(old.ConflictedRound, s.reconfirmRounds()); s.Round > until {
+		if until := s.ReconfirmUntil(old); s.past(until) {
 			return "", fmt.Errorf("%s conflicted at round %d; a re-confirm could open until round %d", old.ID,
 				old.ConflictedRound, until)
 		}
@@ -1321,10 +1322,7 @@ func (s *State) vote4(mem *Member, p *Proposal, choice string, ps *person.Person
 			vN = vYes + vNo + vAbstain + vOut
 		}
 		if n > 0 && yes >= Quorum(n) && vYes >= Quorum(vN) {
-			p.QuorumRound = s.Round
-			if end := satAdd(s.Round, s.extension(p)); end > p.MaxRound {
-				p.MaxRound = end
-			}
+			s.extend(p, s.extension(p))
 		}
 	}
 	s.holdIfReached(p)
@@ -1415,12 +1413,12 @@ func (s *State) decide4(p *Proposal) string {
 	case rulePeople:
 		return s.decide7(p)
 	case ruleLazy:
-		if s.Round >= p.MinRound {
+		if s.reached(p.MinRound) {
 			return "pass"
 		}
 		return ""
 	case ruleVoter:
-		if s.Round < p.MaxRound {
+		if !s.reached(p.MaxRound) {
 			return ""
 		}
 		if yes, no, _, _ := s.counted(p); yes >= 1 && no == 0 {
@@ -1444,7 +1442,7 @@ func (s *State) decide4(p *Proposal) string {
 		vFull = full - (len(p.Third) - thirdAside)
 		vRest, vClose = vFull-vYes-vNo-vAbstain, vYes+vNo+vAbstain+vOut
 	}
-	if s.Round >= p.MinRound {
+	if s.reached(p.MinRound) {
 		if passes4(p.Rule, yes, no+rest, full) && vYes >= Quorum(vFull) {
 			return "pass"
 		}
@@ -1452,7 +1450,7 @@ func (s *State) decide4(p *Proposal) string {
 			return "fail"
 		}
 	}
-	if s.Round >= p.MaxRound {
+	if s.reached(p.MaxRound) && !p.extending() {
 		if passes4(p.Rule, yes, no, closing) && vYes >= Quorum(vClose) {
 			return "pass"
 		}
@@ -1492,7 +1490,7 @@ func (s *State) closePass4(at int64) (unbound bool) {
 			}
 			continue
 		case p.Status == "provisional":
-			if s.Round >= p.MaxRound {
+			if s.reached(p.MaxRound) {
 				s.touchProposal(p)
 				s.finalGrant(p)
 			}
@@ -1520,7 +1518,7 @@ func (s *State) closePass4(at int64) (unbound bool) {
 			yes, no, abstain, _ := p.tally(aside)
 			p.Status, p.Result = "rejected", fmt.Sprintf("yes %d, no %d", yes, no)
 			// A case its seats didn't answer is unheard, not dismissed: no side reached Q(N) at max_round.
-			if _, n := s.caseN(p); p.Adjudicator != "" && s.Round >= p.MaxRound && max(yes, no) < Quorum(n) {
+			if _, n := s.caseN(p); p.Adjudicator != "" && s.reached(p.MaxRound) && max(yes, no) < Quorum(n) {
 				p.Unheard = true
 				p.Result = fmt.Sprintf("unheard: %d of %d seats voted", yes+no+abstain,
 					len(p.Electorate)-len(aside)+p.emptySeats())
@@ -1541,7 +1539,7 @@ func (s *State) applyProposal4(p *Proposal) {
 	yes, no, _, _ := s.counted(p)
 	if changed := s.changedLeaves(p); len(changed) > 0 {
 		p.Status, p.Result = "conflicted", "changed while it was open: "+strings.Join(changed, ", ")
-		p.ConflictedRound = s.Round
+		s.conflicted(p)
 		return
 	}
 	conflict := ""
@@ -1718,8 +1716,9 @@ func (s *State) applyProposal4(p *Proposal) {
 	}
 	switch {
 	case conflict != "":
-		p.Status, p.Result, p.ConflictedRound = "conflicted", conflict, s.Round
-	case p.Rule == ruleLazy && s.Round < p.MaxRound:
+		p.Status, p.Result = "conflicted", conflict
+		s.conflicted(p)
+	case p.Rule == ruleLazy && !s.reached(p.MaxRound):
 		p.Status, p.Result = "provisional", fmt.Sprintf("applied; final at round %d unless someone objects", p.MaxRound)
 	default:
 		p.Status, p.Result = "applied", fmt.Sprintf("yes %d, no %d", yes, no)
@@ -2059,11 +2058,11 @@ func (s *State) activate() {
 	if s.RulesIn() < 4 || s.Upgrade == nil {
 		return
 	}
-	if s.Round >= s.Upgrade.LapseRound {
+	if s.reached(s.Upgrade.LapseRound) {
 		s.Upgrade = nil
 		return
 	}
-	if s.Round < s.Upgrade.Round {
+	if !s.reached(s.Upgrade.Round) {
 		return
 	}
 	if yes, of := s.UpgradeSupport(); 2*yes > of {
@@ -2144,7 +2143,7 @@ func (s *State) TallyHiddenUntil(p *Proposal) uint64 {
 	if p.Rule != "" {
 		until = p.MinRound
 	}
-	if p.Status != "open" || s.Round >= until {
+	if p.Status != "open" || s.reached(until) {
 		return 0
 	}
 	return until

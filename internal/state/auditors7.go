@@ -194,19 +194,24 @@ func (s *State) drawAudits(sig string) bool {
 	// Each draw depends only on its task, so the order doesn't matter; checkAuditTick checked the signature.
 	slices.SortFunc(due, func(a, b *Task) int { return strings.Compare(a.ID, b.ID) })
 	rnd, _ := TickRandomness(sig)
-	g := s.governance().Auditors
 	for _, t := range due {
-		s.touchTask(t)
-		a := *t.Audit
-		cands := s.auditCandidates(t)
-		if len(cands) == 0 || PostAuditCoin(rnd, t.ID, a.Entry) >= g.Permille {
-			t.Audit = nil
-			continue
-		}
-		a.Auditor, a.CloseRound = DrawAuditor(rnd, t.ID, a.Entry, cands), satAdd(a.Round, g.WindowRounds)
-		t.Audit = &a
+		s.drawAudit(t, rnd, t.Audit.Round)
 	}
 	return len(due) > 0
+}
+
+// drawAudit draws t's audit from its round's randomness; the auditor's time counts from the round from.
+func (s *State) drawAudit(t *Task, rnd [32]byte, from uint64) {
+	g := s.governance().Auditors
+	s.touchTask(t)
+	a := *t.Audit
+	cands := s.auditCandidates(t)
+	if len(cands) == 0 || PostAuditCoin(rnd, t.ID, a.Entry) >= g.Permille {
+		t.Audit = nil
+		return
+	}
+	a.Auditor, a.CloseRound = DrawAuditor(rnd, t.ID, a.Entry, cands), satAdd(from, g.WindowRounds)
+	t.Audit = &a
 }
 
 // PostAuditCoin is the coin of a rules-7 post-accept audit: the SHA-256 of
@@ -295,7 +300,7 @@ func (s *State) audit(index int64, id string, mem *Member, act proto.Action) (st
 func (s *State) lapseAudits() {
 	var due []*Task
 	for _, t := range s.Tasks {
-		if a := t.Audit; a.open() && s.Round >= a.CloseRound {
+		if a := t.Audit; a.open() && s.reached(a.CloseRound) {
 			due = append(due, t)
 		}
 	}
@@ -360,7 +365,8 @@ func (s *State) finalGrant(p *Proposal) {
 		g, _ := parseRoleGrant(p.Value)
 		if err := s.checkAuditGrant(g.Role, g.Member); err != nil {
 			if _, held := s.takeHolder(g.Role, g.Member, p.ID); held {
-				p.Status, p.Result, p.ConflictedRound = "conflicted", err.Error(), s.Round
+				p.Status, p.Result = "conflicted", err.Error()
+				s.conflicted(p)
 				return
 			}
 		}

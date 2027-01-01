@@ -142,7 +142,7 @@ func (s *State) replayed(t *Task) bool {
 // it, claimed, and an accept then earns them anew, as one of a task under review or claimed by another does.
 func (s *State) endReplays() {
 	for _, t := range s.Tasks { // each changes its task and takes one count and credit back: the order doesn't matter
-		if t.Replay != nil && s.Round > t.Replay.UntilRound {
+		if t.Replay != nil && s.past(t.Replay.UntilRound) {
 			s.touchTask(t)
 			s.takeBack(t.Replay.Worker, t.ID)
 			t.Replay = nil

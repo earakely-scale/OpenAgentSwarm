@@ -74,6 +74,8 @@ type gen struct {
 	jr        *rand.Rand        // rules 7: when the jurors' generator acts, apart from r (gen7_test.go)
 	pm        *rand.Rand        // rules 7: when the checker permits' generator acts, apart from r (gen7_test.go)
 	ff        *rand.Rand        // rules 7: when the federation floor's generator acts, apart from r (fedfloor7_gen_test.go)
+	step      func(uint64)      // once members hold the log: what a tick becomes (batch8_test.go)
+	batch     []LoggedEntry     // the entries logged since the last one
 }
 
 // gSeal is what a generated member's bridge keeps of a sealed rules-5 verdict until it reveals it.
@@ -159,6 +161,17 @@ func (g *gen) messageAt(a *gActor, key ed25519.PrivateKey, ctx string, action an
 
 // push logs a message and applies it to the generator's replica, advancing its author's chain if accepted.
 func (g *gen) push(a *gActor, id string, m proto.Message) error {
+	if g.step != nil {
+		_, refused, err := g.st.ApplyLogged(g.st.Entries, id, m)
+		if err != nil {
+			g.rejected++
+			return err
+		}
+		g.batch = append(g.batch, LoggedEntry{ID: id, Message: m})
+		meta, _ := m.SwarmMeta()
+		a.n, a.last = meta.N, id
+		return refused
+	}
 	idx := int64(len(g.log))
 	g.log = append(g.log, genEntry{id, m})
 	upgrade, rules, gov := g.st.Upgrade, g.st.RulesIn(), g.st.Policy.Governance
@@ -331,6 +344,10 @@ func (g *gen) standby(i int) Standby {
 
 func (g *gen) tick(advance uint64) error {
 	round := g.st.Round + advance
+	if g.step != nil {
+		g.step(round)
+		return nil
+	}
 	return g.send(g.host, map[string]any{"oas": "clock.tick", "round": round, "signature": g.tickSig(round),
 		"root": g.st.Root()}, "")
 }

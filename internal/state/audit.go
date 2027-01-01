@@ -200,7 +200,7 @@ func (s *State) out(d *Draw) []string {
 
 // nextStage moves d to stage n, its rounds waiting for the next tick.
 func (d *Draw) nextStage(n int) {
-	d.Stage, d.Rounds, d.Made, d.Drawn, d.OpenRound = n, nil, 0, nil, 0
+	d.Stage, d.Rounds, d.Made, d.Drawn, d.OpenRound, d.Next = n, nil, 0, nil, 0, false
 }
 
 // seal records mem's sealed verdict on t's drawn submission under rules 5 and moves its draw on: the first verdict to
@@ -282,7 +282,7 @@ func (s *State) panelLeft(d *Draw) bool {
 func (s *State) lapseStages() {
 	var due []*Task
 	for _, t := range s.Tasks {
-		if d := t.Draw; t.Status == "submitted" && d != nil && d.Stage > 0 && !d.Unscheduled() && s.Round >= d.OpenRound &&
+		if d := t.Draw; t.Status == "submitted" && d != nil && d.Stage > 0 && !d.Unscheduled() && s.reached(d.OpenRound) &&
 			!s.waits(t) {
 			due = append(due, t)
 		}
