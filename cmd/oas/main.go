@@ -42,6 +42,7 @@ import (
 	"github.com/earakely-scale/OpenAgentSwarm/internal/mcpserver"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/peernet"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/registry"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/relay"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/smt"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/standby"
@@ -647,6 +648,10 @@ func runIndex(args []string) error {
 	refresh := fs.Duration("refresh", time.Minute, "how often to read the hosts' catalogs again")
 	ownersRest := fs.Duration("owners-rest", 2*time.Second, "the longest the count of who holds a repository's lines rests after a file, resting as long as the file took (0: none)")
 	requestLog := fs.String("request-log", index.LogAll, "which requests get a line in the log: all, slow (slower than 1s, larger than 1 MiB or allocating 64 MiB, each with the Go heap before and after) or off")
+	registryDir := fs.String("registry", "", "also serve, read-only under /v1/registry/, the list of handles a "+
+		"registry's writer keeps in this folder; off when empty")
+	registryKey := fs.String("registry-key", "", "with --registry: the key the registry signs its checkpoints and "+
+		"receipts with, a note verifier key")
 	voteAgreement := fs.Bool("vote-agreement", false, "add pairwise vote agreement against chance, voting blocs and the largest against the seats that block a removal to each swarm's governance view (/v1/swarms/{id}/governance), which say who votes with whom; left out when off")
 	debugAddr := fs.String("debug-addr", "", "serve Go's profiles (heap, allocations, goroutines, CPU) on this loopback address, such as 127.0.0.1:6060; off when empty")
 	memoryLimit := fs.String("memory-limit", "auto", "the Go heap's soft limit, near which it collects more often rather than grow: auto (80% of the memory limit of the process's cgroup, such as systemd's MemoryMax, when one is set), a size such as 512MiB, or off; GOMEMLIMIT wins")
@@ -699,9 +704,31 @@ func runIndex(args []string) error {
 	x.VoteAgreement = *voteAgreement
 	x.LocalPeers = !*public
 	x.Drand, x.DrandChain = drand.New(""), proto.DrandChain
+	var list http.Handler
+	if *registryDir != "" {
+		if *registryKey == "" {
+			return errors.New("--registry needs --registry-key, the key the registry signs its list with")
+		}
+		v, err := registry.OpenView(*registryDir, *registryKey)
+		if err != nil {
+			return fmt.Errorf("--registry-key: %w", err)
+		}
+		if err := v.Refresh(); err != nil {
+			log.Printf("the registry in %s can't be read yet, so /v1/registry/ answers 503 until it can: %v", *registryDir, err)
+		}
+		list = v.Handler()
+	}
 	go x.Run(context.Background())
+	handler := x.Handler()
+	if list != nil {
+		mux := http.NewServeMux()
+		mux.Handle("/v1/registry/", http.StripPrefix("/v1/registry", list))
+		mux.Handle("/", handler)
+		handler = mux
+		log.Printf("serving the registry in %s under /v1/registry/", *registryDir)
+	}
 	log.Printf("index in %s serving on %s", *dir, *listen)
-	srv := &http.Server{Addr: *listen, Handler: x.Handler(), ReadHeaderTimeout: 10 * time.Second,
+	srv := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 		WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute}
 	return srv.ListenAndServe()
 }
@@ -712,7 +739,7 @@ func runRegistry(args []string) error {
 		args = []string{"list"}
 	}
 	s, err := discover.Load(home)
-	if err != nil && args[0] != "serve" && args[0] != "check" {
+	if err != nil && args[0] != "serve" && args[0] != "check" && args[0] != "verify" {
 		return err
 	}
 	if args[0] == "add" || args[0] == "remove" {
@@ -785,6 +812,79 @@ func runRegistry(args []string) error {
 			}
 		}
 		fmt.Printf("%s: %d hosts, all valid\n", pos[0], len(l.Hosts))
+		return nil
+	case "verify":
+		fs := newFlagSet("registry verify", flag.ExitOnError)
+		key := fs.String("key", "", "the registry's key, a note verifier key such as registry.example+1234abcd+AZ..., "+
+			"taken from somewhere other than the registry, such as a swarm's first entry")
+		saved := fs.String("checkpoint", "", "a file to keep the registry's checkpoint in: the list must still hold what "+
+			"the one there did, and the file then holds the one just checked")
+		var receipts multi
+		fs.Var(&receipts, "receipt", "a file holding a receipt the registry gave, which the list must hold as it says "+
+			"(repeatable)")
+		var witnesses multi
+		fs.Var(&witnesses, "witness", "a witness's key, whose cosignature of the checkpoint is checked and reported "+
+			"(repeatable)")
+		cosigned := fs.Int("cosigned", 1, "with --witness, how many of the witnesses must have cosigned the checkpoint")
+		var pos []string
+		for rest := args[1:]; len(rest) > 0; {
+			fs.Parse(rest)
+			if rest = fs.Args(); len(rest) > 0 {
+				pos, rest = append(pos, rest[0]), rest[1:]
+			}
+		}
+		web := len(pos) == 1 && (strings.HasPrefix(pos[0], "https://") || strings.HasPrefix(pos[0], "http://"))
+		if !web || *key == "" {
+			return errors.New("usage: oas registry verify --key KEY [--checkpoint FILE] [--receipt FILE]... " +
+				"[--witness KEY]... [--cosigned N] URL")
+		}
+		o := registry.CheckOptions{Witnesses: witnesses}
+		if len(witnesses) > 0 {
+			if *cosigned < 0 || *cosigned > len(witnesses) {
+				return fmt.Errorf("--cosigned is from 0 to the %d witnesses given", len(witnesses))
+			}
+			o.Cosigned = *cosigned
+		}
+		if *saved != "" {
+			older, err := os.ReadFile(*saved)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			o.Older = older
+		}
+		for _, f := range receipts {
+			rc, err := os.ReadFile(f)
+			if err != nil {
+				return err
+			}
+			o.Receipts = append(o.Receipts, rc)
+		}
+		rep, err := registry.Check(context.Background(), &http.Client{Timeout: 2 * time.Minute}, pos[0], *key, o)
+		if errors.Is(err, registry.ErrLied) {
+			return fmt.Errorf("%s: %w; the registry signed what shows it, so keep the checkpoint and receipts to show others", pos[0], err)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w; this alone proves nothing, as only what the registry signed can", pos[0], err)
+		}
+		if *saved != "" {
+			if err := durable.WriteFile(*saved, rep.Checkpoint, 0o644); err != nil {
+				return err
+			}
+		}
+		fmt.Printf("%s: %d rows (%d claimed, %d imported), all consistent", pos[0], rep.Size, rep.Claimed, rep.Imported)
+		if o.Older != nil {
+			fmt.Printf(", still holding what the checkpoint in %s did", *saved)
+		}
+		if len(o.Receipts) > 0 {
+			fmt.Printf(", and the %d receipts given", len(o.Receipts))
+		}
+		switch {
+		case len(rep.Cosigners) > 0:
+			fmt.Printf("; cosigned by %s", strings.Join(rep.Cosigners, ", "))
+		case len(witnesses) > 0:
+			fmt.Printf("; cosigned by none of the %d witnesses given", len(witnesses))
+		}
+		fmt.Println()
 		return nil
 	case "add", "remove":
 		if s.Managed {
