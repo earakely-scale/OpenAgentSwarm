@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/bridge"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/signer"
 )
 
 var update = flag.Bool("update", false, "rewrite the site's CLI reference, web/lib/docs/cli.json, from the commands as they are")
@@ -492,6 +493,7 @@ var runners = map[string]any{
 	"runBridge": runBridge, "runMCP": runMCP, "runList": runList, "runHarness": runHarness,
 	"runStartStop": runStartStop, "runStatusline": runStatusline, "runHook": runHook, "runDoctor": runDoctor,
 	"runVerify": runVerify, "runUse": runUse, "runMember": runMember, "runPerson": runPerson,
+	"runSigner": runSigner,
 }
 
 // shellWords splits an example as a POSIX shell would, its quotes taken off.
@@ -950,6 +952,11 @@ func checkExample(t *testing.T, c cmdText, ex string, takes map[string]bool) {
 	w := shellWords(ex)
 	for len(w) > 0 && envAssign.MatchString(w[0]) {
 		w = w[1:]
+	}
+	if len(w) > 1 && w[0] == "sudo" {
+		if w = w[1:]; w[0] == signer.Exe {
+			w = append([]string{"oas", "signer"}, w[1:]...)
+		}
 	}
 	path := append([]string{"oas"}, strings.Fields(c.name)...)
 	if len(w) < len(path) || !slices.Equal(w[:len(path)], path) {

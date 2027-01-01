@@ -1401,11 +1401,19 @@ func (b *Bridge) api() http.Handler {
 		// Every answer but status, which says how far a rebuild is, and wait, which its end wakes, is read from the
 		// whole replica. A send waits as long as its caller does.
 		if r.URL.Path != "/status" && r.URL.Path != "/wait" {
-			limit := rebuildWait
-			if r.Method == http.MethodPost {
-				limit = 0
+			var err error
+			if marks := r.URL.Path == "/inbox" && r.URL.Query().Get("mark") != "0"; r.Method == http.MethodGet && !marks {
+				if err = b.readWhole(w, r, mux); err == nil {
+					return
+				}
+			} else {
+				limit := rebuildWait
+				if r.Method == http.MethodPost {
+					limit = 0
+				}
+				_, err = b.awaitWhole(r.Context(), limit)
 			}
-			if err := b.awaitWhole(r.Context(), limit); err != nil {
+			if err != nil {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusServiceUnavailable)
 				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})

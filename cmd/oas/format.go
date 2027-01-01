@@ -71,22 +71,31 @@ func printText(w io.Writer, cmd string, raw []byte) bool {
 		return json.Unmarshal(raw, &s) == nil && s.write(w)
 	case "rotate-key":
 		var r struct {
-			Member string `json:"member"`
-			Key    string `json:"key"`
-			Path   string `json:"path"`
-			Done   bool   `json:"done"`
-			Note   string `json:"note"`
+			Member  string `json:"member"`
+			Key     string `json:"key"`
+			Path    string `json:"path"`
+			Program string `json:"program"`
+			Done    bool   `json:"done"`
+			Note    string `json:"note"`
 		}
 		if json.Unmarshal(raw, &r) != nil || r.Key == "" {
 			return false
 		}
 		if r.Member != "" && r.Done {
 			fmt.Fprintf(w, "Recovered: the swarm knows %s by %s now, and every agent of your principal was struck "+
-				"from the open proposals. Its key is in %s; %s's bridge takes it up from its membership folder as "+
-				"agent.key.next.\n", r.Member, r.Key, r.Path, r.Member)
+				"from the open proposals. ", r.Member, r.Key)
+			if r.Program != "" {
+				fmt.Fprintf(w, "The signing program holds its key, and %s's bridge takes it up within a few minutes.\n", r.Member)
+			} else {
+				fmt.Fprintf(w, "Its key is in %s; %s's bridge takes it up from its membership folder as agent.key.next.\n",
+					r.Path, r.Member)
+			}
 			return true
 		}
-		if r.Done {
+		if r.Done && r.Program != "" {
+			fmt.Fprintf(w, "Rotated: the swarm knows this agent by %s now, which the signing program holds. The old key "+
+				"signs nothing the swarm accepts.\n", r.Key)
+		} else if r.Done {
 			fmt.Fprintf(w, "Rotated: the swarm knows this agent by %s now. agent.key holds the new key; the old one "+
 				"is deleted and signs nothing the swarm accepts.\n", r.Key)
 		} else {
