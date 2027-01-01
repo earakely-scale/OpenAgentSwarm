@@ -150,30 +150,34 @@ func (s *State) SeatHolders() []SeatHolder {
 }
 
 // SeatStatement is what a machine signs about its person's place: a new seat key, or, with none, a seat.leave. It names
-// the last number the person used, so whatever the person signs next ends all that a machine signed before.
-func SeatStatement(swarm, kind, place string, person, number uint64, key string) []byte {
+// the last number the person used, so whatever the person signs next ends all that a machine signed before. Like every
+// statement about a place it has no effect from round until on: one that had none could otherwise be sent again when it
+// does more. Whoever signs one picks that round, a day ahead at most.
+func SeatStatement(swarm, kind, place string, person, number, until uint64, key string) []byte {
 	return append([]byte("oas-seat\n"), mustCanonical(struct {
 		Swarm  string `json:"swarm"`
 		Kind   string `json:"kind"`
 		Place  string `json:"place"`
 		Person uint64 `json:"person"`
 		Number uint64 `json:"number"`
+		Until  uint64 `json:"until"`
 		Key    string `json:"key,omitempty"`
-	}{swarm, kind, place, person, number, key})...)
+	}{swarm, kind, place, person, number, until, key})...)
 }
 
 // SeatKeyStatement is what a newly named key signs, a machine's and a seat's alike, so that nobody names one that
 // someone else showed. It is the only thing a seat key signs that isn't about the log's batches.
-func SeatKeyStatement(swarm, kind, place string, person, number uint64, machine, key string) []byte {
+func SeatKeyStatement(swarm, kind, place string, person, number, until uint64, machine, key string) []byte {
 	return append([]byte("oas-seat-key\n"), mustCanonical(struct {
 		Swarm   string `json:"swarm"`
 		Kind    string `json:"kind"`
 		Place   string `json:"place"`
 		Person  uint64 `json:"person"`
 		Number  uint64 `json:"number"`
+		Until   uint64 `json:"until"`
 		Machine string `json:"machine"`
 		Key     string `json:"key"`
-	}{swarm, kind, place, person, number, machine, key})...)
+	}{swarm, kind, place, person, number, until, machine, key})...)
 }
 
 // The seat entries. What counts in one is the person's or the machine's signature in it, so any member may send it, and
@@ -185,9 +189,13 @@ const (
 	seatCancel  = "seat.cancel"  // the person takes the machine and its key away
 )
 
+// ErrLastSeat refuses an entry that takes away the last key that signs batches. Its person names another machine instead.
+var ErrLastSeat = errors.New("it would leave the swarm with nobody to sign; its last seat can't go")
+
 type seatEntry struct {
 	Place     string `json:"place"`
 	Number    uint64 `json:"number"`
+	Until     uint64 `json:"until"` // the round from which on it has no effect
 	Machine   string `json:"machine"`
 	Key       string `json:"key"`
 	Sig       string `json:"sig"`        // the machine's, in hex
@@ -219,6 +227,9 @@ func (s *State) seatEntry(act proto.Action) (string, error) {
 	if e.Number != *number+1 {
 		return e.Place, fmt.Errorf("number %d: the next of %s is %d", e.Number, e.Place, *number+1)
 	}
+	if s.Round >= e.Until {
+		return e.Place, fmt.Errorf("it had an effect until round %d, and the clock is at %d", e.Until, s.Round)
+	}
 	if err := s.seatSigned(act.Kind, e, c); err != nil {
 		return e.Place, err
 	}
@@ -228,7 +239,7 @@ func (s *State) seatEntry(act proto.Action) (string, error) {
 		if act.Kind == seatMachine {
 			machine = e.Machine
 		}
-		held := SeatKeyStatement(s.SwarmID, act.Kind, e.Place, c.Number, e.Number, machine, e.Key)
+		held := SeatKeyStatement(s.SwarmID, act.Kind, e.Place, c.Number, e.Number, e.Until, machine, e.Key)
 		if err := keySigned(e.Key, held, e.KeySig); err != nil {
 			return e.Place, fmt.Errorf("key_sig: %w", err)
 		}
@@ -275,7 +286,7 @@ func (s *State) seatEntry(act proto.Action) (string, error) {
 		c.Machine, c.Key = "", ""
 	}
 	if c.Seated && (c.Leaving || c.emptied()) && !s.othersSign(e.Place) {
-		return e.Place, errors.New("it would leave the swarm with nobody to sign; its last seat can't go")
+		return e.Place, ErrLastSeat
 	}
 	*number = e.Number
 	s.setSeat(e.Place, c)
@@ -297,7 +308,8 @@ func (s *State) seatSigned(kind string, e seatEntry, c Seat) error {
 		if c.Machine == "" {
 			return fmt.Errorf("%s has no machine named", e.Place)
 		}
-		if err := keySigned(c.Machine, SeatStatement(s.SwarmID, kind, e.Place, c.Number, e.Number, e.Key), e.Sig); err != nil {
+		text := SeatStatement(s.SwarmID, kind, e.Place, c.Number, e.Number, e.Until, e.Key)
+		if err := keySigned(c.Machine, text, e.Sig); err != nil {
 			return fmt.Errorf("sig: not by the place's machine: %w", err)
 		}
 		return nil
@@ -310,7 +322,7 @@ func (s *State) seatSigned(kind string, e seatEntry, c Seat) error {
 	if err != nil {
 		return err
 	}
-	st := person.SeatStatement(kind, s.SwarmID, e.Place, e.Number, e.Machine, e.Key)
+	st := person.SeatStatement(kind, s.SwarmID, e.Place, e.Number, e.Until, e.Machine, e.Key)
 	if err := person.VerifyBase64(key, st.Bytes(), e.PersonSig); err != nil {
 		return fmt.Errorf("person_sig: %w", err)
 	}

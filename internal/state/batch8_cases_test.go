@@ -251,7 +251,7 @@ func TestBatchFirstStepGivesTheDay(t *testing.T) {
 	}
 	_, e := h.task()
 	h.batch(0, e)
-	if _, err := s.ApplyBatch(s.Entries, Batch{Seats: 4, Steps: []SignedRound{{start + 1, testSig(start + 1)}}}); err == nil {
+	if _, err := s.ApplyBatch(s.Entries, Batch{Steps: []SignedRound{{start + 1, testSig(start + 1)}}}); err == nil {
 		t.Fatal("the first step may leave the boundary out")
 	}
 	if got := s.StepRounds(start + 1); !slices.Equal(got, []uint64{day, start + 1}) {

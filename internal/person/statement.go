@@ -61,6 +61,7 @@ type Statement struct {
 	Machine string `json:"machine,omitempty"`
 	SeatKey string `json:"seat_key,omitempty"`
 	Number  uint64 `json:"number,omitempty"`
+	Until   uint64 `json:"until,omitempty"`
 }
 
 // Bytes are the statement's signed bytes: the line oas-person, then its JCS form.
@@ -102,8 +103,8 @@ const seatRules = 8
 
 // SeatStatement is what a person signs about their seat in a swarm whose members hold its log: that a machine with a
 // seat key signs for them, or, naming neither, that they leave the seat or cancel the key. Each has the place's next
-// number, so none counts twice.
-func SeatStatement(kind, swarm, principal string, number uint64, machine, seatKey string) Statement {
+// number, so none counts twice, and the round from which on it has no effect.
+func SeatStatement(kind, swarm, principal string, number, until uint64, machine, seatKey string) Statement {
 	return Statement{Kind: kind, Swarm: swarm, Rules: seatRules, Principal: principal, Machine: machine,
-		SeatKey: seatKey, Number: number}
+		SeatKey: seatKey, Number: number, Until: until}
 }

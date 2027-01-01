@@ -3,6 +3,7 @@ package state
 import (
 	"crypto/ed25519"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -26,6 +27,9 @@ func heldSeats(n int) map[string]*Seat {
 	return out
 }
 
+// until is an end round that no test reaches, for a statement about a seat.
+const until = uint64(1) << 40
+
 func testKey(name string) (ed25519.PrivateKey, string) {
 	k := ed25519.NewKeyFromSeed(persontest.Seed(name))
 	return k, proto.DIDKey(k.Public().(ed25519.PublicKey))
@@ -34,14 +38,15 @@ func testKey(name string) (ed25519.PrivateKey, string) {
 // seated is a swarm whose members hold its log, each of them a voter with a person key, and the first n with a seat.
 type seated struct {
 	held
-	by map[string]*actor // by place
-	at []string          // the places, in the members' order
+	by   map[string]*actor // by place
+	at   []string          // the places, in the members' order
+	ends uint64            // the end round of what is signed
 }
 
 func seat(t *testing.T, members, n int) seated {
 	v := defaultWorld(t).allocWorld(members)
 	v.st.Policy.Voting = "all"
-	w := seated{held: held{v}, by: map[string]*actor{}}
+	w := seated{held: held{v}, by: map[string]*actor{}, ends: until}
 	v.st.People = map[string]*Person{}
 	first := map[string]*Seat{}
 	for i, a := range append([]*actor{v.founder}, v.m...) {
@@ -86,7 +91,7 @@ func (w seated) hold(a map[string]any, signers map[string]string, machine, key s
 	for field, name := range signers {
 		k, _ := testKey(name)
 		a[field] = hex.EncodeToString(ed25519.Sign(k, SeatKeyStatement(w.st.SwarmID, a["oas"].(string), p, w.named(p),
-			a["number"].(uint64), machine, key)))
+			a["number"].(uint64), a["until"].(uint64), machine, key)))
 	}
 }
 
@@ -102,7 +107,7 @@ func (w seated) numbered(kind, p string, m, key int, n uint64) LoggedEntry {
 }
 
 func (w seated) action(kind, p string, m, key int, n uint64) map[string]any {
-	a := map[string]any{"oas": kind, "place": p, "number": n}
+	a := map[string]any{"oas": kind, "place": p, "number": n, "until": w.ends}
 	machine, text := "", ""
 	if key != 0 {
 		_, text = testKey(fmt.Sprintf("%s/seat-%d", p, key))
@@ -123,9 +128,9 @@ func (w seated) action(kind, p string, m, key int, n uint64) map[string]any {
 	}
 	if m != 0 {
 		k, _ := testKey(fmt.Sprintf("%s/machine-%d", p, m))
-		a["sig"] = hex.EncodeToString(ed25519.Sign(k, SeatStatement(w.st.SwarmID, kind, p, w.named(p), n, text)))
+		a["sig"] = hex.EncodeToString(ed25519.Sign(k, SeatStatement(w.st.SwarmID, kind, p, w.named(p), n, w.ends, text)))
 	} else {
-		a["person_sig"] = w.person(p).SignStatement(person.SeatStatement(kind, w.st.SwarmID, p, n, machine, text))
+		a["person_sig"] = w.person(p).SignStatement(person.SeatStatement(kind, w.st.SwarmID, p, n, w.ends, machine, text))
 	}
 	return a
 }
@@ -220,12 +225,12 @@ func TestSeatsComeAndGo(t *testing.T) {
 	w.bad("has no machine", w.in(5), SeatNotes{Back: w.places(3)})
 	w.ok(w.in(5), SeatNotes{}, w.entry(seatMachine, w.at[3], 0, 1))
 	w.holders(0, 1, 2)
-	w.epoch(1)
+	w.epoch(2) // the first step gives the day, and with it a new order of leaders
 	if !w.ok(w.in(5), SeatNotes{Back: w.places(3)}).Ended {
 		t.Fatal("a new seat doesn't end the epoch")
 	}
 	w.holders(0, 1, 2, 3)
-	w.epoch(2)
+	w.epoch(3)
 	w.bad("has a seat", w.in(5), SeatNotes{Back: w.places(3)})
 	w.ok(w.in(5), SeatNotes{Silent: w.places(1, 3)})
 	w.holders(0, 2)
@@ -301,6 +306,9 @@ func TestSeatsLeave(t *testing.T) {
 	}
 	w.bad("may have none", w.in(5), SeatNotes{Back: one})
 	w.none("nobody to sign", w.entry(seatLeave, w.at[0], 1, 0))
+	if err := w.applyAgain(w.signed(seatCancel, w.at[0], 0, 0)); !errors.Is(err, ErrLastSeat) {
+		t.Fatalf("the last seat's cancel: %v", err)
+	}
 	w.none("nobody to sign", w.entry(seatCancel, w.at[0], 0, 0))
 	w.ok(3*DayRounds, SeatNotes{Back: one})
 	// Of two that leave in one batch the second stays.
@@ -356,10 +364,11 @@ func TestSeatKeysAreNobodyElses(t *testing.T) {
 	try := func(text string, machine, key ed25519.PrivateKey) {
 		t.Helper()
 		did := func(k ed25519.PrivateKey) string { return proto.DIDKey(k.Public().(ed25519.PublicKey)) }
-		st := person.SeatStatement(seatMachine, w.st.SwarmID, p, 1, did(machine), did(key))
-		held := SeatKeyStatement(w.st.SwarmID, seatMachine, p, 0, 1, did(machine), did(key))
-		w.none(text, w.say(w.founder, map[string]any{"oas": seatMachine, "place": p, "number": 1, "machine": did(machine),
-			"key": did(key), "person_sig": w.person(p).SignStatement(st), "key_sig": hex.EncodeToString(ed25519.Sign(key, held)),
+		st := person.SeatStatement(seatMachine, w.st.SwarmID, p, 1, until, did(machine), did(key))
+		held := SeatKeyStatement(w.st.SwarmID, seatMachine, p, 0, 1, until, did(machine), did(key))
+		w.none(text, w.say(w.founder, map[string]any{"oas": seatMachine, "place": p, "number": 1, "until": until,
+			"machine": did(machine),
+			"key":     did(key), "person_sig": w.person(p).SignStatement(st), "key_sig": hex.EncodeToString(ed25519.Sign(key, held)),
 			"machine_sig": hex.EncodeToString(ed25519.Sign(machine, held))}))
 	}
 	a, _ := testKey("a")
@@ -402,7 +411,7 @@ func TestManySeats(t *testing.T) {
 	w.ok(w.in(3), SeatNotes{}, leave)
 	w.holders(all...)
 	w.ok(w.in(3), SeatNotes{}, w.entry(seatMachine, w.at[7], 0, 2))
-	w.epoch(2)
+	w.epoch(3)
 	if w.st.Epoch.Changed != start {
 		t.Fatal("a new key counts as a change of who holds the seats")
 	}
@@ -487,8 +496,8 @@ func TestThePersonOverrulesTheMachine(t *testing.T) {
 	early := w.signed(seatKey, p, 2, 8)
 	n := w.st.Seats[p].Number + 1
 	w.ok(w.in(WeekRounds+5), SeatNotes{})
-	same := map[string]any{"oas": seatMachine, "place": p, "number": n, "machine": m, "key": k,
-		"person_sig": w.person(p).SignStatement(person.SeatStatement(seatMachine, w.st.SwarmID, p, n, m, k))}
+	same := map[string]any{"oas": seatMachine, "place": p, "number": n, "until": until, "machine": m, "key": k,
+		"person_sig": w.person(p).SignStatement(person.SeatStatement(seatMachine, w.st.SwarmID, p, n, until, m, k))}
 	w.hold(same, map[string]string{"machine_sig": p + "/machine-2", "key_sig": p + "/seat-9"}, m, k)
 	w.ok(w.in(5), SeatNotes{}, w.say(w.founder, same))
 	for _, a := range []map[string]any{late, early} {
@@ -517,6 +526,40 @@ func TestAnEarlySeatKeyCountsLater(t *testing.T) {
 	w.ok(w.in(5), SeatNotes{KeyGone: w.places(1)}, w.say(w.founder, e))
 	if _, k := testKey(p + "/seat-2"); w.st.Seats[p].Signs != k {
 		t.Fatal("the statement didn't count the second time")
+	}
+}
+
+// What is signed about a place ends at the round it names, which nobody else can move.
+func TestSeatStatementsEnd(t *testing.T) {
+	w := seat(t, 4, 4)
+	p, end := w.at[1], w.in(10)
+	w.ends = end
+	late := []map[string]any{w.signed(seatKey, p, 1, 2), w.signed(seatLeave, p, 1, 0), w.signed(seatLeave, p, 0, 0),
+		w.signed(seatCancel, p, 0, 0), w.signed(seatMachine, p, 0, 2)}
+	try := func(a map[string]any) error {
+		was := *w.founder
+		defer func() { *w.founder = was }()
+		res, err := w.noted(w.in(1), SeatNotes{KeyGone: w.places(1)}, w.say(w.founder, a))
+		mustOK(t, err)
+		mustOK(t, w.st.UndoBatches(1))
+		return res.Entries[0].Refused
+	}
+	w.ok(end-1, SeatNotes{})
+	for _, a := range late {
+		if err := try(a); err != nil {
+			t.Fatalf("a round before its end, %s: %v", a["oas"], err)
+		}
+		longer := maps.Clone(a)
+		longer["until"] = end + 1
+		if err := try(longer); err == nil {
+			t.Fatalf("%s has an end that nobody signed", a["oas"])
+		}
+	}
+	w.ok(end, SeatNotes{})
+	for _, a := range late {
+		if err := try(a); err == nil || !strings.Contains(err.Error(), "had an effect until") {
+			t.Fatalf("at its end, %s: %v", a["oas"], err)
+		}
 	}
 }
 
@@ -558,10 +601,10 @@ func TestSeatEntriesSayNoMore(t *testing.T) {
 	_, key := testKey("other")
 	n := w.st.Seats[p].Number + 1
 	by := func(kind, machine, key string) string {
-		return w.person(p).SignStatement(person.SeatStatement(kind, w.st.SwarmID, p, n, machine, key))
+		return w.person(p).SignStatement(person.SeatStatement(kind, w.st.SwarmID, p, n, until, machine, key))
 	}
 	k, _ := testKey(p + "/machine-1")
-	sig := hex.EncodeToString(ed25519.Sign(k, SeatStatement(w.st.SwarmID, seatLeave, p, n-1, n, "")))
+	sig := hex.EncodeToString(ed25519.Sign(k, SeatStatement(w.st.SwarmID, seatLeave, p, n-1, n, until, "")))
 	for _, x := range []struct {
 		text string
 		a    map[string]any
@@ -573,7 +616,7 @@ func TestSeatEntriesSayNoMore(t *testing.T) {
 		{"names no machine or key", map[string]any{"oas": seatLeave, "key": key, "person_sig": by(seatLeave, "", key)}},
 		{"names no machine or key", map[string]any{"oas": seatCancel, "machine": key, "person_sig": by(seatCancel, key, "")}},
 	} {
-		x.a["place"], x.a["number"] = p, n
+		x.a["place"], x.a["number"], x.a["until"] = p, n, until
 		w.none(x.text, w.say(w.founder, x.a))
 	}
 	w.ok(w.in(5), SeatNotes{}, w.entry(seatCancel, p, 0, 0))
@@ -583,8 +626,9 @@ func TestSeatEntriesSayNoMore(t *testing.T) {
 	q := w.at[2]
 	old := w.st.Seats[w.at[0]].Signs
 	_, machine := testKey("machine")
-	take := map[string]any{"oas": seatMachine, "place": q, "number": uint64(2), "machine": machine, "key": old,
-		"person_sig": w.person(q).SignStatement(person.SeatStatement(seatMachine, w.st.SwarmID, q, 2, machine, old))}
+	take := map[string]any{"oas": seatMachine, "place": q, "number": uint64(2), "until": until,
+		"machine": machine, "key": old,
+		"person_sig": w.person(q).SignStatement(person.SeatStatement(seatMachine, w.st.SwarmID, q, 2, until, machine, old))}
 	w.hold(take, map[string]string{"machine_sig": "machine", "key_sig": w.at[0] + "/seat-1"}, machine, old)
 	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Entries: []LoggedEntry{w.entry(seatMachine, w.at[0], 0, 2),
 		w.say(w.founder, take)}})
