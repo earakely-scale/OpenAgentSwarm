@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"path"
 	"strconv"
+	"strings"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/host"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
@@ -17,7 +19,7 @@ import (
 // witnesses haven't vouched for. Who may read is as at the host (CheckReader).
 func (b *Bridge) LogHandler() http.Handler {
 	mux := http.NewServeMux()
-	at := "GET /s/" + b.cfg.Handle
+	at := "GET /s/{swarm}"
 	mux.HandleFunc(at+"/checkpoint", func(w http.ResponseWriter, r *http.Request) {
 		_, raw := b.finalCheckpoint()
 		if raw == "" {
@@ -41,7 +43,14 @@ func (b *Bridge) LogHandler() http.Handler {
 	mux.HandleFunc(at+"/snapshot", b.reads(func(w http.ResponseWriter, r *http.Request) {
 		host.ServeSnapshot(w, r, b.TickMaps())
 	}))
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// By the address and not the config's handle, which it may lack. The address changes when the swarm moves.
+		if !strings.HasPrefix(r.URL.Path, "/s/"+path.Base(b.Config().SwarmURL)+"/") {
+			http.NotFound(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 // finalCheckpoint is the newest final checkpoint the bridge holds, and the size it covers; "" for none.

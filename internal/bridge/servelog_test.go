@@ -356,6 +356,26 @@ func TestWhereACopyIsServed(t *testing.T) {
 	ln.Close()
 }
 
+// A copy is at its swarm's address, whatever the config calls the swarm, and nowhere else.
+func TestACopyIsAtItsSwarmsAddress(t *testing.T) {
+	b := &Bridge{}
+	srv := httptest.NewServer(b.LogHandler())
+	defer srv.Close()
+	for _, handle := range []string{"", "another name", "{"} {
+		b.cfg.Handle = handle
+		b.LogHandler()
+	}
+	for _, at := range []string{"load", "moved"} {
+		b.SetSwarmURL("https://host.example/s/" + at)
+		for path, want := range map[string]string{"/s/" + at + "/checkpoint": "no final checkpoint", "/s/other/checkpoint": "404 page",
+			"/s//checkpoint": "404 page", "/checkpoint": "404 page"} {
+			if _, body, _ := fetched(t, srv.URL+path); !strings.Contains(body, want) {
+				t.Errorf("%s at %s: %q", path, at, body)
+			}
+		}
+	}
+}
+
 // A running bridge serves its copy where its config says, and one whose address is taken goes on without.
 func TestABridgeServesItsCopy(t *testing.T) {
 	r := newFastRig(t, 400, nil)
