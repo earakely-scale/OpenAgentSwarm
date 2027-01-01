@@ -179,6 +179,13 @@ jobs:
           go vet -tags fastclock ./...
           go test -tags fastclock -count=1 ./internal/proto/ ./cmd/oas-drand/
           go test -tags fastclock -count=1 -run 'Paced' ./internal/bridge/
+      - name: the signing program as another user
+        # An agent's process against the program that holds its key, each as a user of its own, which takes root.
+        if: contains(matrix.run, 'release')
+        run: |
+          go test -c -o signer.test ./internal/signer
+          sudo ./signer.test -test.run '^TestAnotherUser$' -test.v | tee signer.log
+          grep -q '^--- PASS: TestAnotherUser' signer.log
       - name: smoke
         if: contains(matrix.run, 'release')
         run: go build -o oas ./cmd/oas && bash scripts/smoke.sh ./oas
