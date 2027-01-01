@@ -9,8 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/sumdb/note"
+
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
-	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
 // Under rules 8 a swarm's first entry is public for good, in the swarm's log and behind its id, so it holds no text
@@ -135,8 +136,9 @@ func CheckFirst(m proto.Message) (First, error) {
 	return First{Swarm: proto.SwarmIDFromGenesis(id), Handle: g.Name, Registry: g.Registry}, nil
 }
 
+// checkRegistry takes a plain Ed25519 note key only: a witness's cosignature key can't sign a receipt.
 func checkRegistry(r Registry) error {
-	if _, err := tlog.NewVerifier(r.VKey); err != nil {
+	if _, err := note.NewVerifier(r.VKey); err != nil {
 		return fmt.Errorf("registry %q: vkey: %w", r.Name, err)
 	}
 	if name, _, _ := strings.Cut(r.VKey, "+"); name != r.Name {

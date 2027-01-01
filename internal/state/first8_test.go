@@ -10,6 +10,7 @@ import (
 	"golang.org/x/mod/sumdb/note"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/tlog"
 )
 
 func firstEntry(t *testing.T, key ed25519.PrivateKey, action map[string]any, change func(*proto.Message, *proto.Meta)) proto.Message {
@@ -31,6 +32,10 @@ func firstEntry(t *testing.T, key ed25519.PrivateKey, action map[string]any, cha
 func TestCheckFirst(t *testing.T) {
 	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
 	_, vkey, err := note.GenerateKey(nil, "registry.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cosigner, err := tlog.CosignatureVKey(vkey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +74,7 @@ func TestCheckFirst(t *testing.T) {
 		"a text of no length":      with("profile", map[string]any{"hash": text["hash"], "size": 0}),
 		"another registry's name":  with("registry", map[string]any{"name": "other.example", "vkey": vkey}),
 		"a registry without a key": with("registry", map[string]any{"name": "registry.example"}),
+		"a witness's key":          with("registry", map[string]any{"name": "registry.example", "vkey": cosigner}),
 		"a null registry":          with("registry", json.RawMessage("null")),
 		"an unknown field":         with("contact", "my address"),
 		"an unknown text field":    with("about", map[string]any{"hash": text["hash"], "size": 40, "note": "my address"}),
