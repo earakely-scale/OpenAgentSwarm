@@ -56,6 +56,11 @@ type Statement struct {
 	Evidence []int64 `json:"evidence,omitempty"`
 	Choice   string  `json:"choice,omitempty"`
 	Round    uint64  `json:"round,omitempty"`
+
+	// seat.machine, seat.leave and seat.cancel
+	Machine string `json:"machine,omitempty"`
+	SeatKey string `json:"seat_key,omitempty"`
+	Number  uint64 `json:"number,omitempty"`
 }
 
 // Bytes are the statement's signed bytes: the line oas-person, then its JCS form.
@@ -90,4 +95,15 @@ func ProposalStatement(swarm, principal, typ, value, rationale string, evidence 
 func VoteStatement(swarm, principal, proposal, entry, typ, value, choice string, round uint64) Statement {
 	return Statement{Kind: KindVote, Swarm: swarm, Rules: StatementRules, Principal: principal, Proposal: proposal,
 		Entry: entry, Type: typ, Value: value, Choice: choice, Round: round}
+}
+
+// seatRules is the rules version whose text defines what a person signs about a seat.
+const seatRules = 8
+
+// SeatStatement is what a person signs about their seat in a swarm whose members hold its log: that a machine with a
+// seat key signs for them, or, naming neither, that they leave the seat or cancel the key. Each has the place's next
+// number, so none counts twice.
+func SeatStatement(kind, swarm, principal string, number uint64, machine, seatKey string) Statement {
+	return Statement{Kind: kind, Swarm: swarm, Rules: seatRules, Principal: principal, Machine: machine,
+		SeatKey: seatKey, Number: number}
 }

@@ -137,7 +137,8 @@ func (s *State) proposalEnds(p *Proposal) timed {
 	c := *p
 	x := timed{id: "proposals/" + p.ID, clock: &c.Clock, quorum: &c.QuorumRound, put: func() { s.touchProposal(p); *p = c }}
 	if c.Rule != "" && (c.Status == "open" || c.objectable()) {
-		x.ends = []end{{"min", &c.MinRound, ""}, {"max", &c.MaxRound, ""}}
+		// an objection opens a new window under another rule, whose ends may fall where the old ones did
+		x.ends = []end{{"min", &c.MinRound, c.Rule}, {"max", &c.MaxRound, c.Rule}}
 	}
 	if c.Status == "open" && c.Panel != nil && c.Panel.Until != 0 {
 		n := *c.Panel

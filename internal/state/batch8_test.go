@@ -30,7 +30,7 @@ func drawsOf(s *State) map[string]uint64 {
 			}
 		}
 		if t.Window != nil && t.Window.Draw != 0 {
-			out[fmt.Sprintf("claim %s %d", t.ID, t.Window.Bids[0].Entry)] = t.Window.Draw
+			out[fmt.Sprintf("claim %s %d", t.ID, t.Window.Close)] = t.Window.Draw
 		}
 		if t.Audit.waits() && t.Audit.Round != 0 {
 			out[fmt.Sprintf("audit %s %d", t.ID, t.Audit.Entry)] = t.Audit.Round
@@ -153,7 +153,8 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 		equip(s)
 	}
 	s.Rules, s.supports = 8, 8
-	s.holdByMembers()
+	n := 1 + r.IntN(40)
+	s.holdByMembers(heldSeats(n))
 	twin := New()
 	for i, e := range g.log {
 		_, _ = twin.ApplyTx(int64(i), e.id, e.m)
@@ -162,7 +163,7 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 		equip(twin)
 	}
 	twin.Rules, twin.supports = 8, 8
-	twin.holdByMembers()
+	twin.holdByMembers(heldSeats(n))
 
 	fail := func(format string, a ...any) {
 		t.Helper()
@@ -249,7 +250,7 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 		if err := s.UndoBatches(1); err != nil { // the entries so far, which the generator tried one by one
 			fail("%v", err)
 		}
-		b := Batch{Entries: g.batch, Seats: 1 + r.IntN(40), Unclosed: r.IntN(10) == 0}
+		b := Batch{Entries: g.batch, Unclosed: r.IntN(10) == 0}
 		g.batch = nil
 		if _, err := s.ApplyBatch(s.Entries, b); err != nil { // steps go by what the entries and the close leave
 			fail("%v", err)
@@ -292,7 +293,7 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 		if n > 3000 {
 			fail("steps never bring it to rest: the next is due at %d", due)
 		}
-		b := Batch{Seats: 4}
+		b := Batch{}
 		if ok && !s.CloseDue() {
 			b.Steps = signedRounds(s, max(due, s.Round+1))
 		}

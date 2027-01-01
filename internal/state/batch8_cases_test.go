@@ -10,7 +10,7 @@ type held struct{ *vw }
 
 func hold(v *vw) held {
 	v.st.Rules, v.st.supports = 8, 8
-	v.st.holdByMembers()
+	v.st.holdByMembers(heldSeats(4))
 	return held{v}
 }
 
@@ -30,7 +30,7 @@ func (h held) on(a *actor, kind, tid string) LoggedEntry {
 // batch logs es, each of which must have an effect, then brings the clock to now, or leaves it if it is there.
 func (h held) batch(now uint64, es ...LoggedEntry) BatchResult {
 	h.t.Helper()
-	b := Batch{Entries: es, Seats: 4}
+	b := Batch{Entries: es}
 	if now > h.st.Round {
 		_, err := h.st.ApplyBatch(h.st.Entries, b)
 		mustOK(h.t, err)
@@ -87,7 +87,7 @@ func TestBatchClaims(t *testing.T) {
 		t.Fatalf("after the close the window is %+v", w)
 	}
 	late := h.on(h.m[0], "task.claim", two)
-	res, err := s.ApplyBatch(s.Entries, Batch{Entries: []LoggedEntry{late}, Seats: 4})
+	res, err := s.ApplyBatch(s.Entries, Batch{Entries: []LoggedEntry{late}})
 	mustOK(t, err)
 	if res.Entries[0].Refused == nil {
 		t.Fatal("a claim after the close is a bid")
@@ -117,7 +117,7 @@ func TestBatchLeaves(t *testing.T) {
 	h.batch(0)
 	h.batch(s.Tasks[tid].LeaseUntil)
 	closed := s.ClosedRound
-	_, err := s.ApplyBatch(s.Entries, Batch{Seats: 4, Unclosed: true})
+	_, err := s.ApplyBatch(s.Entries, Batch{Unclosed: true})
 	mustOK(t, err)
 	if s.Tasks[tid].Status != "claimed" || s.ClosedRound != closed || !s.CloseDue() {
 		t.Fatal("a batch that closes nothing ended the lease")
@@ -296,5 +296,31 @@ func TestBatchesKeepTheHostsNextDraw(t *testing.T) {
 	h.batch(set[0] + 2)
 	if d := s.Tasks[tid].Draw; d.Made != 1 || len(d.Rounds) != 1 {
 		t.Fatalf("after its first draw it is %+v", d)
+	}
+}
+
+// An objection turns a lazy proposal into a vote whose window opens at the next step, and a late quorum in the same batch
+// extends that window only if it would end sooner.
+func TestBatchObjectionAndQuorum(t *testing.T) {
+	for _, longer := range []bool{false, true} {
+		v := lazyWorld(defaultWorld(t))
+		pid := v.open(v.founder, "role.grant", grantM00)
+		if longer {
+			v.st.Policy.Extension = 90000
+		}
+		h := hold(v)
+		s := h.st
+		vote := func(a *actor) LoggedEntry {
+			return h.say(a, map[string]any{"oas": "vote.cast", "proposal": pid, "choice": "yes"})
+		}
+		contest := h.say(h.by["m01"], map[string]any{"oas": "proposal.contest", "proposal": pid})
+		h.batch(s.Round+7, contest, vote(h.founder), vote(h.by["m02"]), vote(h.by["m03"]))
+		p, w := s.Proposals[pid], s.window("objected")
+		if p.Rule != ruleMajority || p.QuorumRound != s.Round {
+			t.Fatalf("after an objection and a quorum the proposal is %+v", p)
+		}
+		if want := s.Round + max(w.Max, s.extension(p)); p.MinRound != s.Round+w.Min || p.MaxRound != want {
+			t.Fatalf("its window is %d to %d at round %d, not to %d", p.MinRound, p.MaxRound, s.Round, want)
+		}
 	}
 }
