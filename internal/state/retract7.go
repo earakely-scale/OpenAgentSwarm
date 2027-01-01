@@ -35,6 +35,7 @@ type Challenge struct {
 	Confirmations []Confirmation `json:"confirmations,omitempty"`
 	Status        string         `json:"status"`
 	Case          string         `json:"case,omitempty"`
+	Clock         *EndClock      `json:"clock,omitempty"` // rules 8 (ends8.go)
 }
 
 // Confirmation is one member's task.confirm of a challenge, which counts for its principal.

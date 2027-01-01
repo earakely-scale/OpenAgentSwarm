@@ -149,10 +149,11 @@ const auditPermission = "audit"
 // clears unactivated at LapseRound: Round, or the round it was scheduled at if later, plus the policy's
 // upgrade_lapse_rounds then.
 type Upgrade struct {
-	Version    int    `json:"version"`
-	Round      uint64 `json:"round"`
-	Proposal   string `json:"proposal"`
-	LapseRound uint64 `json:"lapse_round"`
+	Version    int       `json:"version"`
+	Round      uint64    `json:"round"`
+	Proposal   string    `json:"proposal"`
+	LapseRound uint64    `json:"lapse_round"`
+	Clock      *EndClock `json:"clock,omitempty"` // rules 8 (ends8.go)
 }
 
 // PrincipalClaim joins an agent to an existing principal: By, a current agent of it, signs PrincipalStatement.

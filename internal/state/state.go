@@ -803,6 +803,8 @@ type Task struct {
 	// Uncites are the citations of the task a rules-7 task.uncite took back (fedfloor7.go). Replaced, never changed in
 	// place.
 	Uncites []Uncite `json:"uncites,omitempty"`
+	// Clock is what rules 8 keeps of its ends (ends8.go).
+	Clock *EndClock `json:"clock,omitempty"`
 }
 
 // Submitted is a task submission.
@@ -928,6 +930,8 @@ type Proposal struct {
 	Panel       *CasePanel `json:"panel,omitempty"`
 	Hold        int        `json:"hold,omitempty"`
 	HeldRound   uint64     `json:"held_round,omitempty"`
+	// Clock is what rules 8 keeps of its ends (ends8.go).
+	Clock *EndClock `json:"clock,omitempty"`
 }
 
 // State is the swarm state. Every field is derived from the log.

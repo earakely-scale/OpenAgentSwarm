@@ -169,6 +169,8 @@ type Child struct {
 	Fork    *ChildFork    `json:"fork,omitempty"`
 	// Governance is what rules 7's federation floor reads of the child's policy at its newest anchor (fedfloor7.go).
 	Governance *ChildGovernance `json:"governance,omitempty"`
+	// Clock is what rules 8 keeps of its ends (ends8.go).
+	Clock *EndClock `json:"clock,omitempty"`
 }
 
 // ChildAnchor is a child checkpoint the parent anchored: its size, base64 root and state root, its tenure, the parent
