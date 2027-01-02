@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -19,16 +20,19 @@ const (
 	Joins                // from someone who isn't a member yet
 )
 
-// Waiting is an entry that can be logged and isn't yet. N is its place in its author's chain. Urgent is an entry that an
+// Waiting is an entry that can be logged and isn't yet. N is its place in its author's chain, after
+// Prev. Urgent is an entry that an
 // end would make worthless: a ballot, a verdict, a reveal, a renewal or an objection. Size counts its texts.
 type Waiting struct {
 	ID     string
 	Author string
 	Person string
 	N      uint64
+	Prev   string // the id of the author's entry before it
 	Class  Class
 	Urgent bool
 	Size   int
+	Seat   string // whose seat key it replaces, which takes notes that the present one doesn't answer
 }
 
 // room is what a selection may still take.
@@ -66,8 +70,12 @@ type picker struct {
 	count     map[string]int
 }
 
-// newPicker sorts entries into chains. next is the place of each author's next entry in the log.
-func newPicker(parent [32]byte, next func(author string) uint64, entries []Waiting, perPerson int) *picker {
+// Tail is an author's chain in the log: the place of the next entry, and the id of the last, or "".
+type Tail func(author string) (n uint64, prev string)
+
+// newPicker sorts entries into chains. Of two that an author signed for one place, the first by id goes, and with it
+// what was signed after it.
+func newPicker(parent [32]byte, next Tail, entries []Waiting, perPerson int) *picker {
 	p := &picker{parent: parent, perPerson: perPerson, count: map[string]int{}}
 	byAuthor := map[string][]Waiting{}
 	for _, w := range entries {
@@ -78,16 +86,28 @@ func newPicker(parent [32]byte, next func(author string) uint64, entries []Waiti
 			return cmp.Or(cmp.Compare(a.N, b.N), cmp.Compare(a.ID, b.ID))
 		})
 		c := &chain{author: author, person: list[0].Person, byPerson: p.tie(list[0].Person), byAuthor: p.tie(author)}
-		n := next(author)
+		n, prev := next(author)
 		for _, w := range list {
-			if w.N == n {
+			if w.N == n && w.Prev == prev {
 				c.entries = append(c.entries, w)
-				n++
+				n, prev = n+1, w.ID
 			}
 		}
 		p.chains = append(p.chains, c)
 	}
 	return p
+}
+
+// Ready are the waiting entries that the log can take, one after the other. An entry after a gap, or after one that isn't
+// in the log, isn't ready.
+func Ready(next Tail, waiting []Waiting) []Waiting {
+	on := map[string]bool{}
+	for _, c := range newPicker([32]byte{}, next, waiting, 0).chains {
+		for _, w := range c.entries {
+			on[w.ID] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(waiting), func(w Waiting) bool { return !on[w.ID] })
 }
 
 func (p *picker) tie(name string) [32]byte { return sha256.Sum256(append(p.parent[:], name...)) }
@@ -171,7 +191,7 @@ func (p *picker) take(r *room, urgent bool, class Class) (out []Waiting) {
 // Select picks the entries of the next batch, in their order in it: the urgent ones with the author's earlier ones they
 // need, then the rest of those from people with a vote, then other members', then joins. A quarter of the places is kept
 // for the last two. Ties go by a hash of parent, the batch before, which nobody chose for it.
-func Select(parent [32]byte, next func(author string) uint64, waiting []Waiting, entries, bytes, perPerson int) []Waiting {
+func Select(parent [32]byte, next Tail, waiting []Waiting, entries, bytes, perPerson int) []Waiting {
 	p := newPicker(parent, next, waiting, perPerson)
 	kept := room{entries / 4, bytes / 4}
 	out := p.take(&kept, false, Members)
@@ -185,7 +205,7 @@ func Select(parent [32]byte, next func(author string) uint64, waiting []Waiting,
 }
 
 // arrange puts a batch's entries in their order, which follows from the set of them alone.
-func arrange(parent [32]byte, next func(author string) uint64, entries []Waiting) []Waiting {
+func arrange(parent [32]byte, next Tail, entries []Waiting) []Waiting {
 	p := newPicker(parent, next, entries, len(entries))
 	all := room{len(entries), size(entries)}
 	out := p.take(&all, true, 0)
@@ -207,9 +227,10 @@ type Contents struct {
 // whether that batch left something to close.
 type Need struct {
 	Parent   [32]byte
-	Next     func(author string) uint64
+	Next     Tail
 	Limits   Limits
 	Aside    []Place
+	Failing  []Place // for a leader alone, since nobody has to hold these
 	CloseDue bool
 }
 
@@ -219,14 +240,26 @@ func (n Need) aside(id string) bool {
 
 // next is an author's next place once what the batch sets aside has taken its own, which comes first. A join has no chain
 // to take a place in yet, and is the only entry at place 1.
-func (n Need) next(author string) uint64 {
-	at := n.Next(author)
+func (n Need) next(author string) (uint64, string) {
+	at, prev := n.Next(author)
 	for _, e := range n.Aside {
 		if e.Author == author && e.N == at && at > 1 {
-			return at + 1
+			at, prev = at+1, e.ID
 		}
 	}
-	return at
+	return at, prev
+}
+
+// Fits leaves out of what After sets aside whatever can't take a place now. After a continuation some of the turns may be
+// unknown, and with them why an author's earlier entry was set aside.
+func Fits(next Tail, aside []Place) (out []Place) {
+	for _, e := range aside {
+		at, _ := Need{Next: next, Aside: out}.next(e.Author)
+		if e.N == at {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func (n Need) pick(waiting []Waiting, steps bool) []Waiting {
@@ -238,8 +271,36 @@ func (n Need) pick(waiting []Waiting, steps bool) []Waiting {
 	return Select(n.Parent, n.next, waiting, n.Limits.Entries, most, PerPerson)
 }
 
-// Fill is what a leader proposes who holds the entries waiting. steps says that it has steps to add.
-func (n Need) Fill(waiting []Waiting, steps bool) Contents {
+// Fill is what a leader proposes who holds the entries waiting, those owed to its batch among them. steps says that it
+// has steps to add. Where an author signed several entries for one place, one that leaders have failed with goes, and else
+// one that is owed: whoever checks the batch may not know the other, and couldn't tell why neither is in it.
+func (n Need) Fill(waiting, owed []Waiting, steps bool) Contents {
+	type at struct {
+		author string
+		n      uint64
+	}
+	id, place := map[string]bool{}, map[at]bool{}
+	for _, p := range n.Failing {
+		// One leader's word is enough to be among these, so the entry itself has to say that it goes there now.
+		next, prev := n.next(p.Author)
+		if !place[at{p.Author, p.N}] && p.N == next && slices.ContainsFunc(waiting, func(w Waiting) bool {
+			return w.ID == p.ID && w.Author == p.Author && w.N == p.N && w.Prev == prev
+		}) {
+			id[p.ID], place[at{p.Author, p.N}] = true, true
+		}
+	}
+	failing := maps.Clone(place)
+	for _, w := range owed {
+		if p := (at{w.Author, w.N}); !failing[p] {
+			id[w.ID], place[p] = true, true
+		}
+	}
+	return n.fill(slices.DeleteFunc(slices.Clone(waiting), func(w Waiting) bool {
+		return place[at{w.Author, w.N}] && !id[w.ID]
+	}), steps)
+}
+
+func (n Need) fill(waiting []Waiting, steps bool) Contents {
 	if !n.Limits.Alone {
 		return Contents{Entries: n.pick(waiting, steps), Ends: n.Limits.Ends, Steps: steps}
 	}
@@ -273,7 +334,7 @@ func (n Need) Check(c Contents, owed []Waiting) error {
 			all = append(all, w)
 		}
 	}
-	want := n.Fill(all, c.Steps)
+	want := n.fill(all, c.Steps)
 	if !slices.EqualFunc(c.Entries, want.Entries, func(a, b Waiting) bool { return a.ID == b.ID }) {
 		for _, w := range want.Entries {
 			if !in[w.ID] {
@@ -293,15 +354,15 @@ func (n Need) Check(c Contents, owed []Waiting) error {
 
 // Lists are short, and each certificate brings one for every seat that signed.
 const (
-	maxListed       = 64
+	MaxListed       = 64
 	listedPerPerson = 4
 )
 
 // List is what a seat says it is owed when it signs: the first of the entries it has held for a while that the log it
 // signs on lacks.
-func List(parent [32]byte, next func(author string) uint64, held []Waiting) []string {
+func List(parent [32]byte, next Tail, held []Waiting) []string {
 	var ids []string
-	for _, w := range Select(parent, next, held, maxListed, MaxBytes, listedPerPerson) {
+	for _, w := range Select(parent, next, held, MaxListed, MaxBytes, listedPerPerson) {
 		ids = append(ids, w.ID)
 	}
 	return ids
