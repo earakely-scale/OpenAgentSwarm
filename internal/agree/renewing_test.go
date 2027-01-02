@@ -173,6 +173,30 @@ func TestASeatRenewsOnce(t *testing.T) {
 	}
 }
 
+// A computer that went back has an older copy of the new key's record, which still says that the seat joined. It doesn't say
+// all that the key signed since, so the seat doesn't go on with it.
+func TestAnOlderRecordOfTheNewKey(t *testing.T) {
+	for _, old := range []bool{false, true} {
+		f := newForgot(t, 2)
+		f.pass(time.Minute, 1)
+		f.hear(Event{Entry: &f.names})
+		f.hear(Event{})
+		joined, ok := f.renewed()
+		if !ok {
+			t.Fatal("it doesn't join")
+		}
+		if f.retired = ""; old {
+			f.seat.records[string(f.key)].raised++ // the number beside it, which doesn't go back with it
+		}
+		f.open()
+		f.hear(Event{From: f.s.names[1], Message: &Message{Signed: []Signed{joined}}})
+		f.hear(Event{})
+		if went := f.core.renewed(); went == old {
+			t.Errorf("the record is an older one: %v, and it goes on with the key: %v", old, went)
+		}
+	}
+}
+
 // A batch that the lost key signed says nothing of the new one. What the new one signed and its record doesn't have does:
 // then that key is lost too, at once, whoever shows its join again in the same message.
 func TestWhatTheNewKeysRecordDoesntHave(t *testing.T) {
