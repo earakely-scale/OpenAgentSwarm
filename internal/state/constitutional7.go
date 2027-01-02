@@ -161,7 +161,7 @@ func (s *State) personKnew(seen string, ev []int64) error {
 	if !s.byMembers() {
 		return nil
 	}
-	size, err := s.head(seen)
+	size, err := s.log.covers(seen)
 	if err != nil {
 		return fmt.Errorf("person_sig: %w", err)
 	}

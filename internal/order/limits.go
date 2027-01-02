@@ -5,12 +5,13 @@ package order
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 )
 
 // The full size of a batch.
 const (
-	maxEntries = 256
+	MaxEntries = 256
 	maxEnds    = 64
 	maxCuts    = 4 // each cut leaves a quarter; this many leave one entry
 	// PerPerson is the most entries one person has in a batch.
@@ -37,6 +38,11 @@ type Place struct {
 	N      uint64 `json:"n"`
 }
 
+// Compare puts an author's entries in the order of its chain.
+func (p Place) Compare(o Place) int {
+	return cmp.Or(cmp.Compare(p.Author, o.Author), cmp.Compare(p.N, o.N), cmp.Compare(p.ID, o.ID))
+}
+
 // Turn is a leader's turn that was skipped, as its certificate and the batch it was about show it. Epoch counts the
 // epochs the log went through since its newest certified batch, from 0. Only is the entry the batch held, as it
 // named it, if it held nothing else: no other entry, no step and nothing to close. Refused is how many seats called the batch invalid, or too
@@ -58,21 +64,52 @@ type Limits struct {
 	Alone bool
 }
 
-// After is what follows from the turns since the newest certified batch: the next batch's limits, and the entries that
-// are set aside, sorted by id. seats is the number of seats of each epoch the log went through since that batch, the present
+// Cuts is how often the next batch's limits are cut, from how often its parent's were and how many more the turns between
+// them cost. They grow back one cut with each certified batch. If they were full again at once, every good batch beside an
+// entry that is too slow would cost four lost turns more.
+func Cuts(parent, since int) int { return min(max(0, parent-1)+since, maxCuts) }
+
+// LimitsOf are the limits after so many cuts.
+func LimitsOf(cuts int) Limits {
+	return Limits{Entries: MaxEntries >> (2 * cuts), Ends: max(1, maxEnds>>(2*cuts)), Alone: cuts == maxCuts}
+}
+
+// After is what follows from the turns since the newest certified batch: how many cuts they cost, and the entries that
+// are set aside, in the order in which they take their places. seats is the number of seats of each epoch the log went through since that batch, the present
 // one last.
 //
 // A missing turn only leaves the limits larger and the entry unproven, so nobody gains by adding one or is harmed by
 // more than a lost turn when one is kept back.
-func After(seats []int, turns []Turn) (Limits, []Place) {
-	faulty := 0
+func After(seats []int, turns []Turn) (cuts int, aside []Place) {
+	cuts, failed, faulty := count(seats, turns)
+	for e, leaders := range failed {
+		if len(leaders) > faulty {
+			aside = append(aside, e)
+		}
+	}
+	slices.SortFunc(aside, Place.Compare)
+	return cuts, aside
+}
+
+// Failing are the entries that leaders have failed with alone, the one that most failed with first. Where an author signed
+// several for one place, a leader takes the first of these. Otherwise an author could sign another for each turn, and none
+// would ever be set aside.
+func Failing(seats []int, turns []Turn) []Place {
+	_, failed, _ := count(seats, turns)
+	return slices.SortedFunc(maps.Keys(failed), func(a, b Place) int {
+		return cmp.Or(cmp.Compare(len(failed[b]), len(failed[a])), a.Compare(b))
+	})
+}
+
+// count is how many cuts the turns cost, who failed with which entry alone, and how many seats may be dishonest.
+func count(seats []int, turns []Turn) (cuts int, failed map[Place]map[string]bool, faulty int) {
 	for _, n := range seats {
 		faulty = max(faulty, Faulty(n))
 	}
 	turns = slices.DeleteFunc(slices.Clone(turns), func(t Turn) bool { return t.Epoch < 0 || t.Epoch >= len(seats) })
 	slices.SortFunc(turns, func(a, b Turn) int { return cmp.Or(cmp.Compare(a.Epoch, b.Epoch), cmp.Compare(a.View, b.View)) })
-	cuts, row := 0, 0
-	failed := map[Place]map[string]bool{}
+	row := 0
+	failed = map[Place]map[string]bool{}
 	for i := 0; i < len(turns); {
 		t, refused := turns[i], false
 		if i > 0 && !follows(turns[i-1], t) {
@@ -96,17 +133,7 @@ func After(seats []int, turns []Turn) (Limits, []Place) {
 			cuts, row = cuts+1, 0
 		}
 	}
-	var aside []Place
-	for e, leaders := range failed {
-		if len(leaders) > faulty {
-			aside = append(aside, e)
-		}
-	}
-	slices.SortFunc(aside, func(a, b Place) int {
-		return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Author, b.Author), cmp.Compare(a.N, b.N))
-	})
-	cuts = min(cuts, maxCuts)
-	return Limits{Entries: maxEntries >> (2 * cuts), Ends: max(1, maxEnds>>(2*cuts)), Alone: cuts == maxCuts}, aside
+	return min(cuts, maxCuts), failed, faulty
 }
 
 // follows says whether b's turn came right after a's. An epoch starts again at view 1, and how many turns the one before

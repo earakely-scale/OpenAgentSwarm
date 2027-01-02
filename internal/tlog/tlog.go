@@ -15,6 +15,7 @@ import (
 	"math/bits"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -652,6 +653,17 @@ func (t *Tree) Add(leaf []byte) error {
 	t.hashes = append(t.hashes, hs...)
 	t.n++
 	return nil
+}
+
+// With is a tree of its own with more leaves after this one's.
+func (t *Tree) With(more [][]byte) (*Tree, error) {
+	n := &Tree{hashes: slices.Clone(t.hashes), n: t.n}
+	for _, leaf := range more {
+		if err := n.Add(leaf); err != nil {
+			return nil, err
+		}
+	}
+	return n, nil
 }
 
 // Size is the number of leaves.

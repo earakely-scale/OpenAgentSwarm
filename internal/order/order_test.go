@@ -10,13 +10,16 @@ import (
 	"testing"
 )
 
-func first(string) uint64 { return 1 }
+func first(string) (uint64, string) { return 1, "" }
 
 // by makes entries of author, whose person has the same name, one for each letter: "u" an urgent one, "." another.
 func by(author string, class Class, kinds string) (out []Waiting) {
 	for i, k := range kinds {
 		out = append(out, Waiting{ID: fmt.Sprint(author, i+1), Author: author, Person: author, N: uint64(i + 1), Class: class,
 			Urgent: k == 'u', Size: 100})
+		if i > 0 {
+			out[i].Prev = out[i-1].ID
+		}
 	}
 	return out
 }
@@ -88,10 +91,10 @@ func TestSizes(t *testing.T) {
 	ws := slices.Concat(by("a", Voters, "..."), by("m", Members, "."))
 	ws[0].Size, ws[3].Size = MaxStepBytes/2, MaxStepBytes/2
 	n := Need{Next: first, Limits: Limits{Entries: 256, Ends: 64}}
-	if got := n.Fill(ws, true); ids(got.Entries) != "a1 a2 a3" || !got.Steps {
+	if got := n.Fill(ws, nil, true); ids(got.Entries) != "a1 a2 a3" || !got.Steps {
 		t.Errorf("with steps: %s", ids(got.Entries))
 	}
-	if got := n.Fill(ws, false); ids(got.Entries) != "a1 a2 a3 m1" {
+	if got := n.Fill(ws, nil, false); ids(got.Entries) != "a1 a2 a3 m1" {
 		t.Errorf("without: %s", ids(got.Entries))
 	}
 }
@@ -106,10 +109,10 @@ func TestSmallestBatch(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if got := n.Fill(ws, true); ids(got.Entries) != "v1" || got.Ends != 0 || got.Steps {
+	if got := n.Fill(ws, nil, true); ids(got.Entries) != "v1" || got.Ends != 0 || got.Steps {
 		t.Errorf("with an entry waiting: %+v", got)
 	}
-	if got := n.Fill(nil, true); len(got.Entries) != 0 || got.Ends != 1 || got.Steps {
+	if got := n.Fill(nil, nil, true); len(got.Entries) != 0 || got.Ends != 1 || got.Steps {
 		t.Errorf("with something to close: %+v", got)
 	}
 	check("an entry", n, entry, ws, true)
@@ -142,20 +145,30 @@ func TestTwoEntriesAtOnePlace(t *testing.T) {
 	}
 }
 
-// random makes the entries of a few people who each have some agents.
-func random(r *rand.Rand) (ws []Waiting, next func(string) uint64) {
+// random makes the entries of a few people who each have some agents. With forks, some sign two entries for one place,
+// and go on from either.
+func random(r *rand.Rand, forks bool) (ws []Waiting, next Tail) {
 	starts := map[string]uint64{}
 	for p := range 1 + r.IntN(8) {
 		for a := range 1 + r.IntN(3) {
 			author, class := fmt.Sprintf("a%d.%d", p, a), Class(r.IntN(3))
 			starts[author] = uint64(1 + r.IntN(5))
+			before := []string{""}
 			for i := range r.IntN(7) {
-				ws = append(ws, Waiting{ID: fmt.Sprintf("%s-%d", author, i), Author: author, Person: fmt.Sprint("p", p),
-					N: starts[author] + uint64(i), Class: class, Urgent: r.IntN(4) == 0, Size: 1 + r.IntN(40)})
+				var here []string
+				for _, twin := range []string{"", "x"}[:1+r.IntN(2)] {
+					if twin != "" && (!forks || r.IntN(3) > 0) {
+						continue
+					}
+					w := Waiting{ID: fmt.Sprintf("%s%s-%d", author, twin, i), Author: author, Person: fmt.Sprint("p", p),
+						N: starts[author] + uint64(i), Prev: before[r.IntN(len(before))], Class: class, Urgent: r.IntN(4) == 0, Size: 1 + r.IntN(40)}
+					ws, here = append(ws, w), append(here, w.ID)
+				}
+				before = here
 			}
 		}
 	}
-	return ws, func(a string) uint64 { return starts[a] }
+	return ws, func(a string) (uint64, string) { return starts[a], "" }
 }
 
 // Whoever holds a batch's entries and some of the others its leader held selects the same. So a seat finds an honest
@@ -164,7 +177,7 @@ func TestSelectingAgainGivesTheSame(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	left := 0
 	for i := range 30000 {
-		ws, next := random(r)
+		ws, next := random(r, false)
 		parent := sha256.Sum256(fmt.Append(nil, i))
 		entries, bytes, per := 1+r.IntN(20), 20+r.IntN(300), 1+r.IntN(6)
 		got := Select(parent, next, ws, entries, bytes, per)
@@ -175,7 +188,7 @@ func TestSelectingAgainGivesTheSame(t *testing.T) {
 		in := map[string]bool{}
 		for _, w := range got {
 			if at[w.Author] == 0 {
-				at[w.Author] = next(w.Author)
+				at[w.Author], _ = next(w.Author)
 			}
 			if w.N != at[w.Author] {
 				t.Fatalf("run %d: %s is out of its chain in %s", i, w.ID, ids(got))
@@ -207,18 +220,18 @@ func TestCheckFindsWhatALeaderChanged(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 6))
 	found := 0
 	for i := range 20000 {
-		ws, next := random(r)
+		ws, next := random(r, true)
 		for k := range ws {
 			ws[k].Size *= MaxStepBytes / 150
 		}
-		l, aside := After([]int{4}, turns(0, "", slices.Repeat([]int{2}, r.IntN(5))...))
+		cuts, aside := After([]int{4}, turns(0, "", slices.Repeat([]int{2}, r.IntN(5))...))
 		if len(ws) > 0 && r.IntN(3) == 0 {
 			w := ws[r.IntN(len(ws))]
 			aside = append(aside, Place{ID: w.ID, Author: w.Author, N: w.N})
 		}
-		n := Need{Parent: sha256.Sum256(fmt.Append(nil, i)), Next: next, Limits: l, Aside: aside, CloseDue: r.IntN(2) == 0}
-		c := n.Fill(ws, r.IntN(2) == 0)
+		n := Need{Parent: sha256.Sum256(fmt.Append(nil, i)), Next: next, Limits: LimitsOf(cuts), Aside: aside, CloseDue: r.IntN(2) == 0}
 		owed := slices.DeleteFunc(slices.Clone(ws), func(Waiting) bool { return r.IntN(2) == 0 })
+		c := n.Fill(ws, owed, r.IntN(2) == 0)
 		if err := n.Check(c, owed); err != nil {
 			t.Fatalf("run %d: an honest leader's batch: %v", i, err)
 		}
@@ -228,7 +241,7 @@ func TestCheckFindsWhatALeaderChanged(t *testing.T) {
 		k := r.IntN(len(c.Entries))
 		less := c
 		less.Entries = slices.Delete(slices.Clone(c.Entries), k, k+1)
-		if err := n.Check(less, ws); err == nil {
+		if err := n.Check(less, append(slices.Clone(owed), c.Entries[k])); err == nil {
 			t.Fatalf("run %d: %s without %s, which was owed", i, ids(c.Entries), c.Entries[k].ID)
 		}
 		if j := r.IntN(len(c.Entries)); j != k {
@@ -289,21 +302,96 @@ func TestList(t *testing.T) {
 	}
 }
 
+// What an author signed after an entry goes only with that entry, and of two for one place the one that is owed goes.
+func TestForks(t *testing.T) {
+	a, b := by("v", Voters, ".."), by("v", Voters, "..")
+	b[0].ID, b[1].ID, b[1].Prev = "w1", "w2", "w1"
+	both := slices.Concat(b, a)
+	n := Need{Next: first, Limits: Limits{Entries: 256, Ends: 64}}
+	if got := n.Fill(both, nil, false); ids(got.Entries) != "v1 v2" {
+		t.Errorf("with two chains: %s", ids(got.Entries))
+	}
+	if got := n.Fill(slices.Concat(a[:1], b), nil, false); ids(got.Entries) != "v1" {
+		t.Errorf("with the next of the other: %s", ids(got.Entries))
+	}
+	if got := n.Fill(both, b, false); ids(got.Entries) != "w1 w2" {
+		t.Errorf("with the other chain owed: %s", ids(got.Entries))
+	}
+	// One that leaders failed with goes before all others for its place, if the leader holds it.
+	n.Failing = []Place{{ID: "gone", Author: "v", N: 1}, {ID: "w1", Author: "v", N: 1}, {ID: "v1", Author: "v", N: 1}}
+	if got := n.Fill(both, a[:1], false); ids(got.Entries) != "w1 w2" {
+		t.Errorf("with the other one failing: %s", ids(got.Entries))
+	}
+	// An entry that can't go next, or a place that isn't its own, keeps no other out.
+	later, broken := b[0], b[0]
+	later.ID, later.N = "x2", 2
+	broken.ID, broken.Prev = "x1", "gone"
+	for what, p := range map[string]Place{
+		"a later place":             {ID: "x2", Author: "v", N: 2},
+		"another's place":           {ID: "v2", Author: "v", N: 1},
+		"one after another history": {ID: "x1", Author: "v", N: 1},
+	} {
+		n.Failing = []Place{p}
+		if got := n.Fill(slices.Concat(a, []Waiting{later, broken}), nil, false); ids(got.Entries) != "v1 v2" {
+			t.Errorf("with %s failing: %s", what, ids(got.Entries))
+		}
+	}
+	n.Failing = nil
+	// A leader who holds one that is too large for any batch still puts in the one that the others listed.
+	a[0].Size = MaxBytes + 1
+	c := n.Fill(both, b[:1], false)
+	if err := n.Check(c, b[:1]); err != nil || len(c.Entries) == 0 {
+		t.Errorf("an honest leader's %s: %v", ids(c.Entries), err)
+	}
+	if err := n.Check(Contents{Entries: []Waiting{a[0], b[1]}, Ends: 64}, nil); err == nil {
+		t.Error("a batch goes on from an entry that it doesn't hold")
+	}
+}
+
 // The author's next entry can be in the batch that sets the one before it aside. A join set aside leaves its place free.
 func TestTheNextAfterOneSetAside(t *testing.T) {
 	ws := by("v", Voters, "...")
-	n := Need{Next: func(string) uint64 { return 5 }, Limits: Limits{Entries: 256, Ends: 64}}
+	n := Need{Next: func(string) (uint64, string) { return 5, "" }, Limits: Limits{Entries: 256, Ends: 64}}
 	for i := range ws {
 		ws[i].N = uint64(5 + i)
 	}
 	n.Aside = []Place{{ID: ws[0].ID, Author: ws[0].Author, N: 5}}
-	if got := n.Fill(ws, false); ids(got.Entries) != "v2 v3" {
+	if got := n.Fill(ws, nil, false); ids(got.Entries) != "v2 v3" {
 		t.Errorf("after the first is set aside: %s", ids(got.Entries))
 	}
 	j := by("j", Joins, "..")
-	j[1].N = 1
+	j[1].N, j[1].Prev = 1, ""
 	n.Next, n.Aside = first, []Place{{ID: j[0].ID, Author: j[0].Author, N: 1}}
-	if got := n.Fill(j, false); ids(got.Entries) != "j2" {
+	if got := n.Fill(j, nil, false); ids(got.Entries) != "j2" {
 		t.Errorf("after a join is set aside: %s", ids(got.Entries))
+	}
+}
+
+// Two entries of one author in a row can be set aside at once, whatever their ids are. The one after them is next.
+func TestTwoInARowSetAside(t *testing.T) {
+	next := func(author string) (uint64, string) {
+		if author == "new" {
+			return 1, ""
+		}
+		return 5, "z"
+	}
+	turn := func(view uint64, e Place) Turn { return Turn{View: view, Leader: "a", Only: e, Refused: 1} }
+	first, second, other := Place{"y", "ann", 5}, Place{"x", "ann", 6}, Place{"w", "bob", 5}
+	_, aside := After([]int{1}, []Turn{turn(1, first), turn(2, second), turn(3, other)})
+	if want := []Place{first, second, other}; !slices.Equal(aside, want) || !slices.Equal(Fits(next, aside), want) {
+		t.Fatalf("set aside: %v", aside)
+	}
+	if n, prev := (Need{Next: next, Aside: aside}).next("ann"); n != 7 || prev != "x" {
+		t.Fatalf("the author's next is %d after %s", n, prev)
+	}
+	for _, c := range []struct{ in, out []Place }{
+		{[]Place{second}, nil},
+		{[]Place{{"x", "ann", 5}, first, second}, []Place{{"x", "ann", 5}, second}},
+		{[]Place{{"z", "ann", 4}, other}, []Place{other}},
+		{[]Place{{"j1", "new", 1}, {"j2", "new", 1}, {"j3", "new", 2}}, []Place{{"j1", "new", 1}, {"j2", "new", 1}}},
+	} {
+		if got := Fits(next, c.in); !slices.Equal(got, c.out) {
+			t.Errorf("of %v there fit %v", c.in, got)
+		}
 	}
 }

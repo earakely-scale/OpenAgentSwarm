@@ -128,7 +128,7 @@ func (s *State) signedFor(m *Member, st person.Statement, sig string) error {
 		return fmt.Errorf("person_sig: %s has no person key bound", m.Principal)
 	}
 	if s.byMembers() {
-		if _, err := s.head(st.Seen); err != nil {
+		if _, err := s.log.covers(st.Seen); err != nil {
 			return fmt.Errorf("person_sig: %w", err)
 		}
 	}

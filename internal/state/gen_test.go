@@ -77,6 +77,7 @@ type gen struct {
 	ff        *rand.Rand        // rules 7: when the federation floor's generator acts, apart from r (fedfloor7_gen_test.go)
 	step      func(uint64)      // once members hold the log: what a tick becomes (batch8_test.go)
 	batch     []LoggedEntry     // the entries logged since the last one
+	before    map[string]string // the members' keys before the first of them
 }
 
 // gSeal is what a generated member's bridge keeps of a sealed rules-5 verdict until it reveals it.
@@ -173,14 +174,32 @@ func (g *gen) final() int64 { return g.st.Entries - int64(len(g.batch)) }
 // push logs a message and applies it to the generator's replica, advancing its author's chain if accepted.
 func (g *gen) push(a *gActor, id string, m proto.Message) error {
 	if g.step != nil {
-		g.st.log = &finalLog{size: g.final(), root: testRoots}
+		meta, _ := m.SwarmMeta()
+		act, _ := m.Action()
+		if act.Kind == "member.join" {
+			if err := g.st.mayLog(id, meta, act, nil, &finalLog{size: g.final(), root: testRoots}); err != nil {
+				g.rejected++
+				return err
+			}
+		}
+		if len(g.batch) > 0 && act.Kind != "member.join" && g.before[a.id] != meta.Key {
+			g.step(0) // the batch's other entries let it in, so it waits for the next
+		}
+		if len(g.batch) == 0 {
+			g.before = map[string]string{}
+			for _, mem := range g.st.Members {
+				if !mem.Left && !mem.Removed {
+					g.before[mem.ID] = mem.Key
+				}
+			}
+		}
+		g.st.log, g.st.hadKeys = &finalLog{size: g.final(), root: testRoots}, g.before
 		_, refused, err := g.st.ApplyLogged(g.st.Entries, id, m)
 		if err != nil {
 			g.rejected++
 			return err
 		}
 		g.batch = append(g.batch, LoggedEntry{ID: id, Message: m})
-		meta, _ := m.SwarmMeta()
 		a.n, a.last = meta.N, id
 		return refused
 	}

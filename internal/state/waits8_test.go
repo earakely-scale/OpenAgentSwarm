@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,7 +92,7 @@ func TestEntriesSetAsideCount(t *testing.T) {
 			e := h.on(x, "task.create", "")
 			*x = was
 			h.refuses("holds an entry of someone whose entries wait", Batch{Roots: testRoots, Entries: []LoggedEntry{e}})
-			if _, err := s.Waits(e.ID, e.Message); err == nil {
+			if _, err := s.Waits(s.Entries, e.ID, e.Message, testRoots); err == nil {
 				t.Error("it waits to be logged")
 			}
 		}
@@ -116,6 +117,59 @@ func TestEntriesSetAsideCount(t *testing.T) {
 	bad(b)
 	if k := s.Stalls[who]; k.Until != 0 {
 		t.Fatalf("the count didn't start anew: %+v", k)
+	}
+}
+
+// What a batch sets aside counts for the batch itself.
+func TestTheWaitBeginsInTheBatchThatSetsAside(t *testing.T) {
+	h := hold(defaultWorld(t).allocWorld(3))
+	s, a, b, c := h.st, h.m[0], h.m[1], h.m[2]
+	h.batch(s.Round + 1)
+	h.batch(s.Round + 1)
+	s.Members[b.id].Principal = s.Members[a.id].Principal
+	post := func(a *actor) (LoggedEntry, order.Place) {
+		e := h.say(a, map[string]any{"oas": "msg.post"})
+		return e, place(a, e)
+	}
+	_, one := post(a)
+	_, two := post(a)
+	third, _ := post(a)
+	beside, _ := post(b)
+	other, _ := post(c)
+	join := func(name string) (LoggedEntry, order.Place) {
+		k, _ := testKey(name)
+		x := &actor{id: name, key: k}
+		e := h.say(x, map[string]any{"oas": "member.join", "harness": "", "profile": map[string]any{}})
+		return e, place(x, e)
+	}
+	join1, at1 := join("xavier")
+	join2, _ := join("yvonne")
+	for _, x := range []struct {
+		what  string
+		e     LoggedEntry
+		aside []order.Place
+		waits bool
+	}{
+		{"after one of its agents'", beside, []order.Place{one}, false},
+		{"after two of its agents'", beside, []order.Place{one, two}, true},
+		{"after two of its own", third, []order.Place{one, two}, true},
+		{"after two of someone else", other, []order.Place{one, two}, false},
+		{"a join after two of a member", join1, []order.Place{one, two}, false},
+		{"a join after another", join2, []order.Place{at1}, false},
+		{"a member's after two joins", other, []order.Place{{ID: "a", Author: "x", N: 1}, {ID: "b", Author: "y", N: 1}}, false},
+		{"a join after two others", join2, []order.Place{{ID: "a", Author: "x", N: 1}, {ID: "b", Author: "y", N: 1}}, true},
+	} {
+		_, err := s.Waits(s.Entries, x.e.ID, x.e.Message, testRoots, x.aside...)
+		if (err != nil) != x.waits {
+			t.Errorf("%s: %v", x.what, err)
+		}
+		slices.SortFunc(x.aside, order.Place.Compare)
+		if _, err := s.checkEntries(Batch{Entries: []LoggedEntry{x.e}, Aside: x.aside}, &finalLog{size: s.Entries, root: testRoots}); (err != nil) != x.waits {
+			t.Errorf("a batch with an entry %s: %v", x.what, err)
+		}
+	}
+	if len(s.Stalls) != 0 || s.JoinStall != nil {
+		t.Fatal("asking changed the state")
 	}
 }
 
@@ -147,7 +201,7 @@ func TestJoinsSetAside(t *testing.T) {
 	h.aside(place(x, e))
 	h.refuses("holds a join that is set aside", Batch{Roots: testRoots, Entries: []LoggedEntry{e}})
 	h.refuses("sets a join aside twice", Batch{Aside: []order.Place{place(x, e)}})
-	if _, err := s.Waits(e.ID, e.Message); err == nil {
+	if _, err := s.Waits(s.Entries, e.ID, e.Message, testRoots); err == nil {
 		t.Error("a join set aside waits to be logged")
 	}
 	x.n, x.last = 0, ""
@@ -227,11 +281,11 @@ func TestEntriesHaveALimit(t *testing.T) {
 		mustOK(t, err)
 		over := of(c.most - len(raw) + 1)
 		h.refuses("holds a "+c.kind+" that is too large", Batch{Roots: testRoots, Entries: []LoggedEntry{over}})
-		if _, err := h.st.Waits(over.ID, over.Message); err == nil {
+		if _, err := h.st.Waits(h.st.Entries, over.ID, over.Message, testRoots); err == nil {
 			t.Errorf("a %s that is too large waits", c.kind)
 		}
 		e := of(c.most - len(raw))
-		w, err := h.st.Waits(e.ID, e.Message)
+		w, err := h.st.Waits(h.st.Entries, e.ID, e.Message, testRoots)
 		mustOK(t, err)
 		if w.Size != c.most {
 			t.Errorf("a %s of %d bytes has size %d", c.kind, c.most, w.Size)
@@ -284,34 +338,34 @@ func TestWaits(t *testing.T) {
 		{h.m[0], "vote.cast", order.Members, false},
 	} {
 		e := h.say(c.by, map[string]any{"oas": c.kind})
-		w, err := s.Waits(e.ID, e.Message)
+		w, err := s.Waits(s.Entries, e.ID, e.Message, testRoots)
 		mustOK(t, err)
-		if w.ID != e.ID || w.Author != c.by.id || w.Person != s.Members[c.by.id].Principal || w.N != c.by.n || w.Class != c.class ||
+		if w.ID != e.ID || w.Author != c.by.id || w.Person != s.Members[c.by.id].Principal || w.N != c.by.n || w.Prev == "" || w.Class != c.class ||
 			w.Urgent != c.urgent {
 			t.Errorf("%s's %s: %+v", c.by.id, c.kind, w)
 		}
 	}
 	e := h.say(h.m[0], map[string]any{"oas": "vote.cast", "proposal": "p-1"})
 	s.Proposals["p-1"] = &Proposal{ID: "p-1", Seats: &SeatVote{Held: []string{s.Members[h.m[0].id].Principal}}}
-	if w, err := s.Waits(e.ID, e.Message); err != nil || !w.Urgent {
+	if w, err := s.Waits(s.Entries, e.ID, e.Message, testRoots); err != nil || !w.Urgent {
 		t.Errorf("a ballot in a seat vote: %+v, %v", w, err)
 	}
 	delete(s.Proposals, "p-1")
-	if n := s.NextN(h.m[1].id); n != h.m[1].n+1 {
-		t.Errorf("the next place of %s is %d", h.m[1].id, n)
+	if n, prev := s.NextPlace(h.m[1].id); n != h.m[1].n+1 || prev != h.m[1].last {
+		t.Errorf("the next place of %s is %d, after %s", h.m[1].id, n, prev)
 	}
-	n, stranger := s.NextN("stranger"), &actor{id: "stranger", key: h.m[0].key}
-	if n != 1 {
-		t.Errorf("a stranger's first place is %d", n)
+	stranger := &actor{id: "stranger", key: h.m[0].key}
+	if n, prev := s.NextPlace("stranger"); n != 1 || prev != "" {
+		t.Errorf("a stranger's first place is %d, after %q", n, prev)
 	}
 	if e := h.on(stranger, "task.claim", "t-1"); true {
-		if _, err := s.Waits(e.ID, e.Message); err == nil {
+		if _, err := s.Waits(s.Entries, e.ID, e.Message, testRoots); err == nil {
 			t.Error("a stranger's claim waits")
 		}
 	}
 	h.batch(0, h.on(h.m[1], "member.leave", ""))
 	if e := h.on(h.m[1], "task.claim", "t-1"); true {
-		if _, err := s.Waits(e.ID, e.Message); err == nil {
+		if _, err := s.Waits(s.Entries, e.ID, e.Message, testRoots); err == nil {
 			t.Error("an entry of someone who left waits")
 		}
 	}

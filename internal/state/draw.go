@@ -27,6 +27,7 @@ const (
 	DefaultReviewWindow = 600
 	DefaultReviewDraws  = 3
 	maxReviewDraws      = 10
+	maxDrawDelay8       = 1200 // an hour, in a log that its members hold
 )
 
 // ReviewPolicy is a rules-4 swarm's review draw, policy.review; a field left at 0 takes its default. A policy.set
@@ -41,6 +42,14 @@ func checkReviewPolicy(p ReviewPolicy) error {
 	if p.Delay > maxWindowRounds || p.Window > maxWindowRounds || p.Draws > maxReviewDraws {
 		return fmt.Errorf("review: delay_rounds and window_rounds are at most %d rounds and draws at most %d (0 for "+
 			"the default)", maxWindowRounds, maxReviewDraws)
+	}
+	return nil
+}
+
+// checkDrawDelay8 keeps the draws that can wait at one time few enough for one step, where the log's members hold it.
+func checkDrawDelay8(p *ReviewPolicy) error {
+	if p != nil && p.Delay > maxDrawDelay8 {
+		return fmt.Errorf("review: delay_rounds is at most %d rounds where the members hold the log", maxDrawDelay8)
 	}
 	return nil
 }

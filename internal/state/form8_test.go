@@ -468,6 +468,7 @@ func TestAnEntryIsWrittenOneWay(t *testing.T) {
 		"a kind in capitals":                    `{"oas":"x.Future"}`,
 		"a long kind":                           `{"oas":"` + strings.Repeat("x", 65) + `"}`,
 		"no kind":                               `{"oas":""}`,
+		"a step of the clock":                   `{"oas":"clock.step"}`,
 		"an unknown field of a person's sig":    `{"choice":"yes","oas":"vote.cast","person_sig":{"round":1,"sig":"` + sig + `","why":1},"proposal":"p-1"}`,
 		"an unknown field of a principal":       `{"harness":"codex","oas":"member.join","principal":{"by":"a1","id":"a2","name":"x","sig":"00"}}`,
 		"an unknown field of an artifact":       `{"artifacts":[{"digest":"sha256:` + strings.Repeat("1", 64) + `","name":"x","size":3}],"claim":1,"oas":"task.submit","task":"t-1"}`,
@@ -524,7 +525,7 @@ func TestAnEntryOfOlderRulesMakesNoFork(t *testing.T) {
 	if _, err := h.one(LoggedEntry{ID: id, Message: older}); err == nil {
 		t.Fatal("an entry with its title in the open was logged")
 	}
-	if _, err := s.Waits(id, older); err == nil {
+	if _, err := s.Waits(s.Entries, id, older, testRoots); err == nil {
 		t.Error("an entry that can't be logged waits for a batch")
 	}
 	again := h.knowing(a, now, map[string]any{"oas": "task.create", "title": "in a text"})

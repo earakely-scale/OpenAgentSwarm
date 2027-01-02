@@ -180,6 +180,7 @@ func TestCheckFirst(t *testing.T) {
 		"nobody votes":               func(g *Genesis8) { g.Policy = &Policy8{Voting: "none"} },
 		"a policy that says nothing": func(g *Genesis8) { g.Policy = &Policy8{Windows: map[string]Window{"x y": {}}} },
 		"audits above the most":      func(g *Genesis8) { g.Policy = &Policy8{Audit: &AuditPolicy{Rate: maxAuditRate + 1}} },
+		"draws too far ahead":        func(g *Genesis8) { g.Policy = &Policy8{Review: &ReviewPolicy{Delay: 1201}} },
 		"too many vouches":           func(g *Genesis8) { g.Policy = &Policy8{Vouching: &Vouching{Vouches: maxVouches + 1}} },
 		"a claim window that's too long": func(g *Genesis8) {
 			g.Policy = &Policy8{Claims: &ClaimsPolicy{Window: MaxClaimWindowRounds + 1}}

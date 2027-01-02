@@ -1011,6 +1011,12 @@ type State struct {
 	Epoch   *SeatEpoch       `json:"epoch,omitempty"`
 	Seating *SeatSettings    `json:"seating,omitempty"`
 	Planned *SeatsChange     `json:"planned,omitempty"` // what seat votes decided, from the next epoch on
+	// What the log says of itself where a seat went on alone (two8.go): the starts that can still be undone, the newest epoch
+	// whose start can't, and for which log this one was given up.
+	Starts    []LoneStart  `json:"starts,omitempty"`
+	Alone     []EpochStart `json:"alone,omitempty"`
+	SettledTo uint64       `json:"settled_to,omitempty"`
+	GivenUp   *LogEnd      `json:"given_up,omitempty"`
 	// Founding is what its first entry said of a swarm whose members held its log from the start (first8.go).
 	Founding *Founding `json:"founding,omitempty"`
 	// What came of entries the members couldn't get through (waits8.go): the joins among them by id, each with the round
@@ -1068,7 +1074,9 @@ type State struct {
 	blocked   []string          // tasks the entry being applied made wait for a need it reopened; not part of the state
 	undone    map[string]string // tasks whose accepted change a reset dropped, to their worker; not part of the state
 	undo      *undo             // what ApplyTx needs to undo the entry being applied (change.go)
+	hadKeys   map[string]string // the keys its authors had before the batch being applied; not part of the state
 	keyGone   []string          // places whose seat key the batch being applied found silent; not part of the state
+	together  bool              // everyone goes on, and seat.key entries are read for that; not part of the state
 	log       *finalLog         // the log before the batch being applied; not part of the state
 	knew      int64             // how many of its entries the author of the entry being applied knew; not state
 	text      *TextRef          // the text that the entry being applied names (form8.go); not part of the state
@@ -1386,13 +1394,15 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 				return eff, err
 			}
 		}
-		return eff, s.join(index, id, m, meta, act)
+		s.admitted = s.hadKeys != nil
+		return eff, s.join(index, id, meta, act)
 	}
 	mem := s.Members[meta.Author]
-	if mem == nil || mem.Key != meta.Key {
+	overtaken := s.overtaken(mem, meta)
+	if mem == nil || mem.Key != meta.Key && overtaken == nil {
 		return eff, fmt.Errorf("%q is not a member with key %s", meta.Author, meta.Key)
 	}
-	if mem.Left || mem.Removed {
+	if (mem.Left || mem.Removed) && overtaken == nil {
 		return eff, fmt.Errorf("%q is no longer a member", meta.Author)
 	}
 	if meta.N != mem.N+1 || meta.Prev != mem.Last {
@@ -1400,9 +1410,15 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 			meta.Prev, mem.N+1, mem.Last)
 	}
 	s.admitted = true
+	if overtaken != nil {
+		return eff, overtaken
+	}
 	if s.byMembers() {
 		if err := s.checkSeen(meta); err != nil {
 			return eff, err
+		}
+		if s.GivenUp != nil {
+			return eff, errGivenUp
 		}
 	}
 	if act.Kind == "msg.post" || act.Kind == "member.leave" {
@@ -1558,6 +1574,18 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		} else {
 			err = s.read(act, &struct{}{})
 		}
+	case logSeen:
+		if s.RulesIn() >= 8 {
+			eff.Summary, err = s.seen(act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case logEnd:
+		if s.RulesIn() >= 8 {
+			eff.Summary, err = s.endsLog(mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
 	case authorForked:
 		if s.RulesIn() >= 8 {
 			eff.Summary, err = s.forked(index, act)
@@ -1573,6 +1601,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	case memberMachine:
 		if s.RulesIn() >= 8 {
 			eff.Summary, err = s.machine(mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case seatTwice:
+		if s.RulesIn() >= 8 {
+			eff.Summary, err = s.signedTwice(act)
 		} else {
 			err = s.read(act, &struct{}{})
 		}
@@ -1851,14 +1885,27 @@ func (s *State) cutAcceptedLog() {
 // hostKinds are the entries only a log that a host orders has.
 var hostKinds = []string{"clock.tick", "checkpoint.final", "host.exit", "host.failure", "exit.sign", "epoch.end"}
 
-func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, act proto.Action) error {
+func (s *State) join(index int64, id string, meta proto.Meta, act proto.Action) error {
+	mem, first, err := s.newcomer(index, id, meta, act)
+	if err != nil {
+		return err
+	}
+	s.insertMember(mem)
+	s.insertKey(meta.Key, meta.Author)
+	s.onlyMachine(mem, first)
+	return nil
+}
+
+// newcomer is the member that a join makes, and its first machine. It changes nothing.
+func (s *State) newcomer(index int64, id string, meta proto.Meta, act proto.Action) (*Member, newMachine, error) {
+	var first newMachine
 	var j struct {
 		Harness string  `json:"harness"`
 		Profile Profile `json:"profile"`
 		Proof   string  `json:"proof,omitempty"`
 	}
 	if err := s.read(act, &j); err != nil {
-		return err
+		return nil, first, err
 	}
 	// Rules 4: a tier-0 member whose key the host holds, and the existing principal the agent joins under. Older rules
 	// don't read them, so there a join naming them, with any type, is taken or refused as before rules 4.
@@ -1868,37 +1915,38 @@ func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, a
 	}
 	if s.RulesIn() >= 4 {
 		if err := s.read(act, &j4); err != nil {
-			return err
+			return nil, first, err
 		}
 	}
 	if !agentIDRe.MatchString(meta.Author) || reserved[meta.Author] || strings.HasPrefix(meta.Author, "swarm-") {
-		return fmt.Errorf("agent id %q is invalid or reserved", meta.Author)
+		return nil, first, fmt.Errorf("agent id %q is invalid or reserved", meta.Author)
 	}
 	if _, taken := s.Members[meta.Author]; taken {
-		return fmt.Errorf("agent id %q is taken", meta.Author)
+		return nil, first, fmt.Errorf("agent id %q is taken", meta.Author)
 	}
 	if _, used := s.Keys[meta.Key]; used {
-		return errors.New("key already belongs to a member")
+		return nil, first, errors.New("key already belongs to a member")
 	}
 	if err := s.personKeyFree(meta.Key); err != nil {
-		return err
+		return nil, first, err
 	}
 	if meta.N != 1 || meta.Prev != "" {
-		return errors.New("a join starts the author chain at n=1")
+		return nil, first, errors.New("a join starts the author chain at n=1")
 	}
 	if s.Join.Mode == "password" {
 		pub, _ := proto.ParseDIDKey(s.Join.Key)
 		sig, err := hex.DecodeString(j.Proof)
 		if err != nil || !ed25519.Verify(pub, JoinStatement(s.SwarmID, meta.Key), sig) {
-			return errors.New("join proof does not verify against the swarm's join key")
+			return nil, first, errors.New("join proof does not verify against the swarm's join key")
 		}
 	}
 	if len(j.Harness) > 64 {
-		return errors.New("harness name too long")
+		return nil, first, errors.New("harness name too long")
 	}
-	first, err := s.firstMachine(act, meta.Author, meta.Key)
+	var err error
+	first, err = s.firstMachine(act, meta.Author, meta.Key)
 	if err != nil {
-		return err
+		return nil, first, err
 	}
 	mem := &Member{ID: meta.Author, Key: meta.Key, Principal: principalFor(id), Harness: j.Harness,
 		Profile: clipProfile(j.Profile, s.RulesIn()), Text: s.text, Roles: []string{}, JoinedAt: index, N: 1, Last: id,
@@ -1907,16 +1955,13 @@ func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, a
 		mem.Custodial, mem.JoinedRound = j4.Custodial, s.Round
 		if j4.Principal != nil {
 			if err := s.checkPrincipalClaim(*j4.Principal, meta.Key); err != nil {
-				return err
+				return nil, first, err
 			}
 			mem.Principal = j4.Principal.ID
 			s.joinVouched(mem, j4.Principal.By)
 		}
 	}
-	s.insertMember(mem)
-	s.insertKey(meta.Key, meta.Author)
-	s.onlyMachine(mem, first)
-	return nil
+	return mem, first, nil
 }
 
 func (s *State) post(m proto.Message, meta proto.Meta) error {

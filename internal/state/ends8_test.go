@@ -296,11 +296,11 @@ func TestEveryRoundIsPlaced(t *testing.T) {
 		"RepoReset.Round", "Retraction.Round", "State.GoalChangedRound", "State.Round", "State.TermRound", "State.ClosedRound", "Day.Round",
 		"Delegation.Round", "Handoff.Round", "Person.First", "Person.Round", "PersonKey.Round", "RoleHolder.Since", "SignedVote.Round",
 		"Uncite.Round", "Verdict.Seen", "Seat.Renewed", "SeatEpoch.Changed", "Stall.Rounds",
-		"SeatBallot.Round", "SeatSupport.Round", "ItemAsk.Round"}
+		"SeatBallot.Round", "SeatSupport.Round", "LoneStart.Round", "LoneStart.Seen", "ItemAsk.Round"}
 	waits := []string{"Seat.Out", "State.Shelved", "State.CloseFrom", "Stall.Until", "Forked.Until"}
 	others := []string{"CasePanel.Window", "ChildGovernance.AuditRate", "ChildGovernance.Auditors", "Draw.AuditRate",
 		"Draw.Weights", "EndClock.Extend", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "Member.Retaken", "State.HostN",
-		"DayCount.Day", "PastKey.Last", "Seat.Number", "Seat.Used", "SeatEpoch.Number", "SeatSettings.AwayAfter", "SeatSettings.DropAfter",
+		"DayCount.Day", "PastKey.Last", "Seat.Held", "LoneStart.Epoch", "EpochStart.Epoch", "EpochStart.From", "LogEnd.Since", "State.SettledTo", "Seat.Number", "Seat.Used", "SeatEpoch.Number", "SeatSettings.AwayAfter", "SeatSettings.DropAfter",
 		"SeatSettings.RestartAfter"}
 	known := slices.Concat(moves, draws, past, waits, others)
 	seen, found := map[reflect.Type]bool{}, map[string]bool{}

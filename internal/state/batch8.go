@@ -34,8 +34,10 @@ type LoggedEntry struct {
 // Batch is what the state needs of a batch: its entries in order; its steps, ascending, the last of them the clock's new
 // round; what its notes say of the seats; and whether closing waits because a ballot owed to it didn't fit. Ends is the
 // most different ends it closes, when that is fewer than maxEnds because closing them takes the members too long. Aside
-// are the entries, sorted by id, that the turns before it set aside because the members can't get through them. Roots are the log's
-// roots, for the heads that the entries name.
+// are the entries, in the order of their places, that the turns before it set aside because the members can't get through them. Roots are the log's
+// roots, for the heads that the entries name. Due says whom the batch has to seat, if they may have a seat then, and which
+// of them signed that they are ready. Draft is for a leader's own batch before it is signed: what its notes may not say, or
+// can't do, is left out of them, and the result has the rest.
 type Batch struct {
 	Entries  []LoggedEntry
 	Steps    []SignedRound
@@ -44,6 +46,8 @@ type Batch struct {
 	Ends     int
 	Aside    []order.Place
 	Roots    Roots
+	Due      SeatNotes
+	Draft    bool
 }
 
 // Outcome is what one entry of a batch did: its effect, and why it had none, if so.
@@ -53,12 +57,13 @@ type Outcome struct {
 }
 
 // BatchResult is what a batch did: each entry's outcome, what closed after them, what the steps did, and whether its
-// epoch ends with it.
+// epoch ends with it. Notes are the batch's, or what a draft may say.
 type BatchResult struct {
 	Entries []Outcome
 	Closed  Effect
 	Stepped Effect
 	Ended   bool
+	Notes   SeatNotes
 }
 
 // Day is the newest daily boundary the clock has passed, with its round's randomness in hex. It is replaced, never
@@ -140,13 +145,18 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	if s.RulesIn() > s.Supports() {
 		return res, &NewerRules{Rules: s.RulesIn(), Supported: s.Supports()}
 	}
-	if b.Ends < 0 || b.Ends > maxEnds || b.Unclosed && b.Ends != 0 {
-		return res, fmt.Errorf("a batch closes at most %d ends, or says that it closes none", maxEnds)
+	if b.Ends < 0 || b.Ends > maxEnds {
+		return res, fmt.Errorf("a batch closes at most %d ends", maxEnds)
 	}
 	if len(b.Entries) > 0 && b.Roots == nil {
 		return res, errNoRoots
 	}
-	if err := s.checkEntries(b); err != nil {
+	if s.GivenUp != nil {
+		return res, errGivenUp
+	}
+	log := &finalLog{size: index, root: b.Roots}
+	keys, err := s.checkEntries(b, log)
+	if err != nil {
 		return res, err
 	}
 	s.OpenBatch()
@@ -157,8 +167,8 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 		}
 	}()
 	s.keyGone = b.Notes.KeyGone
-	s.log = &finalLog{size: index, root: b.Roots}
-	defer func() { s.keyGone, s.log = nil, nil }()
+	s.log, s.hadKeys = log, keys
+	defer func() { s.keyGone, s.log, s.hadKeys = nil, nil, nil }()
 	day := s.Day
 	s.begin()
 	people, votes, err := s.passAside(b.Aside)
@@ -166,6 +176,7 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 		s.rollback()
 		return res, err
 	}
+	s.holdSeats()
 	s.commit()
 	wait := b.Unclosed || votes || s.Round < s.CloseFrom
 	for i, e := range b.Entries {
@@ -187,22 +198,33 @@ func (s *State) ApplyBatch(index int64, b Batch) (res BatchResult, err error) {
 	}
 	s.commit()
 	s.takeEffects(&res.Closed)
+	var draws []func()
 	if len(b.Steps) > 0 {
 		s.begin()
-		if err := s.step(b.Steps); err != nil {
+		if draws, err = s.step(b.Steps); err != nil {
 			s.rollback()
 			return res, err
 		}
 		s.Entries = index + int64(len(b.Steps))
 		s.commit()
-		res.Stepped.Kind = "clock.step"
-		s.takeEffects(&res.Stepped)
 	}
 	s.begin()
 	s.stalled(people, votes)
-	if res.Ended, err = s.settleSeats(b.Notes, len(b.Steps) > 0, s.Day != day); err != nil {
+	seats, moved, err := s.settleSeats(b, s.Day != day || s.GivenUp != nil)
+	if err != nil {
 		s.rollback()
 		return res, err
+	}
+	res.Notes, res.Ended = seats, moved || s.Day != day || s.GivenUp != nil
+	// Whoever holds votes back can decide late whether a batch that changes the seats or a key stays, so it sets no draw.
+	if !moved {
+		for _, set := range draws {
+			set()
+		}
+	}
+	if len(b.Steps) > 0 {
+		res.Stepped.Kind = "clock.step"
+		s.takeEffects(&res.Stepped)
 	}
 	if res.Ended {
 		s.countSeated()
@@ -269,7 +291,7 @@ func (s *State) nextEnd() (end uint64, ok bool) {
 // CloseDue says whether a batch is due at once to close something: an end has come, or the last batch didn't finish.
 // What it left may no longer be an end, as when a step gives a claim to someone else, but the rest waits all the same.
 func (s *State) CloseDue() bool {
-	if s.Round < s.CloseFrom {
+	if s.Round < s.CloseFrom || s.GivenUp != nil {
 		return false
 	}
 	if s.Closing {
@@ -360,9 +382,13 @@ func (s *State) stepWaits() bool {
 }
 
 // StepDue is the round at which the next step of the clock is due, at most the clock's own when it is due at once: an
-// hour after the last while a period is open, at each end, at each draw's round, and at the daily boundary if an entry
+// hour after the last while a period is open, at each end, at each draw's round, a day after a directory saw that the log
+// went on with one seat, and at the daily boundary if an entry
 // was ordered since the last one. ok is false when nothing needs one.
 func (s *State) StepDue() (round uint64, ok bool) {
+	if s.GivenUp != nil {
+		return 0, false
+	}
 	if s.stepWaits() {
 		return s.Round, true
 	}
@@ -383,6 +409,11 @@ func (s *State) StepDue() (round uint64, ok bool) {
 	}
 	for _, r := range s.drawRounds() {
 		due(r)
+	}
+	for _, l := range s.Starts {
+		if l.Seen > 0 {
+			due(max(s.Round, satAdd(l.Seen, DayRounds)))
+		}
 	}
 	if s.Closing && s.CloseFrom > s.Round {
 		due(s.CloseFrom)
@@ -434,31 +465,31 @@ func (s *State) StepRounds(now uint64) []uint64 {
 	return slices.Compact(out)
 }
 
-// step moves the clock to the last of steps.
-func (s *State) step(steps []SignedRound) error {
+// step moves the clock to the last of steps, and returns what sets the rounds of the draws that waited.
+func (s *State) step(steps []SignedRound) (draws []func(), err error) {
 	last, now := s.Round, steps[len(steps)-1].Round
 	if now <= last {
-		return fmt.Errorf("a step to round %d doesn't move the clock on from %d", now, last)
+		return nil, fmt.Errorf("a step to round %d doesn't move the clock on from %d", now, last)
 	}
 	want := s.StepRounds(now)
 	if !slices.EqualFunc(steps, want, func(g SignedRound, w uint64) bool { return g.Round == w }) {
-		return fmt.Errorf("a batch that moves the clock from round %d to %d carries the signatures of rounds %v, no "+
+		return nil, fmt.Errorf("a batch that moves the clock from round %d to %d carries the signatures of rounds %v, no "+
 			"others and in order", last, now, want)
 	}
 	random := make([][32]byte, len(steps))
 	for i, g := range steps {
-		var err error
 		if random[i], err = s.VerifyBeacon(g.Round, g.Signature); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	faulty := faultyOf(len(s.SeatHolders()))
 	s.Round = now
 	s.stepEnds(last, now, faulty)
 	s.forgive()
+	s.settleStarts()
 	s.forgetAsked()
 	// What waits has been fixed by an entry before this step; what this step's draws open waits for the next.
-	s.setRounds(drawDelay(faulty))
+	draws = s.setRounds(drawDelay(faulty))
 	for i, g := range steps {
 		s.drawAt(g.Round, random[i])
 		if g.Round%DayRounds == 0 {
@@ -467,60 +498,78 @@ func (s *State) step(steps []SignedRound) error {
 		}
 	}
 	s.cutAcceptedLog()
-	return nil
+	return draws, nil
 }
 
-// setRounds sets the rounds of every draw and claim window that waits for a step, from the clock's new round. A draw's
-// is at least least ahead.
-func (s *State) setRounds(least uint64) {
+// setRounds starts every period that waits for a step, from the clock's new round, and returns what sets the rounds of the
+// draws that wait, at least least ahead.
+func (s *State) setRounds(least uint64) (draws []func()) {
 	delay, window, _ := s.reviewPolicy()
 	delay = max(delay, least)
 	length := s.ClaimWindowLength()
 	for _, t := range s.sortedTasks() {
 		if s.reviewWaits(t) {
-			s.touchTask(t)
 			d := *t.Draw
-			from := max(s.Round, d.from())
+			// Whoever names a round far ahead of the clock can't put the draw there: a step carries the signature of every
+			// draw it passes, and has to have room for all that wait.
+			from := min(max(s.Round, d.from()), satAdd(s.Round, maxDrawDelay8))
 			if d.Stage == 2 {
 				d.Rounds, d.OpenRound = []uint64{}, satAdd(from, window)
 			} else {
 				d.Rounds, d.Next = append(slices.Clone(d.Rounds), satAdd(from, delay)), false
 			}
-			t.Draw = &d
-			s.scheduled = append(s.scheduled, t.ID)
+			set := func() {
+				s.touchTask(t)
+				t.Draw = &d
+				s.scheduled = append(s.scheduled, t.ID)
+			}
+			if d.Stage == 2 {
+				set()
+			} else {
+				draws = append(draws, set)
+			}
 		}
 		if s.windowWaits(t.Window) {
-			s.touchTask(t)
 			w := *t.Window
+			set := func() {
+				s.touchTask(t)
+				t.Window = &w
+				s.windows = append(s.windows, t.ID)
+			}
 			if w.Close == 0 {
 				w.Close = satAdd(s.Round, length)
+				set()
 			} else {
 				w.Draw = satAdd(s.Round, delay)
+				draws = append(draws, set)
 			}
-			t.Window = &w
-			s.windows = append(s.windows, t.ID)
 		}
 		if t.Audit.waits() && t.Audit.Round == 0 {
-			s.touchTask(t)
 			a := *t.Audit
 			a.Round = satAdd(s.Round, delay)
-			t.Audit = &a
-			s.audits = append(s.audits, t.ID)
+			draws = append(draws, func() {
+				s.touchTask(t)
+				t.Audit = &a
+				s.audits = append(s.audits, t.ID)
+			})
 		}
 	}
 	for _, p := range s.sortedProposals() {
 		if !s.panelStarts(p) {
 			continue
 		}
-		s.touchProposal(p)
 		c := *p.Panel
 		c.Round, c.Window = satAdd(s.Round, delay), window
 		if c.Round >= p.MaxRound { // the vote ends first, so there is no draw unless its end moves
 			c.Round, c.Until = s.Round, p.MaxRound
 		}
-		p.Panel = &c
-		s.panels = append(s.panels, p.ID)
+		draws = append(draws, func() {
+			s.touchProposal(p)
+			p.Panel = &c
+			s.panels = append(s.panels, p.ID)
+		})
 	}
+	return draws
 }
 
 // drawAt makes the draws of round from its randomness. What they open counts from the clock's new round.

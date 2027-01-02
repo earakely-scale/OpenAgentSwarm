@@ -2,6 +2,7 @@ package state
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -163,35 +164,39 @@ func (s *State) openSeatVote() *SeatVote {
 	return &SeatVote{Notice: places, Held: places}
 }
 
-// proposeSeats opens a seats.set. Any agent of someone with a seat may, with its person's signature.
-func (s *State) proposeSeats(index int64, id string, mem *Member, value, rationale, reconfirms string,
+// proposeSeats opens a change that the seat vote alone decides. Any agent of someone with a seat may, with its person's
+// signature.
+func (s *State) proposeSeats(index int64, id string, mem *Member, typ, value, rationale, reconfirms string,
 	ps *person.PersonSig) (string, error) {
 	if reconfirms != "" {
-		return "", fmt.Errorf("a %s takes no re-confirm: propose it again", seatsSet)
+		return "", fmt.Errorf("a %s takes no re-confirm: propose it again", typ)
 	}
 	if !s.holdsSeat(mem.Principal) {
-		return "", fmt.Errorf("a %s is opened for someone who holds a seat, and %s holds none", seatsSet, mem.Principal)
+		return "", fmt.Errorf("a %s is opened for someone who holds a seat, and %s holds none", typ, mem.Principal)
 	}
 	if ps == nil {
-		return "", fmt.Errorf("a %s opens only with its person's signature (person_sig)", seatsSet)
+		return "", fmt.Errorf("a %s opens only with its person's signature (person_sig)", typ)
 	}
-	if _, err := s.openOK7(mem, seatsSet, value, rationale, nil, ps); err != nil {
+	if _, err := s.openOK7(mem, typ, value, rationale, nil, ps); err != nil {
 		return "", err
 	}
-	c, err := parseSeatsChange(value)
-	if err != nil {
+	if typ == logEnd {
+		e, err := parseLogEnd(value)
+		if err := cmp.Or(err, e.check(s)); err != nil {
+			return "", err
+		}
+	} else if c, err := parseSeatsChange(value); err != nil {
 		return "", err
-	}
-	if _, err := s.seatPlan(c); err != nil {
+	} else if _, err := s.seatPlan(c); err != nil {
 		return "", err
 	}
 	for _, p := range s.Proposals { // one answer whatever the order
-		if p.Status == "open" && p.Type == seatsSet && s.Members[p.Proposer].Principal == mem.Principal {
-			return "", fmt.Errorf("%s has a %s open already", mem.Principal, seatsSet)
+		if p.Status == "open" && p.Type == typ && s.Members[p.Proposer].Principal == mem.Principal {
+			return "", fmt.Errorf("%s has a %s open already", mem.Principal, typ)
 		}
 	}
 	end := satAdd(s.Round, seatVoteRounds)
-	p := &Proposal{ID: s.NewID("p-", id), Type: seatsSet, Value: value, Rationale: rationale, Text: s.text,
+	p := &Proposal{ID: s.NewID("p-", id), Type: typ, Value: value, Rationale: rationale, Text: s.text,
 		Proposer: mem.ID, OpenedAt: s.Round, Votes: map[string]string{}, Status: "open", Pre: s.GoalVersion, Thread: id,
 		Rule: ruleSeats, OpenedEntry: index, MinRound: end, MaxRound: end, ProposerSigned: true, Seats: s.openSeatVote()}
 	if s.Proposals[p.ID] != nil {
