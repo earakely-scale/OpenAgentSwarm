@@ -112,6 +112,7 @@ func TestWhatDoesntReadBackStopsTheSeat(t *testing.T) {
 	Encode(Seat{Person: "\ufffd"})
 	stops("text that is no UTF-8", func() { Encode(Seat{Person: "a\xff"}) })
 	stops("such text further in", func() { Encode(Full{Batch: Batch{Body: Body{Notes: Notes{Back: []string{"a", "\xff"}}}}}) })
+	Encode(record{Signed: []Signed{{Kind: Joins, by: "\xff"}}}) // a key in memory, which isn't written
 }
 
 // Nothing is read in a second form.

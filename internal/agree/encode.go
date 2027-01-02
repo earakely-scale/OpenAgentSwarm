@@ -44,7 +44,7 @@ func readsBack[T any](v T, data []byte) error {
 	return nil
 }
 
-// text says whether every string in v is valid UTF-8.
+// text says whether every string in v that is written is valid UTF-8. Unexported fields aren't written, and may hold a key's bytes.
 func text(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.String:
@@ -53,7 +53,7 @@ func text(v reflect.Value) bool {
 		return v.IsNil() || text(v.Elem())
 	case reflect.Struct:
 		for i := range v.NumField() {
-			if !text(v.Field(i)) {
+			if v.Type().Field(i).IsExported() && !text(v.Field(i)) {
 				return false
 			}
 		}
