@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"unicode"
 
@@ -580,7 +581,16 @@ func TestStateVectors45(t *testing.T) {
 	if quick {
 		paths = slices.DeleteFunc(paths, func(p string) bool { return strings.HasPrefix(filepath.Base(p), "seed-") })
 	}
-	logs, entries, refused := 0, 0, map[string]int{}
+	// The rules and the default beacon are the package's, so only vectors that share both run side by side.
+	type setting struct {
+		applies int
+		beacon  string
+	}
+	type named struct {
+		stateLogVector
+		name string
+	}
+	groups := map[setting][]named{}
 	for _, path := range paths {
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -614,33 +624,43 @@ func TestStateVectors45(t *testing.T) {
 			if raceEnabled && quarter && i%4 != 2 { // TestHold7Vectors and TestAudit7Vectors run i%4 == 0 there
 				continue
 			}
-			func() {
-				applies := f.Applies
-				if l.Applies != 0 {
-					applies = l.Applies
-				}
-				defer capRules(applies)()
-				key := f.DefaultBeacon
-				if l.DefaultBeacon != "" {
-					key = l.DefaultBeacon
-				}
-				was := defaultBeaconKey
-				defaultBeaconKey = key
-				defer func() { defaultBeaconKey = was }()
-				name := strings.TrimSpace(filepath.Base(path) + " " + l.Name)
-				st := replayVectors45(t, name, l.Entries)
-				if final, _ := proto.Canonical(st); string(final) != l.FinalState || st.SwarmID != l.Swarm {
-					t.Fatalf("%s: the final state differs", name)
-				}
-				logs++
-				for _, e := range l.Entries {
-					entries++
-					if e.Verdict != "applied" {
-						refused[e.Class]++
-					}
-				}
-			}()
+			with := setting{f.Applies, f.DefaultBeacon}
+			if l.Applies != 0 {
+				with.applies = l.Applies
+			}
+			if l.DefaultBeacon != "" {
+				with.beacon = l.DefaultBeacon
+			}
+			groups[with] = append(groups[with], named{l, strings.TrimSpace(filepath.Base(path) + " " + l.Name)})
 		}
+	}
+	var mu sync.Mutex
+	logs, entries, refused := 0, 0, map[string]int{}
+	for with, vectors := range groups {
+		restore, was := capRules(with.applies), defaultBeaconKey
+		defaultBeaconKey = with.beacon
+		t.Run(fmt.Sprintf("applies %d", with.applies), func(t *testing.T) {
+			for _, l := range vectors {
+				t.Run(l.name, func(t *testing.T) {
+					t.Parallel()
+					st := replayVectors45(t, l.name, l.Entries)
+					if final, _ := proto.Canonical(st); string(final) != l.FinalState || st.SwarmID != l.Swarm {
+						t.Fatalf("%s: the final state differs", l.name)
+					}
+					mu.Lock()
+					defer mu.Unlock()
+					logs++
+					for _, e := range l.Entries {
+						entries++
+						if e.Verdict != "applied" {
+							refused[e.Class]++
+						}
+					}
+				})
+			}
+		})
+		defaultBeaconKey = was
+		restore()
 	}
 	t.Logf("%d files, %d logs, %d entries, refused by class %v", len(paths), logs, entries, refused)
 }
