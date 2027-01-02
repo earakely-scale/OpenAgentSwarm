@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -102,12 +103,21 @@ type hostRig struct {
 }
 
 // goWait runs f in a goroutine under a context the test's cleanup cancels, and makes the cleanup wait for f to
-// return, so nothing it started still writes to a folder the test is removing.
+// return, so nothing it started still writes to a folder the test is removing. A command that hangs as it starts can't be
+// cancelled, so the wait ends after a minute, and the test fails with what every goroutine is doing.
 func goWait(t *testing.T, ctx context.Context, f func(context.Context)) {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { defer close(done); f(ctx) }()
-	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(time.Minute):
+			stacks := make([]byte, 1<<20)
+			t.Errorf("still running a minute after it was cancelled:\n%s", stacks[:runtime.Stack(stacks, true)])
+		}
+	})
 }
 
 func startHost(t *testing.T, dir string, key ed25519.PrivateKey, drandURL, witnessURL, witnessVKey string) *hostRig {

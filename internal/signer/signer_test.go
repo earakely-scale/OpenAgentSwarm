@@ -291,7 +291,7 @@ func TestARecovery(t *testing.T) {
 func TestWhatItNeverSigns(t *testing.T) {
 	p, _, _ := program(t)
 	for _, action := range []string{
-		`{"oas":"log.end"}`, `{"oas":"member.machine"}`, `{"oas":"Member.leave"}`, `{"oas":""}`, `{}`, `null`, `[]`, `"x"`, ``,
+		`{"oas":"log.end"}`, `{"oas":"seat.sell"}`, `{"oas":"Member.leave"}`, `{"oas":""}`, `{}`, `null`, `[]`, `"x"`, ``,
 		`{"oas":"msg.post","OAS":"member.leave"}`, `{"OAS":"member.leave","oas":"msg.post"}`, `{"oa\u017f":"member.leave","oas":"msg.post"}`,
 		`{"Oas":"msg.post"}`, `{"oas":["msg.post"]}`, `{"oas":"exit.sign"}`, `{"oas":"host.move"}`, `{"oas":"swarm.genesis"}`,
 	} {
@@ -445,8 +445,9 @@ func TestAnExitIsTheFormACertificateTakes(t *testing.T) {
 // Every kind docs/protocol.md gives a section, and every one a bridge writes, has a place: signed, asked about, or
 // not an agent's entry. A new kind is refused until someone decides.
 func TestEveryKindIsPlaced(t *testing.T) {
-	// The host's entries, and a change a proposal names.
-	hosts := set("swarm.genesis", "clock.tick", "checkpoint.final", "host.exit", "beacon.switch", "task.retract")
+	// The host's entries, and the changes that only a proposal names.
+	hosts := set("swarm.genesis", "clock.tick", "checkpoint.final", "host.exit", "beacon.switch", "task.retract",
+		"content.withdraw", "member.describe", "member.remove")
 	docs, err := os.ReadFile("../../docs/protocol.md")
 	if err != nil {
 		t.Fatal(err)
@@ -461,7 +462,14 @@ func TestEveryKindIsPlaced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range files {
+	ours := regexp.MustCompile(`"oas": *"([a-z]+\.[a-z_]+)"`)
+	// The kinds that only rules 8 has aren't in the documentation yet.
+	states, err := filepath.Glob("../state/*8.go")
+	if err != nil || len(states) == 0 {
+		t.Fatal("no rules 8 in the state's code", err)
+	}
+	rules8 := regexp.MustCompile(`"((?:author|content|log|member|registry|seat)\.[a-z_]+)"`)
+	for _, f := range slices.Concat(files, states) {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
 		}
@@ -469,7 +477,11 @@ func TestEveryKindIsPlaced(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, k := range regexp.MustCompile(`"oas": *"([a-z]+\.[a-z_]+)"`).FindAllStringSubmatch(string(src), -1) {
+		kinds := ours
+		if slices.Contains(states, f) {
+			kinds = rules8
+		}
+		for _, k := range kinds.FindAllStringSubmatch(string(src), -1) {
 			found[k[1]] = true
 		}
 	}

@@ -144,11 +144,13 @@ func (s *State) rootDue(p string) bool {
 	return f != nil && f.Principal == p && len(s.PersonKeys) == 0
 }
 
-// memberKey says whether pub is a member's key now: the key of a member, current or not, as the log last set it.
+// memberKey says whether pub is a member's key now: the key of a member, current or not, as the log last set it, or of a
+// machine that speaks for it.
 func (s *State) memberKey(pub []byte) bool {
 	did := proto.DIDKey(pub)
 	id, ok := s.Keys[did]
-	return ok && s.Members[id] != nil && s.Members[id].Key == did
+	m := s.Members[id]
+	return ok && m != nil && (m.Key == did || slices.Contains(m.Machines, did))
 }
 
 // boundPersonKey names the principal a person key or recovery key with these 32 bytes is bound to now, or "".
