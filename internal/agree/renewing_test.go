@@ -208,6 +208,33 @@ func TestWhatTheNewKeysRecordDoesntHave(t *testing.T) {
 	}
 }
 
+// What ends a new key may be something that the seat doesn't keep: the lost key signed the same in that attempt, and the new one
+// a later one. So it remembers the key itself, which others go on showing.
+func TestADroppedKeyStaysDropped(t *testing.T) {
+	f := newForgot(t, 2)
+	f.pass(time.Minute, 1)
+	f.hear(Event{Entry: &f.names})
+	f.hear(Event{})
+	joined, ok := f.renewed()
+	if !ok {
+		t.Fatal("it doesn't join")
+	}
+	x := Signed{Kind: Vote, Attempt: 1, Batch: ID{3}, Seat: f.s.names[f.seat.i]}
+	lost := x
+	lost.Sig = toySign(f.s.cfg.Seats[f.seat.i].Key, x.Statement(f.s.cfg.Epoch))
+	x.Sig = toySign(f.key, x.Statement(f.s.cfg.Epoch))
+	f.hear(Event{From: f.s.names[1], Message: &Message{Signed: []Signed{lost}}})
+	if !f.core.sign(Signed{Kind: Vote, Attempt: 2, Batch: ID{4}}) || !f.core.renewed() {
+		t.Fatal("it doesn't sign with the new key")
+	}
+	later, _ := f.core.rec.in(Vote, 2)
+	f.hear(Event{From: f.s.names[1], Message: &Message{Signed: []Signed{later}}})
+	f.hear(Event{From: f.s.names[1], Message: &Message{Signed: []Signed{joined, x}}})
+	if f.core.renewed() {
+		t.Fatal("it takes up a key again that it dropped")
+	}
+}
+
 func TestNewKeysKept(t *testing.T) {
 	l := newLost(t, 7)
 	l.run(2*time.Minute, l.rest()...)

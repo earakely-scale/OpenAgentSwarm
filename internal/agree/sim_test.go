@@ -618,6 +618,7 @@ type toyOptions struct {
 	helpers      int           // those outside who keep the starts of seats that went on alone, and are always there
 	parts        time.Duration // the network is cut between the seats for about so long, again and again
 	turns        time.Duration // the seats are never on together: each is for about so long, in turn
+	secret       bool          // some of those who stay can't get the newest batch or its certificate, and others only the certificate
 	mixed        bool          // names are given at random, so that the dishonest may come anywhere in an order by name
 }
 
@@ -669,6 +670,7 @@ type sim struct {
 	plans  map[string]*toyPlan
 	deaf   map[string]time.Duration                // by epoch and seat, until when it doesn't hear that the epoch has ended
 	cuts   func(from, to int, m *Message) *Message // what comes of a message on its way, or nil
+	secret func(p *toySeat, x Signed)              // counts what those sign who can't get a certificate
 	calm   bool
 	log    func(string, ...any)
 	helper []*toyHelper
@@ -1446,6 +1448,9 @@ func (s *sim) signed(p *toySeat, e EpochName, x Signed) {
 	s.ours[string(key)] = append(s.ours[string(key)], placed{e, x})
 	s.log("%v seat %d signs %s %s of view %d, %.4s, attempt %d", s.now, p.i, x.Kind, x.Saw, x.View, x.Batch, x.Attempt)
 	s.count[string(x.Kind)+" "+string(x.Saw)]++
+	if s.secret != nil && p.core != nil {
+		s.secret(p, x)
+	}
 	if d := s.draws[x.Batch]; d != nil && x.Kind == Vote && d.voted == 0 {
 		d.voted = s.now
 	}
@@ -1479,6 +1484,106 @@ func (s *sim) tooMany(e EpochName) bool {
 		}
 	}
 	return n > of.f
+}
+
+// keepSecret picks an epoch and a view, and from then on shows up to f seats none of the batches, and most others too few of
+// the votes to know that one is certified. As soon as any of the rest hold a certificate, so many go off that the epoch is given
+// up. Then those who know a certificate and those who can't get it have to go on together, if anyone does.
+func (s *sim) keepSecret() {
+	n, f, r := s.o.seats, order.Faulty(s.o.seats), s.o.seats/2+1
+	honest := s.g.Perm(n - s.o.liars)
+	for i := range honest {
+		honest[i] += s.o.liars
+	}
+	bare := honest[:1+s.g.Intn(f)]
+	rest := honest[len(bare):]
+	off := rest[:min(len(rest)-1, n-r, f+1-len(bare)+s.g.Intn(n-r-f+len(bare)))]
+	rest = rest[len(off):]
+	holders := rest[:1+s.g.Intn(len(rest))]
+	shown := map[int][]string{} // whose votes reach a seat
+	for i, p := range s.seats {
+		if p.up && !s.liar(i) && !slices.Contains(holders, i) {
+			for _, j := range s.g.Perm(n)[:f+1+s.g.Intn(n-2*f-1)] {
+				shown[i] = append(shown[i], s.names[j])
+			}
+		}
+	}
+	e, from := s.seats[holders[0]].core.c.Epoch, uint64(0)
+	for _, p := range s.seats {
+		if p.core.c.Epoch == e {
+			from = max(from, p.core.core.highest()+1)
+		}
+	}
+	healed := false
+	s.cuts = func(_, to int, m *Message) *Message {
+		names, ok := shown[to]
+		if healed || s.calm || !ok || m.Epoch != e {
+			return m
+		}
+		hidden := func(x Signed) bool {
+			return x.Kind == Vote && x.Attempt == 0 && x.View >= from && x.Seat != s.names[to] && !slices.Contains(names, x.Seat)
+		}
+		c := *m
+		c.Signed = slices.DeleteFunc(slices.Clone(m.Signed), hidden)
+		c.Batches = slices.DeleteFunc(slices.Clone(m.Batches), func(b Batch) bool {
+			return b.Header.EpochName == e && b.Header.View >= from && (slices.Contains(bare, to) || slices.ContainsFunc(b.Proof.Parent, hidden))
+		})
+		if m.Answer != nil && slices.ContainsFunc(m.Answer.Mine, hidden) {
+			c.Answer = nil
+		}
+		return &c
+	}
+	s.secret = func(p *toySeat, x Signed) {
+		on := p.core.core.on.known[x.Batch]
+		if x.Kind != Starts && (x.Kind != Vote || x.Attempt == 0) || p.core.c.Epoch != e || s.liar(p.i) {
+			return
+		}
+		for _, i := range holders {
+			c := s.seats[i].core.core
+			id, ok := c.certified(c.highest())
+			for v := c.highest(); v > from && !ok; v-- {
+				id, ok = c.certified(v - 1)
+			}
+			if _, joined := c.rec.in(Joins, 0); s.seats[i].core.c.Epoch == e && ok && joined && ending(c.nodes[id]).id != on.Batch {
+				s.count[fmt.Sprintf("%s below a certificate", x.Kind)]++
+				return
+			}
+		}
+	}
+	var watch func()
+	watch = func() {
+		if !slices.ContainsFunc(holders, func(i int) bool {
+			c := s.seats[i].core.core
+			for v := from; c.c.Epoch == e && v <= c.highest(); v++ {
+				if _, ok := c.certified(v); ok {
+					return true
+				}
+			}
+			return false
+		}) {
+			if !s.calm {
+				s.at(50*time.Millisecond, watch)
+			}
+			return
+		}
+		s.count["secrets"]++
+		for _, i := range off {
+			if p := s.seats[i]; p.up {
+				s.stop(p)
+				p.gone = true
+			}
+		}
+		s.at(20*time.Minute+time.Duration(s.g.Int63n(int64(70*time.Minute))), func() { healed = true })
+		s.at(95*time.Minute, func() {
+			for _, i := range off {
+				if p := s.seats[i]; p.gone {
+					p.gone = false
+					s.start(p)
+				}
+			}
+		})
+	}
+	watch()
 }
 
 // tear takes out of a message what says that an epoch has ended, for who mustn't know yet.
@@ -2012,6 +2117,9 @@ func (s *sim) run() []string {
 			}
 		})
 	}
+	if s.o.secret {
+		s.at(time.Duration(s.g.Int63n(int64(10*time.Minute))), s.keepSecret)
+	}
 	s.advance(s.o.until)
 	s.calm = true
 	for _, p := range s.seats {
@@ -2022,7 +2130,7 @@ func (s *sim) run() []string {
 	done := s.o.until + time.Duration(60+30*(s.o.slow+min(s.o.pest, 2)))*time.Minute
 	s.advance(done)
 	s.check()
-	if s.o.late || s.o.liars == 0 && s.o.loss == 0 && !s.o.cut {
+	if !s.o.secret && (s.o.late || s.o.liars == 0 && s.o.loss == 0 && !s.o.cut) {
 		s.checkDraws()
 	}
 	return s.errs
@@ -2298,6 +2406,30 @@ func TestSimulations(t *testing.T) {
 			t.Run(fmt.Sprintf("%d %s", n, name), func(t *testing.T) {
 				t.Parallel()
 				simulate(t, o.pair())
+			})
+		}
+	}
+}
+
+// Some of those who go on hold a certificate, and others can't get it. Ten seats are the fewest of which as many as 2f, those who
+// can't and the dishonest, are enough to go on.
+func TestSimulationsOfSecretCertificates(t *testing.T) {
+	for _, n := range []int{4, 5, 7, 10, 13} {
+		f := order.Faulty(n)
+		if !*simAll && n != 4 && n != 10 {
+			continue
+		}
+		for name, o := range map[string]toyOptions{
+			"honest": {},
+			"lossy":  {loss: .05, crash: .0003},
+			"faces":  {liars: f, faces: true, loss: .02},
+			"late":   {liars: f, faces: true, late: true},
+			"some":   {liars: f / 2, faces: true, loss: .02},
+		} {
+			t.Run(fmt.Sprintf("%d %s", n, name), func(t *testing.T) {
+				t.Parallel()
+				o.seats, o.secret, o.entries, o.until = n, true, 60, 2*time.Hour+30*time.Minute
+				simulate(t, o)
 			})
 		}
 	}
