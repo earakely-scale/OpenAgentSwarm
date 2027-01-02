@@ -285,6 +285,9 @@ func (n Notes) moves() bool { return len(n.Silent)+len(n.Idle)+len(n.Back) > 0 }
 
 func (n Notes) empty() bool { return !n.moves() && len(n.Ready)+len(n.KeyGone) == 0 }
 
+// IsZero has notes that hold empty lists written as none, as they are once read back. Or else the batch had another hash then.
+func (n Notes) IsZero() bool { return n.empty() }
+
 // What is what a seat noticed of someone's program.
 type What string
 

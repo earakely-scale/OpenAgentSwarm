@@ -657,7 +657,8 @@ type sim struct {
 	cfg    Config
 	names  []string
 	side   []int
-	chain  []ID // what is final for anyone
+	chain  []ID        // what is final for anyone
+	wired  map[ID]bool // the batches and starts that wire has checked
 	firsts []first
 	sent   map[string][]Signed // by epoch and key
 	ours   map[string][]placed // by key
@@ -832,7 +833,7 @@ func (s *sim) clocks() {
 }
 
 func newSim(t testing.TB, seed int64, o toyOptions) *sim {
-	s := &sim{t: t, o: o, g: rand.New(rand.NewSource(seed)), panel: map[EpochName]panel{}, sent: map[string][]Signed{}, made: map[string]toyEntry{}, draws: map[ID]*proposal{}, moves: map[ID]bool{}, deaf: map[string]time.Duration{}, count: map[string]int{}, plans: map[string]*toyPlan{}, parent: map[ID]ID{}, lones: map[ID]Lone{}, whole: map[EpochName][]ID{}, log: func(string, ...any) {}}
+	s := &sim{t: t, o: o, g: rand.New(rand.NewSource(seed)), panel: map[EpochName]panel{}, sent: map[string][]Signed{}, made: map[string]toyEntry{}, draws: map[ID]*proposal{}, wired: map[ID]bool{}, moves: map[ID]bool{}, deaf: map[string]time.Duration{}, count: map[string]int{}, plans: map[string]*toyPlan{}, parent: map[ID]ID{}, lones: map[ID]Lone{}, whole: map[EpochName][]ID{}, log: func(string, ...any) {}}
 	s.cfg = Config{Epoch: EpochName{Swarm: "test", Number: 1, Start: ID{1}}, Order: fmt.Append(nil, seed),
 		Rand:  s.g,
 		Whole: func(e Entry) bool { return ID(sha256.Sum256(e.Raw)).String() == e.ID },
@@ -1285,6 +1286,7 @@ func (s *sim) send(p *toySeat, c *Program, to string, m *Message) {
 	for _, b := range m.Batches {
 		s.draw(&b)
 	}
+	s.wire(m)
 	if !s.liar(p.i) {
 		for _, x := range m.Signed {
 			if x.Seat == s.names[p.i] {
@@ -1454,6 +1456,40 @@ func (s *sim) signed(p *toySeat, e EpochName, x Signed) {
 	if d := s.draws[x.Batch]; d != nil && x.Kind == Vote && d.voted == 0 {
 		d.voted = s.now
 	}
+}
+
+// wire checks that what is sent has the same hashes once written and read, as it is on a disk and for the others.
+func (s *sim) wire(m *Message) {
+	for _, b := range m.Batches {
+		id := b.Header.ID()
+		if s.wired[id] {
+			continue
+		}
+		s.wired[id] = true
+		back := reread(s.t, b)
+		if back.Header.ID() != id || hashOf("body", back.Body) != hashOf("body", b.Body) || hashOf("proof", back.Proof) != hashOf("proof", b.Proof) {
+			s.fail("a batch of view %d isn't the same once read back", b.Header.View)
+		}
+	}
+	for _, o := range m.On {
+		if id := o.ID(); !s.wired[id] {
+			s.wired[id] = true
+			if reread(s.t, o).ID() != id {
+				s.fail("a start isn't the same once read back")
+			}
+		}
+	}
+}
+
+func reread[T any](t testing.TB, v T) (out T) {
+	data, err := json.Marshal(v)
+	if err == nil {
+		err = json.Unmarshal(data, &out)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func (s *sim) draw(b *Batch) {
