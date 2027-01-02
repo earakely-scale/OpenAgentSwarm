@@ -96,7 +96,8 @@ func (c Config) Next(f *Finality) Config {
 // Epoch is where the program is: what its computer has to start with the next time, beside the newest Finality.
 func (p *Program) Epoch() Config { return p.c.Config }
 
-// Handle takes an event and says what to do.
+// Handle takes an event and says what to do. Messages from others have to come from Decode, which bounds what they can hold: a
+// value that Encode can't write makes it panic, in every seat that gets it.
 func (p *Program) Handle(e Event) []Effect {
 	if m := e.Message; m != nil {
 		at := m.Epoch

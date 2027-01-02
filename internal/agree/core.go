@@ -283,7 +283,8 @@ const (
 	entryFile = "entry-"
 )
 
-// Handle takes an event and says what to do.
+// Handle takes an event and says what to do. Messages from others have to come from Decode, which bounds what they can hold: a
+// value that Encode can't write makes it panic, in every seat that gets it.
 func (a *Core) Handle(e Event) []Effect {
 	a.lately(e.Now, e.Round)
 	a.now = max(a.now, e.Now)

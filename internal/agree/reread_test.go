@@ -95,14 +95,23 @@ func TestWhatDoesntReadBackStopsTheSeat(t *testing.T) {
 	type outer struct {
 		Inner inner `json:"inner,omitzero"`
 	}
+	stops := func(what string, encode func()) {
+		t.Helper()
+		defer func() {
+			if err, _ := recover().(error); err == nil || !strings.Contains(err.Error(), "can't be read back") {
+				t.Errorf("%s: it went on: %v", what, err)
+			}
+		}()
+		encode()
+	}
 	Encode(outer{inner{[]string{"a"}}})
 	Encode(outer{})
-	defer func() {
-		if err, _ := recover().(error); err == nil || !strings.Contains(err.Error(), "can't be read back") {
-			t.Fatalf("it went on: %v", err)
-		}
-	}()
-	Encode(outer{inner{[]string{}}})
+	stops("an empty list", func() { Encode(outer{inner{[]string{}}}) })
+	Encode(Header{View: 1 << 53})
+	stops("a number that is rounded", func() { Encode(Header{View: 1<<53 + 1}) })
+	Encode(Seat{Person: "\ufffd"})
+	stops("text that is no UTF-8", func() { Encode(Seat{Person: "a\xff"}) })
+	stops("such text further in", func() { Encode(Full{Batch: Batch{Body: Body{Notes: Notes{Back: []string{"a", "\xff"}}}}}) })
 }
 
 // Nothing is read in a second form.
