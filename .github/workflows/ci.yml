@@ -18,7 +18,7 @@ permissions:
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-# The account's runners take 20 jobs at once, five of them on macOS: a run starts 20, and the 21st to 23rd as jobs end
+# The account's runners take 20 jobs at once, five of them on macOS: a run starts 20, and the 21st to 24th as jobs end
 # (Windows' takes a minute), and the visual runs once web has ended. More shards would wait for a runner about as long
 # as they'd save.
 jobs:
@@ -43,6 +43,7 @@ jobs:
           - { part: race-bridge, run: [race-bridge] }
           - { part: race-state-1, run: [race-state] }
           - { part: race-state-2, run: [race-state] }
+          - { part: agreement, run: [agreement], minutes: 30 }
           # The 10,000 rules-4 logs alone are about 45 CPU-minutes, so they get a leg of their own: with the rest and
           # the conformance vectors the leg ran 22 to 33 minutes, and once past its 35.
           - { part: property, run: [property, conformance], minutes: 35 }
@@ -82,9 +83,9 @@ jobs:
         # 1100 s beside the others, then went past 1200 s), and on Linux internal/bridge's the race-bridge leg.
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
-            go test -race -timeout 1200s -short $(go list ./... | grep -v '/internal/state$')
+            go test -race -timeout 1200s -short $(go list ./... | grep -v -E '/internal/(state|agree|ledger)$')
           else
-            go test -race -timeout 600s $(go list ./... | grep -v -e '/internal/bridge$' -e '/internal/state$')
+            go test -race -timeout 600s $(go list ./... | grep -v -E '/internal/(bridge|state|agree|ledger)$')
           fi
       - name: internal/bridge under the race detector
         if: contains(matrix.run, 'race-bridge')
@@ -95,6 +96,14 @@ jobs:
         run: |
           tests=$(go test -list . ./internal/state/ | grep -E '^(Test|Fuzz|Example)' | awk -v s=${{ matrix.part == 'race-state-2' && 1 || 0 }} 'NR % 2 == s' | paste -sd'|' -)
           go test -race -timeout 900s $([ "$RUNNER_OS" = macOS ] && echo -short) -run "^(${tests})\$" ./internal/state/
+      - name: the members' agreement and its simulations
+        # The simulations run whole swarms on a clock of their own, one program at a time, so the race detector would
+        # only slow them: it gets the other tests. None of this depends on the system, so it runs on Linux alone.
+        if: contains(matrix.run, 'agreement')
+        run: |
+          sims='Simulations|OnTheRealState|TestPairs|SeatsThatStop|ASeedIsOneRun|NewcomersDontSplit|MovedAndJoinedSeats'
+          go test -race -timeout 600s -skip "$sims" ./internal/agree/ ./internal/ledger/
+          go test -timeout 1200s -run "$sims" ./internal/agree/ ./internal/ledger/
       - name: chaos
         # The committee's chaos tests run on Linux: their epochs on the fake drand are too short for macOS's runners under
         # -race, where a successor's first entry can come after the test's wait.
