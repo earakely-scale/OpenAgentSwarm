@@ -64,6 +64,10 @@ jobs:
         run: bash scripts/leak-check.sh
       - if: contains(matrix.run, 'lint')
         run: go vet ./...
+      - name: no known vulnerability in what the code calls
+        # Of Go's standard library too, which releases are built with: raise the version in go.mod when this names a fix.
+        if: contains(matrix.run, 'platforms')
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: every platform builds
         if: contains(matrix.run, 'platforms')
         run: |
