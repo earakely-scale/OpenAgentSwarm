@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand"
+	"reflect"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -160,9 +161,17 @@ func (l *toyLog) Spots() (out []Spot) {
 }
 
 func (l *toyLog) DropAfter() uint64 { return max(toyDrop, l.StopLimit()+toyGap) }
-func (l *toyLog) StopLimit() uint64 { return 60 + 20*uint64(min(20, order.Faulty(len(l.Seats())))) }
-func (l *toyLog) Epoch() uint64     { return l.epoch }
-func (l *toyLog) GivenUp() bool     { return l.over }
+func (l *toyLog) StopLimit() uint64 {
+	n := 0
+	for _, p := range l.places {
+		if p.Seated {
+			n++
+		}
+	}
+	return 60 + 20*uint64(min(20, order.Faulty(n)))
+}
+func (l *toyLog) Epoch() uint64 { return l.epoch }
+func (l *toyLog) GivenUp() bool { return l.over }
 
 // First goes by name.
 func (l *toyLog) First(people []string) string { return slices.Min(people) }
@@ -1069,7 +1078,7 @@ func (s *sim) do(p *toySeat, c *Program, out []Effect) {
 		s.panel[e.Epoch] = newPanel(e.Epoch, e.Seats)
 		s.count["epochs"]++
 		s.log("%v epoch %d has %v", s.now, e.Epoch.Number, people(e.Seats))
-	} else if had := s.panel[e.Epoch]; SeatsHash(had.seats) != SeatsHash(e.Seats) {
+	} else if had := s.panel[e.Epoch]; !reflect.DeepEqual(had.seats, e.Seats) {
 		s.fail("seat %d has other seats in epoch %d", p.i, e.Epoch.Number)
 	}
 	for _, e := range out {

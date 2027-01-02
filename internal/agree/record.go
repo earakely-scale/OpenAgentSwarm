@@ -69,11 +69,12 @@ func (r *record) at(k Kind, view uint64) (Signed, bool) { return r.find(k, view,
 func (r *record) in(k Kind, attempt uint64) (Signed, bool) { return r.find(k, 0, attempt) }
 
 func (r *record) find(k Kind, view, attempt uint64) (Signed, bool) {
-	i := slices.IndexFunc(r.Signed, func(s Signed) bool { return s.Kind == k && s.View == view && s.Attempt == attempt })
-	if i < 0 {
-		return Signed{}, false
+	for i := range r.Signed { // not by value: they are large, and this is asked all the time
+		if s := &r.Signed[i]; s.Kind == k && s.View == view && s.Attempt == attempt {
+			return *s, true
+		}
 	}
-	return r.Signed[i], true
+	return Signed{}, false
 }
 
 // joined says whether it gave the epoch up, to go on without the rest. That can't be undone.
