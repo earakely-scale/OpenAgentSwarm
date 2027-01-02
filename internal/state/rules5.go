@@ -282,6 +282,11 @@ func (s *State) parsePolicy(v string) (policyChange6, error) {
 	if err := checkClaimsPolicy(c.Claims); err != nil {
 		return c, err
 	}
+	if s.byMembers() {
+		if err := checkDrawDelay8(c.Review); err != nil {
+			return c, err
+		}
+	}
 	if c.BackupRelay != nil && *c.BackupRelay != (Relay{}) {
 		if err := checkRelay(c.BackupRelay); err != nil {
 			return c, err

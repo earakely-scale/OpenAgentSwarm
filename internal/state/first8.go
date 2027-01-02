@@ -295,6 +295,9 @@ func checkPolicy8(p Policy) error {
 	if err := checkGovPolicy(withoutFedWindows(p, rules8)); err != nil {
 		return err
 	}
+	if err := checkDrawDelay8(p.Review); err != nil {
+		return err
+	}
 	if p.Audit != nil {
 		if err := checkAuditPolicy(*p.Audit); err != nil {
 			return err
