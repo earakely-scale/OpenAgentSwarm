@@ -3,14 +3,15 @@ package signer
 // signs are the kinds of entry the program signs for whoever it lets ask: what an agent's work, its reviews and its
 // votes are made of. A kind in neither list is one this version doesn't know, and it is refused, whoever asks.
 var signs = set(
-	"audit.check",
+	"audit.check", "author.forked",
 	"challenge.confirm", "challenge.evidence", "challenge.reject", "challenge.rerun",
-	"child.anchor", "child.fork",
+	"child.anchor", "child.fork", "content.hold",
 	"member.join", "member.report", "member.sponsor", "member.status", "member.update", "member.vouch",
 	"msg.post",
 	"proposal.contest", "proposal.create",
-	"repo.create",
+	"registry.receipt", "repo.create",
 	"rules.support",
+	"seat.cancel", "seat.key", "seat.leave", "seat.machine",
 	"task.audit", "task.challenge", "task.cite", "task.claim", "task.confirm", "task.create", "task.delegate",
 	"task.release", "task.renew", "task.reopen", "task.reveal", "task.review", "task.submit", "task.uncite",
 	"vote.cast",
@@ -21,6 +22,7 @@ var signs = set(
 var asks = map[string]string{
 	"member.key_rotate":    "gives the agent's name to whoever holds the new key",
 	"member.leave":         "ends the membership for good",
+	"member.machine":       "lets another computer speak for the agent, or takes one away",
 	"person.admit":         "ties another person to the swarm's voters",
 	"principal.delegate":   "gives another agent the vote",
 	"principal.person_key": "binds a person's key to the agent's votes",
