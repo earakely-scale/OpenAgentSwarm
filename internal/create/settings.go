@@ -28,14 +28,23 @@ var notYet = []string{"seats.max", "seat.wait", "seat.new", "voters.new", "voter
 var why = map[string]string{
 	"drop.after":    "Shorter would cost a seat for every restart or router reset.",
 	"restart.after": "Restarting isn't safe: others may do the same, and what only they held is lost.",
+	"direct.size":   "Smaller won't hold a signature, a salt and a line of text.",
 }
+
+// whyMost says why a ceiling is where it is.
+var whyMost = map[string]string{
+	"direct.size": "It is set so that three direct messages fit in one member.report.",
+}
+
+// units are what a count setting counts: a size typed in bytes or KiB, or a number of days.
+var units = map[string]string{"direct.size": "KiB", "direct.days": "d"}
 
 // per is what a count setting counts in, typed after a slash.
 var per = map[string]string{"key.losses": "7d"}
 
 // examples are the values the errors suggest.
 var examples = map[string]string{"drop.after": "30m", "away.after": "5m", "restart.after": "12h", "seats.min": "2",
-	"key.losses": "3/7d"}
+	"key.losses": "3/7d", "direct.size": "4KiB", "direct.days": "14d"}
 
 // Values are the settings given, by name, in the unit the log keeps them in.
 type Values map[string]uint64
@@ -84,6 +93,13 @@ func ParseSettings(list []Setting, sets []string) (Values, error) {
 		if x < s.Least {
 			msg := fmt.Sprintf("--set %s=%s is below its floor, %s.", name, value, Format(s, s.Least))
 			if w := why[name]; w != "" {
+				msg += " " + w
+			}
+			return nil, fmt.Errorf("%s", msg)
+		}
+		if s.Most != 0 && x > s.Most {
+			msg := fmt.Sprintf("--set %s=%s is above its ceiling, %s.", name, value, Format(s, s.Most))
+			if w := whyMost[name]; w != "" {
 				msg += " " + w
 			}
 			return nil, fmt.Errorf("%s", msg)
@@ -176,6 +192,24 @@ func parseValue(s Setting, value string) (uint64, error) {
 		}
 		return uint64(d / Round), nil
 	}
+	switch units[s.Name] {
+	case "KiB":
+		n, kib := strings.CutSuffix(value, "KiB")
+		x, err := strconv.ParseUint(n, 10, 53)
+		if err != nil {
+			return 0, fmt.Errorf("give a size in bytes or KiB, such as %s or 4096", example(s))
+		}
+		if kib {
+			x <<= 10
+		}
+		return x, nil
+	case "d":
+		x, err := strconv.ParseUint(strings.TrimSuffix(value, "d"), 10, 63)
+		if err != nil {
+			return 0, fmt.Errorf("give a whole number of days, such as %s", example(s))
+		}
+		return x, nil
+	}
 	n := value
 	if p := per[s.Name]; p != "" {
 		if count, window, ok := strings.Cut(value, "/"); ok {
@@ -209,9 +243,15 @@ func parseTime(value string) (time.Duration, bool) {
 	return time.Duration(n) * unit, true
 }
 
-// Format writes a setting's value as people type it: 15m, 2h, 1d, 2, 2/7d.
+// Format writes a setting's value as people type it: 15m, 2h, 1d, 2, 2/7d, 8KiB, 7d.
 func Format(s Setting, v uint64) string {
 	if !s.Rounds {
+		switch u := units[s.Name]; {
+		case u == "KiB" && v > 0 && v%1024 == 0:
+			return fmt.Sprintf("%dKiB", v>>10)
+		case u == "d":
+			return fmt.Sprintf("%dd", v)
+		}
 		if p := per[s.Name]; p != "" {
 			return fmt.Sprintf("%d/%s", v, p)
 		}

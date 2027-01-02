@@ -30,7 +30,7 @@ func wantIn(t *testing.T, got string, want ...string) {
 
 func TestEachSettingReadsBackAsGiven(t *testing.T) {
 	given := map[string]string{"drop.after": "2h", "away.after": "1h", "restart.after": "2d", "seats.min": "3",
-		"key.losses": "4/7d", "direct.size": "4096", "direct.days": "14"}
+		"key.losses": "4/7d", "direct.size": "4KiB", "direct.days": "14d"}
 	var sets []string
 	for _, s := range rules8 {
 		sets = append(sets, s.Name+"="+given[s.Name])
@@ -144,4 +144,52 @@ func TestFormatWritesTheLargestWholeUnit(t *testing.T) {
 	if got := Format(rules8[3], 2); got != "2" {
 		t.Errorf("seats.min 2 is %s", got)
 	}
+}
+
+func TestSizesAndDaysReadAsTyped(t *testing.T) {
+	size, days := rules8[5], rules8[6]
+	if size.Name != "direct.size" || days.Name != "direct.days" {
+		t.Fatalf("the list has %s and %s where direct.size and direct.days were", size.Name, days.Name)
+	}
+	for typed, want := range map[string]struct {
+		v    uint64
+		back string
+	}{
+		"direct.size=8192": {8192, "8KiB"}, "direct.size=3KiB": {3072, "3KiB"}, "direct.size=2050": {2050, "2050"},
+		"direct.size=16KiB": {16384, "16KiB"}, "direct.days=30": {30, "30d"}, "direct.days=1d": {1, "1d"},
+	} {
+		v, err := ParseSettings(rules8, []string{typed})
+		if err != nil {
+			t.Fatalf("%s: %v", typed, err)
+		}
+		s := size
+		if strings.HasPrefix(typed, "direct.days") {
+			s = days
+		}
+		if got := v.Get(s); got != want.v || Format(s, got) != want.back {
+			t.Errorf("%s is %d, shown as %s; want %d, %s", typed, got, Format(s, got), want.v, want.back)
+		}
+	}
+	wantIn(t, parseErr(t, "direct.size=4k"), "give a size in bytes or KiB, such as 4KiB or 4096")
+	wantIn(t, parseErr(t, "direct.size=KiB"), "give a size in bytes or KiB")
+	wantIn(t, parseErr(t, "direct.days=2w"), "give a whole number of days, such as 14d")
+	wantIn(t, parseErr(t, "direct.size=9007199254740992KiB"), "give a size in bytes or KiB")
+}
+
+func TestACeilingIsRefused(t *testing.T) {
+	above := map[string]string{"direct.size": "16385", "direct.days": "31d"}
+	for _, s := range rules8 {
+		if s.Most == 0 {
+			continue
+		}
+		got := parseErr(t, s.Name+"="+above[s.Name])
+		wantIn(t, got, "is above its ceiling, "+Format(s, s.Most)+".")
+		if _, err := ParseSettings(rules8, []string{s.Name + "=" + Format(s, s.Most)}); err != nil {
+			t.Errorf("%s at its ceiling is refused: %v", s.Name, err)
+		}
+	}
+	wantIn(t, parseErr(t, "direct.size=20KiB"), "above its ceiling, 16KiB. It is set so that three direct "+
+		"messages fit in one member.report.")
+	wantIn(t, parseErr(t, "direct.size=1KiB"), "below its floor, 2KiB. Smaller won't hold a signature")
+	wantIn(t, parseErr(t, "direct.days=0"), "below its floor, 1d.")
 }
