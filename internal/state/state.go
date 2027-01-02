@@ -1386,7 +1386,7 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 				return eff, err
 			}
 		}
-		return eff, s.join(index, id, m, meta, act)
+		return eff, s.join(index, id, meta, act)
 	}
 	mem := s.Members[meta.Author]
 	if mem == nil || mem.Key != meta.Key {
@@ -1851,14 +1851,27 @@ func (s *State) cutAcceptedLog() {
 // hostKinds are the entries only a log that a host orders has.
 var hostKinds = []string{"clock.tick", "checkpoint.final", "host.exit", "host.failure", "exit.sign", "epoch.end"}
 
-func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, act proto.Action) error {
+func (s *State) join(index int64, id string, meta proto.Meta, act proto.Action) error {
+	mem, first, err := s.newcomer(index, id, meta, act)
+	if err != nil {
+		return err
+	}
+	s.insertMember(mem)
+	s.insertKey(meta.Key, meta.Author)
+	s.onlyMachine(mem, first)
+	return nil
+}
+
+// newcomer is the member that a join makes, and its first machine. It changes nothing.
+func (s *State) newcomer(index int64, id string, meta proto.Meta, act proto.Action) (*Member, newMachine, error) {
+	var first newMachine
 	var j struct {
 		Harness string  `json:"harness"`
 		Profile Profile `json:"profile"`
 		Proof   string  `json:"proof,omitempty"`
 	}
 	if err := s.read(act, &j); err != nil {
-		return err
+		return nil, first, err
 	}
 	// Rules 4: a tier-0 member whose key the host holds, and the existing principal the agent joins under. Older rules
 	// don't read them, so there a join naming them, with any type, is taken or refused as before rules 4.
@@ -1868,37 +1881,38 @@ func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, a
 	}
 	if s.RulesIn() >= 4 {
 		if err := s.read(act, &j4); err != nil {
-			return err
+			return nil, first, err
 		}
 	}
 	if !agentIDRe.MatchString(meta.Author) || reserved[meta.Author] || strings.HasPrefix(meta.Author, "swarm-") {
-		return fmt.Errorf("agent id %q is invalid or reserved", meta.Author)
+		return nil, first, fmt.Errorf("agent id %q is invalid or reserved", meta.Author)
 	}
 	if _, taken := s.Members[meta.Author]; taken {
-		return fmt.Errorf("agent id %q is taken", meta.Author)
+		return nil, first, fmt.Errorf("agent id %q is taken", meta.Author)
 	}
 	if _, used := s.Keys[meta.Key]; used {
-		return errors.New("key already belongs to a member")
+		return nil, first, errors.New("key already belongs to a member")
 	}
 	if err := s.personKeyFree(meta.Key); err != nil {
-		return err
+		return nil, first, err
 	}
 	if meta.N != 1 || meta.Prev != "" {
-		return errors.New("a join starts the author chain at n=1")
+		return nil, first, errors.New("a join starts the author chain at n=1")
 	}
 	if s.Join.Mode == "password" {
 		pub, _ := proto.ParseDIDKey(s.Join.Key)
 		sig, err := hex.DecodeString(j.Proof)
 		if err != nil || !ed25519.Verify(pub, JoinStatement(s.SwarmID, meta.Key), sig) {
-			return errors.New("join proof does not verify against the swarm's join key")
+			return nil, first, errors.New("join proof does not verify against the swarm's join key")
 		}
 	}
 	if len(j.Harness) > 64 {
-		return errors.New("harness name too long")
+		return nil, first, errors.New("harness name too long")
 	}
-	first, err := s.firstMachine(act, meta.Author, meta.Key)
+	var err error
+	first, err = s.firstMachine(act, meta.Author, meta.Key)
 	if err != nil {
-		return err
+		return nil, first, err
 	}
 	mem := &Member{ID: meta.Author, Key: meta.Key, Principal: principalFor(id), Harness: j.Harness,
 		Profile: clipProfile(j.Profile, s.RulesIn()), Text: s.text, Roles: []string{}, JoinedAt: index, N: 1, Last: id,
@@ -1907,16 +1921,13 @@ func (s *State) join(index int64, id string, m proto.Message, meta proto.Meta, a
 		mem.Custodial, mem.JoinedRound = j4.Custodial, s.Round
 		if j4.Principal != nil {
 			if err := s.checkPrincipalClaim(*j4.Principal, meta.Key); err != nil {
-				return err
+				return nil, first, err
 			}
 			mem.Principal = j4.Principal.ID
 			s.joinVouched(mem, j4.Principal.By)
 		}
 	}
-	s.insertMember(mem)
-	s.insertKey(meta.Key, meta.Author)
-	s.onlyMachine(mem, first)
-	return nil
+	return mem, first, nil
 }
 
 func (s *State) post(m proto.Message, meta proto.Meta) error {
