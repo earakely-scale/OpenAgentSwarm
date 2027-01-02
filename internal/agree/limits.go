@@ -1,7 +1,6 @@
 package agree
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -52,10 +51,7 @@ func (a *Core) keepFailed(f Failed) {
 	if _, ok := a.fails[name]; ok || a.me < 0 {
 		return
 	}
-	data, err := json.Marshal(f)
-	if err != nil {
-		panic(err)
-	}
+	data := Encode(f)
 	a.fails[name] = f
 	a.out = append(a.out, Effect{Save: name, Data: data})
 }

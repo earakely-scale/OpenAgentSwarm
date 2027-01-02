@@ -560,10 +560,7 @@ func (a *Core) keepOwed(ids []string) {
 		if !ok || a.kept[id] {
 			continue
 		}
-		data, err := json.Marshal(e.Entry)
-		if err != nil {
-			panic(err)
-		}
+		data := Encode(e.Entry)
 		a.kept[id] = true
 		a.out = append(a.out, Effect{Save: entryFile + id, Data: data})
 	}

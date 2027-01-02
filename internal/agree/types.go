@@ -11,7 +11,6 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -165,19 +164,15 @@ func (o Onward) ID() ID { return hashOf("onward", o) }
 
 // Text is a start as the entry that gives a log up names it.
 func (o Onward) Text() string {
-	b, err := proto.Canonical(o)
-	if err != nil {
-		panic(err) // it has no field that could fail
-	}
-	return string(b)
+	return string(Encode(o))
 }
 
 // ReadOnward reads a start of one or of both of two seats, which has only one way to be written.
 func ReadOnward(text string) (o Onward, err error) {
-	if err := json.Unmarshal([]byte(text), &o); err != nil {
+	if o, err = Decode[Onward]([]byte(text)); err != nil {
 		return o, err
 	}
-	if o.Text() != text || (o.Alone != nil) == o.All || o.Alone != nil && len(o.Seats) != 1 {
+	if (o.Alone != nil) == o.All || o.Alone != nil && len(o.Seats) != 1 {
 		return o, errors.New("it isn't a start of one seat alone, or of everyone")
 	}
 	return o, nil
@@ -415,7 +410,7 @@ func (s Signed) wellFormed() bool {
 	return false
 }
 
-func (s Signed) listless() bool { return s.List == nil && s.Back == nil && s.At == 0 }
+func (s Signed) listless() bool { return len(s.List) == 0 && len(s.Back) == 0 && s.At == 0 }
 
 // lists is the hash of what travels with it.
 func (s Signed) lists() ID {

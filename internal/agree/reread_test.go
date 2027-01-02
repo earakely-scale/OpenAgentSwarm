@@ -1,59 +1,157 @@
 package agree
 
 import (
+	"bytes"
 	"encoding/json"
-	"reflect"
+	"fmt"
+	"math/rand"
+	"strings"
 	"testing"
+
+	"github.com/earakely-scale/OpenAgentSwarm/internal/filltest"
+	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
 
-// An empty list and none are the same once written and read, so they have to be the same to every hash and signature. Or else
-// a seat refuses after a restart what it saved itself.
+// written are all types that seats send, sign or save. An empty list and none have to be the same to every hash and signature
+// over them. Or else a seat refuses after a restart what it saved itself.
+var written = map[string]func(next func(n int) int) error{
+	"message": sameOnceRead[Message](),
+	"full":    sameOnceRead[Full](),
+	"start":   sameOnceRead[Start](),
+	"lone":    sameOnceRead[Lone](),
+	"record":  sameOnceRead[record](),
+	"twice":   sameOnceRead[Twice](),
+	"failed":  sameOnceRead[Failed](),
+	"entry":   sameOnceRead[Entry](),
+	"header":  sameOnceRead(func(h Header) any { return h.ID() }),
+	"body":    sameOnceRead(func(b Body) any { return hashOf("body", b) }),
+	"proof":   sameOnceRead(func(p Proof) any { return hashOf("proof", p) }),
+	"seats":   sameOnceRead(func(s []Seat) any { return SeatsHash(s) }),
+	"onward":  sameOnceRead(func(o Onward) any { return o.ID() }, func(o Onward) any { return o.plain() }),
+	"signed": sameOnceRead(func(s Signed) any { return string(s.Statement(EpochName{})) }, func(s Signed) any { return s.lists() },
+		func(s Signed) any { return s.New.hash() }, func(s Signed) any { return s.wellFormed() }),
+	"note":   sameOnceRead(func(n Note) any { return string(n.statement("")) }),
+	"answer": sameOnceRead(func(a Answer) any { return string(a.statement(EpochName{}, "")) }),
+	"pong":   sameOnceRead(func(p Pong) any { return string(p.statement("")) }),
+	"ready":  sameOnceRead(func(r Ready) any { return string(r.statement("")) }),
+	"notes":  sameOnceRead(func(n Notes) any { return n.empty() }),
+}
+
+func sameOnceRead[T any](says ...func(v T) any) func(next func(n int) int) error {
+	return func(next func(n int) int) error {
+		var v T
+		filltest.Fill(&v, next)
+		data, err := proto.Canonical(v)
+		if err != nil {
+			return err
+		}
+		back, err := Decode[T](data)
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, data)
+		}
+		for i, say := range says {
+			if x, y := say(v), say(back); x != y {
+				return fmt.Errorf("it says %v, and %v once read back (%d): %s", x, y, i, data)
+			}
+		}
+		return nil
+	}
+}
+
 func TestTheSameOnceReadBack(t *testing.T) {
-	same(t, "body", Body{})
-	same(t, "proof", Proof{})
-	same(t, "onward", Onward{})
-	same(t, "note", Note{})
-	same(t, "seats", []Seat{{}})
-	for _, s := range []Signed{{}, {New: &Entry{}}} {
-		lists(reflect.ValueOf(&s).Elem(), func(path string) {
-			if string(reread(t, s).Statement(EpochName{})) != string(s.Statement(EpochName{})) {
-				t.Errorf("a signature with no %s signs something else once read back", path)
+	for name, same := range written {
+		t.Run(name, func(t *testing.T) {
+			g := rand.New(rand.NewSource(1))
+			for range 3000 {
+				if err := same(g.Intn); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for n := range 4 { // none, all empty, and all with one and with two
+				if err := same(func(of int) int { return min(n, of-1) }); err != nil {
+					t.Fatal(err)
+				}
 			}
 		})
 	}
 }
 
-func same[T any](t *testing.T, kind string, v T) {
-	lists(reflect.ValueOf(&v).Elem(), func(path string) {
-		if hashOf(kind, reread(t, v)) != hashOf(kind, v) {
-			data, _ := json.Marshal(v)
-			t.Errorf("%s with an empty %s has another hash once read back: %s", kind, path, data)
+func FuzzTheSameOnceReadBack(f *testing.F) {
+	f.Add([]byte{1, 1, 1, 1, 1, 1, 1, 1})
+	f.Fuzz(func(t *testing.T, data []byte) {
+		for name, same := range written {
+			if err := same(filltest.From(data)); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
 		}
 	})
 }
 
-// lists makes each list in v empty in turn, all but the one being none, and then all of them at once.
-func lists(v reflect.Value, check func(path string)) {
-	var all []reflect.Value
-	var walk func(v reflect.Value, path string)
-	walk = func(v reflect.Value, path string) {
-		switch {
-		case v.Kind() == reflect.Slice && v.Len() > 0:
-			walk(v.Index(0), path)
-		case v.Kind() == reflect.Slice && v.CanSet():
-			all = append(all, v)
-			v.Set(reflect.MakeSlice(v.Type(), 0, 0))
-			check(path)
-			v.SetZero()
-		case v.Kind() == reflect.Struct:
-			for i := range v.NumField() {
-				walk(v.Field(i), path+"."+v.Type().Field(i).Name)
-			}
+// What can't be read back as it was written stops the seat before it signs.
+func TestWhatDoesntReadBackStopsTheSeat(t *testing.T) {
+	type inner struct {
+		List []string `json:"list,omitempty"`
+	}
+	type outer struct {
+		Inner inner `json:"inner,omitzero"`
+	}
+	Encode(outer{inner{[]string{"a"}}})
+	Encode(outer{})
+	defer func() {
+		if err, _ := recover().(error); err == nil || !strings.Contains(err.Error(), "can't be read back") {
+			t.Fatalf("it went on: %v", err)
+		}
+	}()
+	Encode(outer{inner{[]string{}}})
+}
+
+// Nothing is read in a second form.
+func TestOneFormOnly(t *testing.T) {
+	good := string(Encode(Body{Entries: []string{"a"}}))
+	if _, err := Decode[Body]([]byte(good)); err != nil {
+		t.Fatal(err)
+	}
+	for name, bad := range map[string]string{
+		"empty notes":     strings.Replace(good, `"steps"`, `"notes":{},"steps"`, 1),
+		"an empty list":   strings.Replace(good, `"steps"`, `"notes":{"silent":[]},"steps"`, 1),
+		"a false":         strings.Replace(good, `}`, `,"unclosed":false}`, 1),
+		"an unknown one":  strings.Replace(good, `}`, `,"z":1}`, 1),
+		"one twice":       strings.Replace(good, `{`, `{"cuts":0,`, 1),
+		"upper case":      strings.Replace(good, `"cuts"`, `"Cuts"`, 1),
+		"a space":         good + " ",
+		"another order":   strings.Replace(strings.Replace(good, `"cuts":0,`, ``, 1), `}`, `,"cuts":0}`, 1),
+		"more than one":   good + good,
+		"another number":  strings.Replace(good, `"cuts":0`, `"cuts":0e1`, 1),
+		"a needless code": strings.Replace(good, `"a"`, `"\u0061"`, 1),
+	} {
+		if bad == good {
+			t.Fatalf("%s: the text is the same", name)
+		}
+		if _, err := Decode[Body]([]byte(bad)); err == nil {
+			t.Errorf("%s was read: %s", name, bad)
 		}
 	}
-	walk(v, "")
-	for _, l := range all {
-		l.Set(reflect.MakeSlice(l.Type(), 0, 0))
-	}
-	check("list at all")
+}
+
+// Whatever is read is in the form that it is written in, and has one hash.
+func FuzzDecode(f *testing.F) {
+	f.Add(Encode(Message{Batches: []Batch{{Body: Body{Entries: []string{"a"}, Notes: Notes{Ready: []string{"b"}}}}}, On: []Onward{{All: true}}}))
+	f.Add([]byte(`{"epoch":{"epoch":1,"start":"","swarm":""},"batches":[]}`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		m, err := Decode[Message](data)
+		if err != nil {
+			return
+		}
+		if !bytes.Equal(Encode(m), data) {
+			t.Fatal("it was read, and is written in another form")
+		}
+		raw, _ := json.Marshal(m)
+		again, err := filltest.Reread(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := json.Marshal(again); !bytes.Equal(raw, b) {
+			t.Fatal("it changes once read back")
+		}
+	})
 }

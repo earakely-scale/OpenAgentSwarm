@@ -1,7 +1,6 @@
 package agree
 
 import (
-	"encoding/json"
 	"io"
 	"maps"
 	"slices"
@@ -173,10 +172,7 @@ func (a *Core) keepLone(l Lone) {
 	if a.files[name] {
 		return
 	}
-	data, err := json.Marshal(l)
-	if err != nil {
-		panic(err)
-	}
+	data := Encode(l)
 	a.files[name] = true
 	a.out = append(a.out, Effect{Save: name, Data: data})
 }

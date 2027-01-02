@@ -2,7 +2,6 @@ package agree
 
 import (
 	"crypto/ed25519"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -584,10 +583,7 @@ func (a *Core) keep(n *node) {
 	if _, ok := a.saved[n.id]; ok {
 		return
 	}
-	data, err := json.Marshal(Full{*n.batch, n.entries})
-	if err != nil {
-		panic(err)
-	}
+	data := Encode(Full{*n.batch, n.entries})
 	a.saved[n.id] = n.view
 	a.out = append(a.out, Effect{Save: batchFile + n.id.String(), Data: data})
 }

@@ -216,13 +216,7 @@ func (r *record) raise(view uint64) {
 	}
 }
 
-func (r *record) bytes() []byte {
-	b, err := json.Marshal(r)
-	if err != nil {
-		panic(err)
-	}
-	return b
-}
+func (r *record) bytes() []byte { return Encode(*r) }
 
 // Moved is a seat key's record for a computer that left one log for another: nothing that it signed since the two parted, in
 // the epoch given, counts in the other one. Every signature names its epoch by where that began, so the key may sign in the
