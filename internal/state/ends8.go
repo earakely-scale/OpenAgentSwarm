@@ -79,6 +79,8 @@ type end struct {
 	what string
 	at   *uint64
 	tag  string
+	// still says that its time stands still: at each step it moves on by as much as the clock.
+	still bool
 }
 
 // timed is something with ends: a copy of the record that holds them, which at points into, and how to put it back.
@@ -106,27 +108,28 @@ func (s *State) taskEnds(t *Task) timed {
 	c := *t
 	x := timed{id: "tasks/" + t.ID, clock: &c.Clock, put: func() { s.touchTask(t); *t = c }}
 	if c.Status == "claimed" {
-		x.ends = append(x.ends, end{"lease", &c.LeaseUntil, c.Claimant})
+		x.ends = append(x.ends, end{what: "lease", at: &c.LeaseUntil, tag: c.Claimant})
 	}
 	if c.Window != nil && !c.Window.Unscheduled() {
 		w := *c.Window
 		c.Window = &w
-		x.ends = append(x.ends, end{"window", &w.Close, ""})
+		x.ends = append(x.ends, end{what: "window", at: &w.Close})
 	}
 	if c.Status == "submitted" && c.Draw != nil && !c.Draw.Unscheduled() && c.Draw.Made == len(c.Draw.Rounds) {
 		d := *c.Draw
 		c.Draw = &d
-		x.ends = append(x.ends, end{"review", &d.OpenRound, string(rune('0' + d.Stage))})
+		x.ends = append(x.ends, end{what: "review", at: &d.OpenRound, tag: string(rune('0' + d.Stage)),
+			still: s.reviewStands(t)})
 	}
 	if c.Replay != nil {
 		r := *c.Replay
 		c.Replay = &r
-		x.ends = append(x.ends, end{"replay", &r.UntilRound, r.Worker})
+		x.ends = append(x.ends, end{what: "replay", at: &r.UntilRound, tag: r.Worker})
 	}
 	if c.Audit.open() {
 		a := *c.Audit
 		c.Audit = &a
-		x.ends = append(x.ends, end{"audit", &a.CloseRound, a.Auditor})
+		x.ends = append(x.ends, end{what: "audit", at: &a.CloseRound, tag: a.Auditor})
 	}
 	return x
 }
@@ -138,15 +141,15 @@ func (s *State) proposalEnds(p *Proposal) timed {
 	x := timed{id: "proposals/" + p.ID, clock: &c.Clock, quorum: &c.QuorumRound, put: func() { s.touchProposal(p); *p = c }}
 	if c.Rule != "" && (c.Status == "open" || c.objectable()) {
 		// an objection opens a new window under another rule, whose ends may fall where the old ones did
-		x.ends = []end{{"min", &c.MinRound, c.Rule}, {"max", &c.MaxRound, c.Rule}}
+		x.ends = []end{{what: "min", at: &c.MinRound, tag: c.Rule}, {what: "max", at: &c.MaxRound, tag: c.Rule}}
 	}
 	if c.Status == "open" && c.Panel != nil && c.Panel.Until != 0 {
 		n := *c.Panel
 		c.Panel = &n
-		x.ends = append(x.ends, end{"panel", &n.Until, ""})
+		x.ends = append(x.ends, end{what: "panel", at: &n.Until})
 	}
 	if c.Status == "conflicted" && c.ReconfirmedBy == "" && c.ReconfirmBy != 0 {
-		x.ends = []end{{"reconfirm", &c.ReconfirmBy, ""}}
+		x.ends = []end{{what: "reconfirm", at: &c.ReconfirmBy}}
 	}
 	return x
 }
@@ -155,7 +158,7 @@ func (s *State) challengeEnds(id string, ch *Challenge) timed {
 	c := *ch
 	x := timed{id: "challenges/" + id, clock: &c.Clock, put: func() { s.setChallenge(id, &c) }}
 	if c.Status == "open" {
-		x.ends = []end{{"close", &c.CloseRound, ""}}
+		x.ends = []end{{what: "close", at: &c.CloseRound}}
 	}
 	return x
 }
@@ -163,7 +166,7 @@ func (s *State) challengeEnds(id string, ch *Challenge) timed {
 func (s *State) upgradeEnds(up *Upgrade) timed {
 	c := *up
 	return timed{id: "upgrade", clock: &c.Clock, put: func() { s.Upgrade = &c },
-		ends: []end{{"round", &c.Round, c.Proposal}, {"lapse", &c.LapseRound, c.Proposal}}}
+		ends: []end{{what: "round", at: &c.Round, tag: c.Proposal}, {what: "lapse", at: &c.LapseRound, tag: c.Proposal}}}
 }
 
 // The ends of a child's anchors are the rounds until which a fork of each can be shown. They settle in order, and all
@@ -174,7 +177,7 @@ func (s *State) childEnds(ch *Child) timed {
 	if c.Status == "active" {
 		c.Pending = slices.Clone(c.Pending)
 		for i := range c.Pending {
-			x.ends = append(x.ends, end{fmt.Sprintf("anchor/%d", c.Pending[i].Entry), &c.Pending[i].Settles, ""})
+			x.ends = append(x.ends, end{what: fmt.Sprintf("anchor/%d", c.Pending[i].Entry), at: &c.Pending[i].Settles})
 		}
 	}
 	return x
@@ -202,6 +205,9 @@ func (s *State) timed() []timed {
 	}
 	for _, c := range s.Children {
 		add(s.childEnds(c))
+	}
+	for key, c := range s.Items {
+		add(s.itemEnds(key, c))
 	}
 	slices.SortFunc(out, func(a, b timed) int { return strings.Compare(a.id, b.id) })
 	return out
@@ -263,6 +269,13 @@ func (s *State) markFresh(renewed string) {
 			note(s.childEnds(old), s.childEnds(c))
 		}
 	}
+	for key, c := range s.Items {
+		if old := u.fields.Items[key]; old == nil {
+			note(timed{}, s.itemEnds(key, c))
+		} else if old != c {
+			note(s.itemEnds(key, old), s.itemEnds(key, c))
+		}
+	}
 }
 
 // set gives x the clock c, if it has another.
@@ -312,7 +325,7 @@ func (s *State) stepEnds(last, now uint64, faulty int) (stopped bool) {
 	due, open := satAdd(last, hourlyStep), false
 	for _, x := range all {
 		for _, e := range x.ends {
-			if *e.at > last && !isFresh(x, e.what) {
+			if *e.at > last && !e.still && !isFresh(x, e.what) {
 				due, open = min(due, *e.at), true
 			}
 		}
@@ -327,6 +340,8 @@ func (s *State) stepEnds(last, now uint64, faulty int) (stopped bool) {
 			switch {
 			case isFresh(x, e.what):
 				*e.at = satAdd(*e.at, now-last)
+			case e.still && *e.at > last:
+				*e.at, changed = satAdd(*e.at, now-last), true
 			case stopped && *e.at > last && next.Moves < maxMoves:
 				if to := satAdd(now, min(*e.at-last, maxLeftAfter)); to > *e.at {
 					*e.at, moved = to, true

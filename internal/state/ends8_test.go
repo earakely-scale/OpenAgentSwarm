@@ -287,7 +287,7 @@ func TestReconfirmWindowMoves(t *testing.T) {
 func TestEveryRoundIsPlaced(t *testing.T) {
 	moves := []string{"Task.LeaseUntil", "ClaimWindow.Close", "Draw.OpenRound", "CasePanel.Until", "Replay.UntilRound",
 		"TaskAudit.CloseRound", "Proposal.MinRound", "Proposal.MaxRound", "Challenge.CloseRound", "Upgrade.Round",
-		"Upgrade.LapseRound", "ChildAnchor.Settles", "Proposal.ReconfirmBy"}
+		"Upgrade.LapseRound", "ChildAnchor.Settles", "Proposal.ReconfirmBy", "Item.Until"}
 	draws := []string{"ClaimWindow.Draw", "Draw.Rounds", "TaskAudit.Round", "CasePanel.Round"}
 	past := []string{"AcceptRecord.Round", "Challenge.Round", "Child.CreatedRound", "ChildAnchor.Round",
 		"Confirmation.Round", "Draw.Seen", "FilerFiling.SinceRound", "Filing.SinceRound", "Hold.Round", "Juror.Round",
@@ -296,7 +296,7 @@ func TestEveryRoundIsPlaced(t *testing.T) {
 		"RepoReset.Round", "Retraction.Round", "State.GoalChangedRound", "State.Round", "State.TermRound", "State.ClosedRound", "Day.Round",
 		"Delegation.Round", "Handoff.Round", "Person.First", "Person.Round", "PersonKey.Round", "RoleHolder.Since", "SignedVote.Round",
 		"Uncite.Round", "Verdict.Seen", "Seat.Renewed", "SeatEpoch.Changed", "Stall.Rounds",
-		"SeatBallot.Round", "SeatSupport.Round"}
+		"SeatBallot.Round", "SeatSupport.Round", "ItemAsk.Round"}
 	waits := []string{"Seat.Out", "State.Shelved", "State.CloseFrom", "Stall.Until", "Forked.Until"}
 	others := []string{"CasePanel.Window", "ChildGovernance.AuditRate", "ChildGovernance.Auditors", "Draw.AuditRate",
 		"Draw.Weights", "EndClock.Extend", "FedFloor.AuditRate", "FedFloor.Auditors", "Member.N", "State.HostN",

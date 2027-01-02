@@ -209,6 +209,9 @@ func (s *State) window(key string) Window {
 	if w, ok := s.Policy.Windows[key]; ok {
 		return w
 	}
+	if w, ok := memberWindows[key]; ok {
+		return w
+	}
 	if w, ok := fedWindows[key]; ok {
 		return w
 	}
@@ -584,7 +587,7 @@ func excludesCustodial(typ string) bool {
 	switch typ {
 	case "member.remove", "policy.set", "host.move", "rules.set", "child.create", "child.retire", "child.rebind",
 		"child.adopt", "parent.set", "person.unbind", "governance.set", "task.retract", "juror.seat", "juror.unseat",
-		"checker.permit":
+		"checker.permit", membersRemove:
 		return true
 	}
 	return false
@@ -988,6 +991,18 @@ func (s *State) checkChange4(typ, value string) (rule, window, subject string, e
 		if s.RulesIn() >= 7 {
 			return rulePeople, typ, "", s.checkPermit(value)
 		}
+	case contentWithdraw:
+		if s.byMembers() {
+			var r ItemRef
+			if err := readValue(value, &r); err != nil {
+				return "", "", "", err
+			}
+			return ruleLazy, typ, "", s.checkItem(r)
+		}
+	case membersRemove:
+		if s.byMembers() {
+			return ruleMargin, "member.remove", "", s.checkRemovals(value)
+		}
 	}
 	return "", "", "", fmt.Errorf("change type %q is not supported", typ)
 }
@@ -1194,6 +1209,9 @@ func (s *State) propose4(index int64, id string, mem *Member, typ, value, ration
 	}
 	rule, window, subject, err := s.checkChange4(typ, value)
 	if err != nil {
+		return "", err
+	}
+	if err := s.citesFinal(named(typ, value)); err != nil {
 		return "", err
 	}
 	refiled := "" // the filings record a refiled case counts on
@@ -1774,6 +1792,10 @@ func (s *State) applyProposal4(p *Proposal) {
 		s.unseatJuror(v.Member)
 	case "checker.permit":
 		conflict = s.grantPermit(p)
+	case contentWithdraw:
+		conflict = s.withdrawItem(p)
+	case membersRemove:
+		conflict = s.removeMembers(p)
 	}
 	switch {
 	case conflict != "":

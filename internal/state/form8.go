@@ -133,6 +133,7 @@ var forms = map[string]fields{
 	person.KindAdmit: {"principal": aRef, "key": aKey},
 	registryReceipt:  {"receipt": aReceipt},
 	authorForked:     {"entries": listOf(2, anObject)},
+	contentHold:      {"entry": aNumber, "file": aHash},
 	seatMachine:      seatForm,
 	seatKey:          seatForm,
 	seatLeave:        seatForm,
@@ -164,6 +165,8 @@ var plainForms = map[string]check{
 	"juror.seat":     valueOf[jurorSeat],
 	"juror.unseat":   valueOf[jurorUnseat],
 	"checker.permit": valueOf[checkerPermit],
+	contentWithdraw:  valueOf[ItemRef],
+	membersRemove:    valueOf[removals],
 }
 
 // valueOf says whether a value is the one way to write a T, with no long string and none that has a space.
