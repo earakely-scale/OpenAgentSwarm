@@ -104,7 +104,7 @@ func (s *State) forked(index int64, act proto.Action) (string, error) {
 		least = max(least, mem.Forked.Knew)
 	}
 	for i, m := range metas {
-		size, err := s.head(m.Seen)
+		size, err := s.log.covers(m.Seen)
 		if err != nil {
 			return mem.ID, fmt.Errorf("entry %d: %w", i, err)
 		}

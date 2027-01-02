@@ -297,7 +297,7 @@ func (s *State) seatEntry(act proto.Action) (string, error) {
 	if s.Round >= e.Until {
 		return e.Place, fmt.Errorf("it had an effect until round %d, and the clock is at %d", e.Until, s.Round)
 	}
-	if _, err := s.head(e.Seen); err != nil { // the clock of another log may not have come to its end round
+	if _, err := s.log.covers(e.Seen); err != nil { // the clock of another log may not have come to its end round
 		return e.Place, err
 	}
 	if err := s.seatSigned(act.Kind, e, c); err != nil {
