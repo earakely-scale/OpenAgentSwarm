@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -271,12 +272,24 @@ func TestACutFileIsTextOnlyIfItsCutAlonePartsACharacter(t *testing.T) {
 	}
 	bad := []byte(strings.Repeat("a", 600<<10))
 	bad[300<<10] = 0xff
-	began := time.Now()
 	if textDoc(bad[:MaxBlob], true) != nil {
 		t.Error("a cut file with a bad byte inside is binary, as an uncut one is")
 	}
-	if took := time.Since(began); took > 100*time.Millisecond {
-		t.Errorf("reading it took %v", took)
+	// The cut looks back a character's length for where one ends, not byte by byte to the bad byte: reading the file
+	// takes about as long as reading one of the same size with none, on any machine, where a search back to it would
+	// take thousands of times longer.
+	fastest := func(data []byte) time.Duration {
+		best := time.Duration(math.MaxInt64)
+		for range 5 {
+			began := time.Now()
+			textDoc(data, true)
+			best = min(best, time.Since(began))
+		}
+		return best
+	}
+	good := []byte(strings.Repeat("a", MaxBlob))
+	if took, clean := fastest(bad[:MaxBlob]), fastest(good); took > 20*clean+time.Millisecond {
+		t.Errorf("reading it took %v, and one with no bad byte %v", took, clean)
 	}
 }
 
