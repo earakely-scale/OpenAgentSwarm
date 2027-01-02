@@ -12,9 +12,10 @@ import (
 
 // What package order needs of the state to fill and check a batch: whose each waiting entry is, and which wait.
 
-// Waits describes an entry that isn't logged yet, for the order of the next batch. It doesn't check its signature. An
-// entry that no batch may hold now returns an error.
-func (s *State) Waits(id string, m proto.Message) (order.Waiting, error) {
+// Waits describes an entry that isn't logged yet, for the order of the next batch. index is the place of that batch's
+// first entry, roots the log's roots before it, and aside what the batch sets aside. It doesn't check the entry's
+// signature, nor its place in its author's chain. An entry that no batch may hold now returns an error.
+func (s *State) Waits(index int64, id string, m proto.Message, roots Roots, aside ...order.Place) (order.Waiting, error) {
 	meta, err := m.SwarmMeta()
 	if err != nil {
 		return order.Waiting{}, err
@@ -32,25 +33,25 @@ func (s *State) Waits(id string, m proto.Message) (order.Waiting, error) {
 	if err != nil {
 		return order.Waiting{}, err
 	}
-	if until := max(s.Shelved[id], s.waitsUntil(meta.Author)); until > s.Round {
-		return order.Waiting{}, fmt.Errorf("it waits until round %d", until)
+	if err := s.mayLog(id, meta, act, aside, &finalLog{size: index, root: roots}); err != nil {
+		return order.Waiting{}, err
 	}
-	w := order.Waiting{ID: id, Author: meta.Author, Person: meta.Author, N: meta.N, Class: order.Joins, Size: size}
+	w := order.Waiting{ID: id, Author: meta.Author, Person: meta.Author, N: meta.N, Prev: meta.Prev,
+		Class: order.Joins, Size: size}
 	mem := s.Members[meta.Author]
 	if mem == nil {
-		if act.Kind != "member.join" && meta.N == 1 {
-			return order.Waiting{}, fmt.Errorf("%q is not a member", meta.Author)
-		}
 		return w, nil
-	}
-	if mem.Left || mem.Removed {
-		return order.Waiting{}, fmt.Errorf("%q is no longer a member", meta.Author)
 	}
 	w.Person, w.Class = mem.Principal, order.Members
 	if s.principalVotes(mem.Principal) {
 		w.Class = order.Voters
 	}
 	switch act.Kind {
+	case seatKey:
+		var e seatEntry
+		if s.read(act, &e) == nil {
+			w.Seat = e.Place
+		}
 	case "task.review", "task.audit", "task.confirm", "task.reveal", "task.renew", "task.challenge":
 		w.Urgent = true
 	case "vote.cast", "proposal.contest":
@@ -60,12 +61,59 @@ func (s *State) Waits(id string, m proto.Message) (order.Waiting, error) {
 	return w, nil
 }
 
-// NextN is the place of author's next entry in its chain.
-func (s *State) NextN(author string) uint64 {
-	if m := s.Members[author]; m != nil {
-		return m.N + 1
+// mayLog says why no batch may hold an entry now, whatever its place in its author's chain. Everything here is judged on
+// the state before the batch and on what the batch sets aside, so that whoever orders the entries needs no other state.
+func (s *State) mayLog(id string, meta proto.Meta, act proto.Action, aside []order.Place, log *finalLog) error {
+	if meta.Swarm != s.SwarmID {
+		return fmt.Errorf("message is for swarm %q", meta.Swarm)
 	}
-	return 1
+	if s.byMembers() && (act.Kind == "swarm.genesis" || slices.Contains(hostKinds, act.Kind)) {
+		return fmt.Errorf("the swarm's members hold its log, so it takes no %s", act.Kind)
+	}
+	if until := max(s.Shelved[id], s.waitsUntil(meta.Author, aside)); until > s.Round {
+		return fmt.Errorf("entry %s of %q waits until round %d", id, meta.Author, until)
+	}
+	if act.Kind == "member.join" {
+		if s.byMembers() {
+			if _, err := log.covers(meta.Seen); err != nil {
+				return err
+			}
+		}
+		_, _, err := s.newcomer(log.size, id, meta, act)
+		return err
+	}
+	mem := s.Members[meta.Author]
+	if mem == nil || mem.Key != meta.Key {
+		return fmt.Errorf("%q is not a member with key %s", meta.Author, meta.Key)
+	}
+	if mem.Left || mem.Removed {
+		return fmt.Errorf("%q is no longer a member", meta.Author)
+	}
+	return nil
+}
+
+// overtaken says why an entry has no effect whose author had its key before the batch, and lost it or the membership
+// through an earlier entry of the same batch. Who signs with the new key at once is too early: a batch's order is fixed by
+// the state before it, which doesn't know that key.
+func (s *State) overtaken(mem *Member, meta proto.Meta) error {
+	if key, ok := s.hadKeys[meta.Author]; !ok || key != meta.Key {
+		return nil
+	}
+	if mem.Left || mem.Removed {
+		return fmt.Errorf("an earlier entry of its batch ended the membership of %q", mem.ID)
+	}
+	if mem.Key != meta.Key {
+		return fmt.Errorf("an earlier entry of its batch gave %q another key", mem.ID)
+	}
+	return nil
+}
+
+// NextPlace is the place of author's next entry in its chain, and the id of the one before it.
+func (s *State) NextPlace(author string) (n uint64, prev string) {
+	if m := s.Members[author]; m != nil {
+		return m.N + 1, m.Last
+	}
+	return 1, ""
 }
 
 // Stall is how often in the last day an entry of one person was set aside, or a join of anyone: the rounds, and until
@@ -103,13 +151,24 @@ func (k *Stall) over(round uint64) bool {
 // ballot again and have it reach the seats.
 const resign = 40
 
-// waitsUntil is the round until which no batch holds an entry of author's, or any join if it isn't a member, or 0.
-func (s *State) waitsUntil(author string) uint64 {
+// waitsUntil is the round until which no batch holds an entry of author's, or any join if it isn't a member, or 0. What
+// the batch itself sets aside counts already: someone with many bad entries in a row would otherwise get the next one
+// in beside each, and hold everyone up again.
+func (s *State) waitsUntil(author string, aside []order.Place) uint64 {
 	k, until := s.JoinStall, uint64(0)
-	if m := s.Members[author]; m != nil {
+	m := s.Members[author]
+	if m != nil {
 		k = s.Stalls[m.Principal]
 		if m.Forked != nil {
 			until = m.Forked.Until
+		}
+	}
+	for i, e := range aside {
+		if i > 0 && m != nil && aside[i-1].Author == e.Author && aside[i-1].N == e.N {
+			continue // only one of them takes the place
+		}
+		if by := s.Members[e.Author]; by == nil && m == nil || by != nil && m != nil && by.Principal == m.Principal {
+			k = k.again(s.Round, m == nil)
 		}
 	}
 	if k != nil {
@@ -193,30 +252,38 @@ func lasting[V any](m map[string]V, over func(V) bool) map[string]V {
 	return left
 }
 
-// checkEntries refuses a batch with an entry that may not be in it now whatever it says: one that is too large, set
-// aside, or from someone whose entries wait.
-func (s *State) checkEntries(b Batch) error {
+// checkEntries refuses a batch with an entry that no batch may hold now, or that is too large or set aside. It returns
+// the authors' keys.
+func (s *State) checkEntries(b Batch, log *finalLog) (keys map[string]string, err error) {
 	for i, e := range b.Aside {
-		if i > 0 && b.Aside[i-1].ID >= e.ID {
-			return errors.New("the entries a batch sets aside aren't in order")
+		if i > 0 && b.Aside[i-1].Compare(e) >= 0 {
+			return nil, errors.New("the entries a batch sets aside aren't in order")
 		}
 	}
+	keys = map[string]string{}
 	for _, e := range b.Entries {
-		if s.Shelved[e.ID] != 0 || slices.ContainsFunc(b.Aside, func(a order.Place) bool { return a.ID == e.ID }) {
-			return fmt.Errorf("the batch holds entry %s, which is set aside", e.ID)
+		if slices.ContainsFunc(b.Aside, func(a order.Place) bool { return a.ID == e.ID }) {
+			return nil, fmt.Errorf("the batch holds entry %s, which is set aside", e.ID)
 		}
 		meta, err := e.Message.SwarmMeta()
 		if err != nil {
-			return err
+			return nil, err
+		}
+		act, ok := e.Message.Action()
+		if !ok {
+			return nil, errors.New("message carries no swarm action")
 		}
 		if _, err := entrySize(e.Message); err != nil {
-			return fmt.Errorf("entry %s: %w", e.ID, err)
+			return nil, fmt.Errorf("entry %s: %w", e.ID, err)
 		}
-		if until := s.waitsUntil(meta.Author); until != 0 {
-			return fmt.Errorf("entry %s of %q waits until round %d", e.ID, meta.Author, until)
+		if err := s.mayLog(e.ID, meta, act, b.Aside, log); err != nil {
+			return nil, err
+		}
+		if act.Kind != "member.join" {
+			keys[meta.Author] = meta.Key
 		}
 	}
-	return nil
+	return keys, nil
 }
 
 // entrySize is how long an entry is with its text, which is bounded: a large one is sure of its turn only if it fits the

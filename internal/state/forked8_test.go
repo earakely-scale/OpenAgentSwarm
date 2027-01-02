@@ -70,16 +70,16 @@ func TestAForkedAuthorWaits(t *testing.T) {
 	later := headAt(s.Entries)
 	mine := h.knowing(a, later, create)
 	h.refuses("with an entry of an author who waits", Batch{Entries: []LoggedEntry{mine}, Roots: testRoots})
-	if _, err := s.Waits(mine.ID, mine.Message); err == nil {
+	if _, err := s.Waits(s.Entries, mine.ID, mine.Message, testRoots); err == nil {
 		t.Error("an entry of an author who waits goes into the next batch")
 	}
 	p := s.Members[a.id].Principal
 	s.Stalls = map[string]*Stall{p: {Rounds: []uint64{s.Round}}}
-	if got := s.waitsUntil(a.id); got != until {
+	if got := s.waitsUntil(a.id, nil); got != until {
 		t.Errorf("with a stall that costs nothing it waits until %d, not %d", got, until)
 	}
 	s.Stalls = map[string]*Stall{p: {Rounds: []uint64{s.Round}, Until: until + 9}}
-	if got := s.waitsUntil(a.id); got != until+9 {
+	if got := s.waitsUntil(a.id, nil); got != until+9 {
 		t.Errorf("with a longer stall it waits until %d, not %d", got, until+9)
 	}
 	s.Stalls = nil
@@ -94,7 +94,7 @@ func TestAForkedAuthorWaits(t *testing.T) {
 		}
 	}
 	h.batch(until - 1)
-	if _, err := s.Waits(mine.ID, mine.Message); err == nil {
+	if _, err := s.Waits(s.Entries, mine.ID, mine.Message, testRoots); err == nil {
 		t.Error("its author's entries are back a round early")
 	}
 	h.batch(until)

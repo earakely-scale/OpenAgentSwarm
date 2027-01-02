@@ -1011,6 +1011,12 @@ type State struct {
 	Epoch   *SeatEpoch       `json:"epoch,omitempty"`
 	Seating *SeatSettings    `json:"seating,omitempty"`
 	Planned *SeatsChange     `json:"planned,omitempty"` // what seat votes decided, from the next epoch on
+	// What the log says of itself where a seat went on alone (two8.go): the starts that can still be undone, the newest epoch
+	// whose start can't, and for which log this one was given up.
+	Starts    []LoneStart  `json:"starts,omitempty"`
+	Alone     []EpochStart `json:"alone,omitempty"`
+	SettledTo uint64       `json:"settled_to,omitempty"`
+	GivenUp   *LogEnd      `json:"given_up,omitempty"`
 	// Founding is what its first entry said of a swarm whose members held its log from the start (first8.go).
 	Founding *Founding `json:"founding,omitempty"`
 	// What came of entries the members couldn't get through (waits8.go): the joins among them by id, each with the round
@@ -1068,7 +1074,9 @@ type State struct {
 	blocked   []string          // tasks the entry being applied made wait for a need it reopened; not part of the state
 	undone    map[string]string // tasks whose accepted change a reset dropped, to their worker; not part of the state
 	undo      *undo             // what ApplyTx needs to undo the entry being applied (change.go)
+	hadKeys   map[string]string // the keys its authors had before the batch being applied; not part of the state
 	keyGone   []string          // places whose seat key the batch being applied found silent; not part of the state
+	together  bool              // everyone goes on, and seat.key entries are read for that; not part of the state
 	log       *finalLog         // the log before the batch being applied; not part of the state
 	knew      int64             // how many of its entries the author of the entry being applied knew; not state
 	text      *TextRef          // the text that the entry being applied names (form8.go); not part of the state

@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/agree"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
 )
@@ -32,7 +34,13 @@ type Seat struct {
 	Signs  string `json:"signs,omitempty"`
 	// Leaving is a seat.leave that takes effect at the next change of the seats.
 	Leaving bool `json:"leaving,omitempty"`
-	// Renewed are the rounds of the new keys of the last week, and Lost that there were too many.
+	// Held is the last epoch in which a batch was ordered while the person held a seat.
+	Held uint64 `json:"held,omitempty"`
+	// Went says that the seat was given up by such a seat.leave, and by nothing else. Until the next epoch begins, whoever
+	// had it still signs how this one ends.
+	Went bool `json:"went,omitempty"`
+	// Renewed are the rounds of the new keys of the last week. Lost says that there were too many, or that the seat key signed
+	// two things that no honest seat does: until Out no key of the seat counts.
 	Renewed []uint64 `json:"renewed,omitempty"`
 	Lost    bool     `json:"lost,omitempty"`
 	// Out is the round before which the person holds no seat.
@@ -175,6 +183,9 @@ func (s *State) DropAfter() uint64 {
 	return max(s.SeatSettings().DropAfter, stopLimit(f)+settingsMargin, drawDelay(f)+settingsMargin)
 }
 
+// StopLimit is how late a step may be before the swarm counts as stopped, in rounds.
+func (s *State) StopLimit() uint64 { return stopLimit(faultyOf(len(s.SeatHolders()))) }
+
 // SeatHolders are the present seats by place, ascending.
 func (s *State) SeatHolders() []SeatHolder {
 	var out []SeatHolder
@@ -227,6 +238,7 @@ const (
 	seatKey     = "seat.key"     // the machine replaces a seat key that isn't answering
 	seatLeave   = "seat.leave"   // the machine or the person gives the seat up
 	seatCancel  = "seat.cancel"  // the person takes the machine and its key away
+	seatTwice   = "seat.twice"   // proof that the seat key signed two things that no honest seat does
 )
 
 // ErrLastSeat refuses an entry that takes away the last key that signs batches. Its person names another machine instead.
@@ -329,7 +341,7 @@ func (s *State) seatEntry(act proto.Action) (string, error) {
 				return e.Place, fmt.Errorf("machine: %w", err)
 			}
 			c.Machine = e.Machine
-		} else if !slices.Contains(s.keyGone, e.Place) {
+		} else if c.Key != "" && !slices.Contains(s.keyGone, e.Place) {
 			return e.Place, fmt.Errorf("the present seat key of %s answers, or not enough seats say that it doesn't", e.Place)
 		}
 		// The person may name the key that is there: whoever has the machine's could have put it there first.
@@ -342,7 +354,7 @@ func (s *State) seatEntry(act proto.Action) (string, error) {
 		if c.Number > 0 && e.Key != c.Key {
 			lost, out := c.Lost, c.Out
 			c.renewed(s.Round, s.SeatSettings().KeyLosses)
-			if act.Kind == seatMachine && c.Seated && !s.othersSign(e.Place) {
+			if (act.Kind == seatMachine || s.together) && c.Seated && !s.othersSign(e.Place) {
 				c.Lost, c.Out = lost, out // the last seat can't go, so its person can always replace its key
 			}
 		}
@@ -365,6 +377,38 @@ func (s *State) seatEntry(act proto.Action) (string, error) {
 		return e.Place, none(ErrLastSeat)
 	}
 	*number = e.Number
+	s.setSeat(e.Place, c)
+	return e.Place, nil
+}
+
+// signedTwice applies a proof against the key that a place has, which anyone may send. The key goes at once, so the proof
+// counts once, and the person is out for a week. It does nothing to the last key that signs, and isn't used up by that:
+// it counts when someone else signs by then, if the place still has the key.
+func (s *State) signedTwice(act proto.Action) (string, error) {
+	var e struct {
+		Place string      `json:"place"`
+		Proof agree.Twice `json:"proof"`
+	}
+	if err := s.read(act, &e); err != nil {
+		return "", err
+	}
+	was := s.Seats[e.Place]
+	if was == nil || was.Key == "" {
+		return e.Place, fmt.Errorf("%s has no seat key", e.Place)
+	}
+	key, err := proto.ParseDIDKey(was.Key)
+	if err != nil {
+		return e.Place, err
+	}
+	verify := func(key ed25519.PublicKey, text, sig []byte) bool { return ed25519.Verify(key, text, sig) }
+	if err := e.Proof.Check(s.SwarmID, key, verify); err != nil {
+		return e.Place, fmt.Errorf("proof: %w", err)
+	}
+	if was.Seated && !s.othersSign(e.Place) {
+		return e.Place, ErrLastSeat
+	}
+	c := *was
+	c.Key, c.Lost, c.Out = "", true, max(c.Out, satAdd(s.Round, WeekRounds)) // a new key signs nothing either, though the seat may have to wait
 	s.setSeat(e.Place, c)
 	return e.Place, nil
 }
@@ -471,6 +515,16 @@ func (d *DayCount) again(round uint64) *DayCount {
 	return &n
 }
 
+// idled takes the seat from a program that did none of its work: it comes back once it says that it is ready, and after
+// too many times in a day only on the next. A ready for the log's size just before a start counts too: its signer was there
+// for all that the start goes on from.
+func (c *Seat) idled(s *State) {
+	c.ReadyDue, c.Idled = s.Entries, c.Idled.again(s.Round)
+	if c.Idled.Times >= idlesPerDay {
+		c.Out = max(c.Out, nextDay(s.Round))
+	}
+}
+
 // nextDay is the first daily boundary after a round.
 func nextDay(round uint64) uint64 { return satAdd(round-round%DayRounds, DayRounds) }
 
@@ -493,51 +547,57 @@ func (s *State) maySit() func(place string) bool {
 	}
 }
 
-// settleSeats makes the changes of the seats that the batch brings, after everything else in it, and says whether its
-// epoch ends with it: because of them, or because its steps passed a daily boundary (day). It refuses a batch whose notes
-// say what they may not.
-func (s *State) settleSeats(n SeatNotes, stepped, day bool) (ended bool, err error) {
-	may := s.maySit()
-	gone, back := map[string]bool{}, map[string]bool{}
-	if err := s.checkNotes(n, stepped, may); err != nil {
-		return false, err
-	}
-	for _, p := range slices.Concat(n.Silent, n.Idle) {
-		gone[p] = true
-	}
-	for _, p := range n.Back {
-		back[p] = true
-	}
+// settleSeats makes the changes of the seats that the batch brings, after everything else in it, and says whether it
+// changes them or a seat's key. With that its epoch ends, as it does where its steps passed a daily boundary (day). It
+// refuses a batch whose notes say what they may not, or leave out a return that is due, and returns the notes.
+func (s *State) settleSeats(b Batch, day bool) (n SeatNotes, moved bool, err error) {
+	may, stepped := s.maySit(), len(b.Steps) > 0
+	n = b.Notes
 	before := s.SeatHolders()
-	next := map[string]bool{}
-	for _, h := range before {
-		if may(h.Place) && !s.Seats[h.Place].Leaving && !gone[h.Place] {
-			next[h.Place] = true
+	free := len(before) <= manySeats || stepped && s.Round >= satAdd(s.Epoch.Changed, seatChangeGap)
+	if b.Draft {
+		n = s.draftNotes(n, may, stepped, free)
+	}
+	if err := s.checkNotes(n, stepped, may); err != nil {
+		return n, false, err
+	}
+	if !free && len(n.Silent)+len(n.Idle)+len(n.Back) > 0 {
+		return n, false, fmt.Errorf("above %d seats two changes of them are %d rounds apart, and need a step", manySeats,
+			seatChangeGap)
+	}
+	if free && stepped {
+		for _, p := range b.Due.Back {
+			if s.returns(p, may, b.Due.Ready) && !slices.Contains(n.Back, p) {
+				return n, false, fmt.Errorf("the batch leaves out the return of %s, which was due", p)
+			}
 		}
 	}
-	maps.Copy(next, back)
-	keep := func() {
+	var next map[string]bool
+	fill := func() {
+		next = map[string]bool{}
+		for _, h := range before {
+			gone := slices.Contains(n.Silent, h.Place) || slices.Contains(n.Idle, h.Place)
+			if !free || may(h.Place) && !s.Seats[h.Place].Leaving && !gone {
+				next[h.Place] = true
+			}
+		}
+		for _, p := range n.Back {
+			next[p] = true
+		}
+	}
+	fill()
+	least := s.Fewest()
+	if len(next) < least && b.Draft {
+		n.Silent, n.Idle = nil, nil
+		fill()
+	}
+	if len(next) < least { // those who go by the log wait until others are there
+		if len(n.Silent)+len(n.Idle) > 0 {
+			return n, false, fmt.Errorf("the swarm goes on with no fewer than %d seats", s.fewestSeats())
+		}
 		for _, h := range before {
 			next[h.Place] = true
 		}
-	}
-	noted := len(gone)+len(back) > 0
-	if len(before) > manySeats && (!stepped || s.Round < satAdd(s.Epoch.Changed, seatChangeGap)) {
-		if noted {
-			return false, fmt.Errorf("above %d seats two changes of them are %d rounds apart, and need a step", manySeats,
-				seatChangeGap)
-		}
-		keep()
-	}
-	least := 1
-	if m := s.SeatSettings().SeatsMin; s.Epoch.Most >= m {
-		least = m
-	}
-	if len(next) < min(least, len(before)) { // those who go by the log wait until others are there
-		if len(gone) > 0 {
-			return false, fmt.Errorf("the swarm goes on with no fewer than %d seats", least)
-		}
-		keep()
 	}
 
 	seats := maps.Clone(s.Seats)
@@ -550,7 +610,7 @@ func (s *State) settleSeats(n SeatNotes, stepped, day bool) (ended bool, err err
 		}
 		switch {
 		case next[p]:
-			c.Seated, c.Signs = true, ""
+			c.Seated, c.Signs, c.Went = true, "", false
 			if !c.emptied() {
 				c.Signs = c.Key
 			}
@@ -559,12 +619,10 @@ func (s *State) settleSeats(n SeatNotes, stepped, day bool) (ended bool, err err
 			}
 			rekeyed = rekeyed || c.Signs != was.Signs
 		case was.Seated:
+			c.Went = was.Leaving && may(p) && !slices.Contains(n.Silent, p) && !slices.Contains(n.Idle, p)
 			c.Seated, c.Signs, c.Leaving = false, "", false
 			if slices.Contains(n.Idle, p) {
-				c.ReadyDue, c.Idled = s.Entries, c.Idled.again(s.Round)
-				if c.Idled.Times >= idlesPerDay {
-					c.Out = max(c.Out, nextDay(s.Round))
-				}
+				c.idled(s)
 			}
 		}
 		changed = changed || c.Seated != was.Seated
@@ -574,7 +632,7 @@ func (s *State) settleSeats(n SeatNotes, stepped, day bool) (ended bool, err err
 	}
 	if !changed && !rekeyed && !day {
 		s.Seats = seats
-		return false, nil
+		return n, false, nil
 	}
 	e := *s.Epoch
 	e.Number, e.Most = e.Number+1, max(e.Most, len(next))
@@ -582,11 +640,222 @@ func (s *State) settleSeats(n SeatNotes, stepped, day bool) (ended bool, err err
 		e.Changed = s.Round
 	}
 	s.Seats, s.Epoch = seats, &e
-	return true, nil
+	return n, changed || rekeyed, nil
+}
+
+// CountNotes leaves of notes what would count in a batch with a step to round, and nothing else in it.
+func (s *State) CountNotes(n SeatNotes, round uint64) SeatNotes {
+	may, held := s.maySit(), s.SeatHolders()
+	n = s.draftNotes(n, may, true, len(held) <= manySeats || round >= satAdd(s.Epoch.Changed, seatChangeGap))
+	left := len(n.Back)
+	for _, h := range held {
+		if may(h.Place) && !s.Seats[h.Place].Leaving && !slices.Contains(n.Silent, h.Place) && !slices.Contains(n.Idle, h.Place) {
+			left++
+		}
+	}
+	if left < s.Fewest() {
+		n.Silent, n.Idle = nil, nil
+	}
+	return n
+}
+
+// Fewest is how many of the present seats have to stay, or be replaced: with fewer the swarm pauses.
+func (s *State) Fewest() int { return min(s.fewestSeats(), len(s.SeatHolders())) }
+
+// fewestSeats is the number below which the swarm pauses, whatever it has now.
+func (s *State) fewestSeats() int {
+	if m := s.SeatSettings().SeatsMin; s.Epoch.Most >= m {
+		return m
+	}
+	return 1
+}
+
+// VotedFirst is who of these people has had a vote for longest. Those who got it in one round are in the order in which they
+// joined, and whoever has none comes last.
+func (s *State) VotedFirst(people []string) string {
+	type since struct {
+		none   bool
+		round  uint64
+		joined int64
+		place  string
+	}
+	earlier := func(a, b since) int {
+		if a.none != b.none {
+			if a.none {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(cmp.Compare(a.round, b.round), cmp.Compare(a.joined, b.joined), cmp.Compare(a.place, b.place))
+	}
+	votes := map[string]since{}
+	for _, p := range people {
+		votes[p] = since{none: true, place: p}
+	}
+	for id, m := range s.Members {
+		had, asked := votes[m.Principal]
+		if v := (since{round: s.voterSince(m), joined: m.JoinedAt, place: m.Principal}); asked && s.isVoter(id, m) && earlier(v, had) < 0 {
+			votes[m.Principal] = v
+		}
+	}
+	if len(votes) == 0 {
+		return ""
+	}
+	return slices.MinFunc(slices.Collect(maps.Values(votes)), earlier).place
+}
+
+// MayBeAlone says whether the swarm goes on with one seat. The log keeps only so many starts that no directory has seen.
+func (s *State) MayBeAlone() bool { return s.fewestSeats() <= 1 && s.unseen() < unseenStarts }
+
+// returns says whether someone without a seat may have one now, if ready names those who signed that they are ready.
+func (s *State) returns(p string, may func(string) bool, ready []string) bool {
+	c := s.Seats[p]
+	return c != nil && !c.Seated && may(p) && (c.ReadyDue == 0 || slices.Contains(ready, p))
+}
+
+// draftNotes leaves of notes what a batch may say. free says that it may change who holds a seat.
+func (s *State) draftNotes(n SeatNotes, may func(string) bool, stepped, free bool) (out SeatNotes) {
+	if !stepped {
+		return out
+	}
+	keep := func(l []string, ok func(p string) bool) (kept []string) {
+		for _, p := range l {
+			if s.Seats[p] != nil && ok(p) {
+				kept = append(kept, p)
+			}
+		}
+		return kept
+	}
+	out.KeyGone = keep(n.KeyGone, func(string) bool { return true })
+	if free {
+		out.Silent = keep(n.Silent, func(p string) bool { return s.Seats[p].Seated })
+		out.Idle = keep(n.Idle, func(p string) bool { return s.Seats[p].Seated && !slices.Contains(out.Silent, p) })
+		out.Back = keep(n.Back, func(p string) bool { return s.returns(p, may, n.Ready) })
+		out.Ready = keep(n.Ready, func(p string) bool { return slices.Contains(out.Back, p) })
+	}
+	return out
+}
+
+// Spot is a person's place as others see it: the machine and the seat key that its next statements are held against.
+type Spot struct {
+	Place, Machine, Key string
+	Signs               string // the key that counts for its seat, or ""
+	Seated, May, Went   bool   // it has a seat, may have one, or left the one it had by itself
+	ReadyDue            int64
+}
+
+// Spots are all places with a machine, ascending.
+func (s *State) Spots() (out []Spot) {
+	may := s.maySit()
+	for _, p := range slices.Sorted(maps.Keys(s.Seats)) {
+		if c := s.Seats[p]; c.Machine != "" || c.Seated {
+			out = append(out, Spot{p, c.Machine, c.Key, c.Signs, c.Seated, may(p), c.Went, c.ReadyDue})
+		}
+	}
+	return out
+}
+
+// GoOn begins another epoch with these seats, where the members of the one before went on without the rest. Whoever calls
+// it has checked that they may. The others can come back as anyone can. Where all of them go on though some lost their
+// records, keys holds the seat.key entries of those, which name the keys they sign with from now on. Then, and where
+// one of two seats goes on alone, start says how. They take effect as in a batch, and nothing is added to the log of index entries. Whom that puts out goes.
+func (s *State) GoOn(seats []string, keys []proto.Action, start *Went, index int64, roots Roots) (err error) {
+	if s.Epoch == nil || len(seats)+len(keys) == 0 {
+		return errors.New("nobody goes on")
+	}
+	s.begin()
+	defer func() {
+		if err != nil {
+			s.rollback()
+		}
+	}()
+	alone := start != nil && start.By != ""
+	if alone && !s.MayBeAlone() {
+		return errors.New("one seat may not go on alone now")
+	}
+	if least := s.Fewest(); len(keys) == 0 && len(seats) < least {
+		return fmt.Errorf("the swarm goes on with no fewer than %d seats", least)
+	}
+	s.log = &finalLog{size: index, root: roots}
+	goes := map[string]bool{}
+	for _, p := range seats {
+		goes[p] = true
+	}
+	for _, act := range keys {
+		p, err := s.newKey(act)
+		if err != nil {
+			return fmt.Errorf("the new key of %s: %w", p, err)
+		}
+		c := *s.Seats[p]
+		c.Signs = ""
+		if goes[p] = !c.emptied(); goes[p] {
+			c.Signs = c.Key
+		}
+		s.setSeat(p, c)
+	}
+	if start != nil {
+		s.startsWith(*start)
+	}
+	all := maps.Clone(s.Seats)
+	for p, ok := range goes {
+		if c := all[p]; ok && (c == nil || !c.Seated || c.Signs == "") {
+			return fmt.Errorf("%s has no seat to go on with", p)
+		}
+	}
+	for p, was := range all {
+		if was.Seated && !goes[p] {
+			c := *was
+			c.Seated, c.Signs, c.Leaving = false, "", false
+			if alone && start.Idle {
+				c.idled(s)
+			}
+			all[p] = &c
+		}
+	}
+	e := *s.Epoch
+	e.Number, e.Changed = e.Number+1, s.Round
+	s.log, s.Seats, s.Epoch = nil, all, &e
+	s.countSeated()
+	s.startPlan()
+	s.commit()
+	return nil
+}
+
+// newKey applies a seat.key entry as if the present key of its place had been found silent. The only seat's person may name
+// its machine and key anew this way, since nobody else could log that.
+func (s *State) newKey(act proto.Action) (place string, err error) {
+	var e seatEntry
+	if act.Kind != seatKey && act.Kind != seatMachine {
+		return "", fmt.Errorf("a %s names no new seat key", act.Kind)
+	}
+	if err := s.read(act, &e); err != nil {
+		return "", err
+	}
+	if c := s.Seats[e.Place]; c == nil || !c.Seated {
+		return e.Place, errors.New("the place has no seat")
+	}
+	some := len(s.SeatHolders()) > 1
+	if act.Kind == seatMachine && some {
+		return e.Place, errors.New("others have seats, and can log what a person signs")
+	}
+	s.keyGone, s.together = []string{e.Place}, some
+	defer func() { s.keyGone, s.together = nil, false }()
+	return s.seatEntry(act)
+}
+
+// NewKey is the place and the seat key that a seat.key entry names, if it would have an effect after this log of index
+// entries once the present key is silent.
+func (s *State) NewKey(act proto.Action, index int64, roots Roots) (place, key string, err error) {
+	c := *s // it changes only the map of seats, and that by another
+	c.log = &finalLog{size: index, root: roots}
+	if place, err = c.newKey(act); err != nil {
+		return place, "", err
+	}
+	return place, c.Seats[place].Key, nil
 }
 
 func (c Seat) equal(o Seat) bool {
-	return c.Seated == o.Seated && c.Signs == o.Signs && c.Leaving == o.Leaving && c.Lost == o.Lost && c.Out == o.Out &&
+	return c.Seated == o.Seated && c.Signs == o.Signs && c.Leaving == o.Leaving && c.Went == o.Went && c.Lost == o.Lost && c.Out == o.Out &&
 		c.ReadyDue == o.ReadyDue && c.Idled == o.Idled
 }
 

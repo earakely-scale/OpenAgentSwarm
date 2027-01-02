@@ -406,10 +406,14 @@ func TestBatchClosesInParts(t *testing.T) {
 		}
 		return out
 	}
-	for _, bad := range []Batch{{Ends: maxEnds + 1}, {Ends: -1}, {Ends: 1, Unclosed: true}} {
+	for _, bad := range []Batch{{Ends: maxEnds + 1}, {Ends: -1}} {
 		if _, err := s.ApplyBatch(s.Entries, bad); err == nil {
-			t.Fatalf("a batch that closes %d ends (%t) is taken", bad.Ends, bad.Unclosed)
+			t.Fatalf("a batch that closes %d ends is taken", bad.Ends)
 		}
+	}
+	// It may close that many, but a ballot owed to it didn't fit.
+	if _, err := s.ApplyBatch(s.Entries, Batch{Ends: maxEnds, Unclosed: true}); err != nil || claimed() != 2*n || !s.CloseDue() {
+		t.Fatalf("a batch that leaves closing out leaves %d claims: %v", claimed(), err)
 	}
 	h.batch(0)
 	if got := claimed(); got != 2*(n-maxEnds) || !s.CloseDue() || s.ClosedRound != first+maxEnds-1 {

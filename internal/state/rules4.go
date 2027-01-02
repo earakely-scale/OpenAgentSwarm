@@ -1179,8 +1179,8 @@ func (s *State) changedLeaves(p *Proposal) []string {
 
 func (s *State) propose4(index int64, id string, mem *Member, typ, value, rationale, reconfirms string,
 	ps *person.PersonSig, ev []int64) (string, error) {
-	if typ == seatsSet && s.byMembers() {
-		return s.proposeSeats(index, id, mem, value, rationale, reconfirms, ps)
+	if (typ == seatsSet || typ == logEnd) && s.byMembers() {
+		return s.proposeSeats(index, id, mem, typ, value, rationale, reconfirms, ps)
 	}
 	ofRules := typ == "rules.set" && s.byMembers()
 	if ofRules && reconfirms != "" {

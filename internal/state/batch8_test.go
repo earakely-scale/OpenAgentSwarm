@@ -1,6 +1,7 @@
 package state
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -387,4 +388,47 @@ func batchesOn(t *testing.T, seed uint64) map[string]int {
 		}
 	}
 	return did
+}
+
+// However long the log stood still, and whatever rounds the authors of what waits name, the draws that wait at one time fit
+// in one step. Or no batch could carry their signatures, and the clock would stand still for good.
+func TestTheDrawsThatWaitFitInAStep(t *testing.T) {
+	h := newFounding(t).start(func(g *Genesis8) { g.Policy = &Policy8{Review: &ReviewPolicy{Delay: maxDrawDelay8}} })
+	s := h.st
+	s.Round = 1000
+	for i := range uint64(6000) {
+		id := fmt.Sprintf("t-%d", i)
+		s.Tasks[id] = &Task{ID: id, Status: "submitted", Submission: &Submitted{}, Draw: &Draw{Candidates: []string{"alice"}, Seen: i * 100}}
+	}
+	for _, set := range s.setRounds(60) {
+		set()
+	}
+	rounds := s.StepRounds(1_000_000)
+	size := 0
+	for _, r := range rounds {
+		raw, err := json.Marshal(SignedRound{Round: r, Signature: strings.Repeat("a", 96)})
+		mustOK(t, err)
+		size += len(raw) + 1
+	}
+	if last := rounds[len(rounds)-3]; last != 1000+2*maxDrawDelay8 || len(s.drawRounds()) < 10 {
+		t.Errorf("the last draw is at round %d, and there are %d", last, len(rounds))
+	}
+	// The most that can wait: every round from the clock's own to the last that a draw can have.
+	if most := (size/len(rounds) + 8) * 2 * maxDrawDelay8; most > order.MaxStepBytes {
+		t.Errorf("%d bytes of signatures don't fit", most)
+	}
+}
+
+func TestDrawDelayOfAMemberHeldLog(t *testing.T) {
+	s := newFounding(t).start(nil).st
+	for delay, ok := range map[uint64]bool{maxDrawDelay8: true, maxDrawDelay8 + 1: false} {
+		if _, err := s.parsePolicy(fmt.Sprintf(`{"review":{"delay_rounds":%d}}`, delay)); (err == nil) != ok {
+			t.Errorf("policy.set to %d rounds: %v", delay, err)
+		}
+	}
+	older := New()
+	older.Rules = 7
+	if _, err := older.parsePolicy(fmt.Sprintf(`{"review":{"delay_rounds":%d}}`, maxDrawDelay8+1)); err != nil {
+		t.Errorf("a host's log: %v", err)
+	}
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/earakely-scale/OpenAgentSwarm/internal/agree"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person/persontest"
 	"github.com/earakely-scale/OpenAgentSwarm/internal/proto"
@@ -215,6 +216,31 @@ func (w seated) places(is ...int) []string {
 	return out
 }
 
+// twice is a proof that place p's seat key number key signed both of these in one view: two kinds, or "batch" and "empty"
+// for what a leader signs.
+func (w seated) twice(p string, key int, x, y agree.Kind) map[string]any {
+	k, _ := testKey(fmt.Sprintf("%s/seat-%d", p, key))
+	e := agree.EpochName{Swarm: w.st.SwarmID, Number: 3, Start: agree.ID{1}}
+	proof := agree.Twice{Epoch: e}
+	for i, kind := range []agree.Kind{x, y} {
+		if kind == "batch" || kind == "empty" {
+			h := agree.Header{V: 1, EpochName: e, View: 5, Body: agree.ID{byte(i)}}
+			if kind == "batch" {
+				h.Head = agree.Head{Round: 9, Size: 7, Root: agree.ID{2}, State: agree.ID{3}}
+			}
+			proof.Led = append(proof.Led, agree.Led{Header: h, Sig: ed25519.Sign(k, h.Statement())})
+			continue
+		}
+		s := agree.Signed{Kind: kind, Seat: p, View: 5}
+		if kind != agree.Skip {
+			s.Batch = agree.ID{byte(7 + i)}
+		}
+		s.Sig = ed25519.Sign(k, s.Statement(e))
+		proof.Signed = append(proof.Signed, s)
+	}
+	return map[string]any{"oas": seatTwice, "place": p, "proof": proof}
+}
+
 func (w seated) in(rounds uint64) uint64 { return w.st.Round + rounds }
 
 // A seat.leave or seat.cancel that had no effect can't be sent again once it would have one. One out of time never has
@@ -402,6 +428,47 @@ func TestSeatsLeave(t *testing.T) {
 		t.Fatalf("two that leave together: %+v", res.Entries)
 	}
 	w.holders(1)
+}
+
+// Who gave a seat up by a seat.leave, and by nothing else, still signs how the epoch ends. The place says so until it has a
+// seat again.
+func TestWhoLeftByThemselves(t *testing.T) {
+	for what, c := range map[string]struct {
+		run  func(w seated)
+		went bool
+	}{
+		"leaves":               {func(w seated) { w.ok(w.in(5), SeatNotes{}, w.entry(seatLeave, w.at[1], 1, 0)) }, true},
+		"leaves by the person": {func(w seated) { w.ok(w.in(5), SeatNotes{}, w.entry(seatLeave, w.at[1], 0, 0)) }, true},
+		"cancels the key":      {func(w seated) { w.ok(w.in(5), SeatNotes{}, w.entry(seatCancel, w.at[1], 0, 0)) }, false},
+		"leaves and cancels the key": {func(w seated) {
+			w.ok(w.in(5), SeatNotes{}, w.entry(seatLeave, w.at[1], 1, 0), w.entry(seatCancel, w.at[1], 0, 0))
+		}, false},
+		"signs twice": {func(w seated) {
+			w.ok(w.in(5), SeatNotes{}, w.say(w.founder, w.twice(w.at[1], 1, agree.Vote, agree.Vote)))
+		}, false},
+		"leaves and signs twice": {func(w seated) {
+			w.ok(w.in(5), SeatNotes{}, w.entry(seatLeave, w.at[1], 1, 0),
+				w.say(w.founder, w.twice(w.at[1], 1, agree.Vote, agree.Vote)))
+		}, false},
+		"is silent":            {func(w seated) { w.ok(w.in(5), SeatNotes{Silent: w.places(1)}) }, false},
+		"leaves and is silent": {func(w seated) { w.ok(w.in(5), SeatNotes{Silent: w.places(1)}, w.entry(seatLeave, w.at[1], 1, 0)) }, false},
+		"leaves and is idle":   {func(w seated) { w.ok(w.in(5), SeatNotes{Idle: w.places(1)}, w.entry(seatLeave, w.at[1], 1, 0)) }, false},
+		"leaves and comes back": {func(w seated) {
+			w.ok(w.in(5), SeatNotes{}, w.entry(seatLeave, w.at[1], 1, 0))
+			w.ok(w.in(5), SeatNotes{Back: w.places(1)})
+		}, false},
+	} {
+		t.Run(what, func(t *testing.T) {
+			w := seat(t, 4, 4)
+			w.ok(w.in(5), SeatNotes{})
+			c.run(w)
+			for _, p := range w.st.Spots() {
+				if want := c.went && p.Place == w.at[1]; p.Went != want || w.st.Seats[p.Place].Went != want {
+					t.Errorf("%s went by itself: %v", p.Place, p.Went)
+				}
+			}
+		})
+	}
 }
 
 // A machine replaces a key only while enough seats find that one silent, each statement counts once, and the second new
@@ -721,6 +788,374 @@ func TestSeatEntriesSayNoMore(t *testing.T) {
 	}
 }
 
+// Who signed two things that no honest seat does loses the key with the batch that holds the proof, without a step, and the
+// seat for a week. The empty batch of a leader beside a real one counts like any two.
+func TestSeatsThatSignTwice(t *testing.T) {
+	for _, c := range [][2]agree.Kind{{agree.Vote, agree.Vote}, {agree.Final, agree.Final}, {agree.Final, agree.Skip}, {"batch", "empty"},
+		{"batch", "batch"}} {
+		w := seat(t, 3, 3)
+		w.ok(w.in(5), SeatNotes{})
+		p, round := w.at[1], w.st.Round
+		w.none("another swarm", w.say(w.founder, func() map[string]any {
+			a := w.twice(p, 1, c[0], c[1])
+			x := a["proof"].(agree.Twice)
+			x.Epoch.Swarm = "oas1other"
+			a["proof"] = x
+			return a
+		}()))
+		w.none("the key didn't sign both", w.say(w.founder, w.twice(p, 2, c[0], c[1])))
+		a := w.twice(p, 1, c[0], c[1])
+		n := w.st.Epoch.Number
+		res, err := w.st.ApplyBatch(w.st.Entries, Batch{Roots: testRoots, Entries: []LoggedEntry{w.say(w.founder, a)}})
+		mustOK(t, err)
+		if res.Entries[0].Refused != nil || !res.Ended || w.st.Epoch.Number != n+1 {
+			t.Fatalf("%v: %+v, epoch %d", c, res, w.st.Epoch.Number)
+		}
+		w.holders(0, 2)
+		if s := w.st.Seats[p]; s.Key != "" || s.Signs != "" || s.Machine == "" || s.Out != round+WeekRounds {
+			t.Fatalf("%v: its place is %+v", c, s)
+		}
+		w.none("has no seat key", w.say(w.founder, a))
+		// Its machine may name a new key, which nobody has to find silent first, and waits out the week.
+		w.ok(w.in(5), SeatNotes{}, w.entry(seatKey, p, 1, 2))
+		w.bad("may have none now", w.in(5), SeatNotes{Back: []string{p}})
+		w.none("the key didn't sign both", w.say(w.founder, a))
+		w.ok(round+WeekRounds, SeatNotes{})
+		w.ok(w.in(5), SeatNotes{Back: []string{p}})
+		w.holders(0, 1, 2)
+	}
+}
+
+func TestTheLastSeatThatSignsTwice(t *testing.T) {
+	w := seat(t, 3, 1)
+	w.ok(w.in(5), SeatNotes{})
+	a := w.twice(w.at[0], 1, agree.Vote, agree.Vote)
+	w.none("nobody to sign", w.say(w.founder, a))
+	w.holders(0)
+	w.ok(w.in(5), SeatNotes{}, w.entry(seatMachine, w.at[1], 0, 1))
+	w.none("nobody to sign", w.say(w.founder, a))
+	w.ok(w.in(5), SeatNotes{Back: w.places(1)})
+	if err := w.applyAgain(a); err != nil {
+		t.Fatalf("once another seat signs it still does nothing: %v", err)
+	}
+	w.holders(1)
+}
+
+// With fewer seats than the swarm has to have, who signed twice keeps the place, and nothing signs for it.
+func TestSeatsMinAndSigningTwice(t *testing.T) {
+	w := seat(t, 3, 3)
+	set := DefaultSeatSettings()
+	set.SeatsMin = 3
+	w.st.Seating = &set
+	w.ok(w.in(5), SeatNotes{}, w.say(w.founder, w.twice(w.at[1], 1, agree.Final, agree.Skip)))
+	w.holders(0, 1, 2)
+	if c := w.st.Seats[w.at[1]]; c.Signs != "" {
+		t.Fatalf("its key still signs: %+v", c)
+	}
+}
+
+// Until the week is over no other key of such a seat signs, where the seat itself has to wait for others: below seats.min, and
+// above 67 seats.
+func TestNoNewKeyAfterSigningTwice(t *testing.T) {
+	for _, n := range []int{3, 70} {
+		w := seat(t, n, n)
+		if set := DefaultSeatSettings(); n == 3 {
+			set.SeatsMin = 3
+			w.st.Seating = &set
+		} else {
+			w.ok(w.in(300), SeatNotes{Silent: w.places(5)})
+		}
+		p := w.at[1]
+		w.ok(w.in(5), SeatNotes{}, w.say(w.founder, w.twice(p, 1, agree.Final, agree.Skip)))
+		w.ok(w.in(5), SeatNotes{}, w.entry(seatKey, p, 1, 2))
+		c := *w.st.Seats[p]
+		if !c.Seated || c.Key == "" || c.Signs != "" {
+			t.Fatalf("of %d seats, one that signed twice has a new key and %+v", n, c)
+		}
+		if n == 3 {
+			if w.ok(c.Out, SeatNotes{}); w.st.Seats[p].Signs != c.Key {
+				t.Fatalf("its week is over, and it has %+v", *w.st.Seats[p])
+			}
+		}
+	}
+}
+
+// A return that is due is in the next batch with a step, if the person may have a seat then.
+func TestReturnsAreDue(t *testing.T) {
+	w := seat(t, 5, 5)
+	w.ok(w.in(5), SeatNotes{Idle: w.places(1)})
+	w.ok(w.in(5), SeatNotes{Silent: w.places(2)})
+	try := func(due SeatNotes, n SeatNotes, es ...LoggedEntry) error {
+		t.Helper()
+		_, err := w.st.ApplyBatch(w.st.Entries, Batch{Roots: testRoots, Entries: es, Due: due, Notes: n, Steps: signedRounds(w.st, w.in(5))})
+		if err == nil {
+			mustOK(t, w.st.UndoBatches(1))
+		}
+		return err
+	}
+	due := SeatNotes{Back: w.places(1, 2)}
+	if err := try(due, SeatNotes{}); err == nil || !strings.Contains(err.Error(), "which was due") {
+		t.Fatalf("a batch leaves out who is back: %v", err)
+	}
+	mustOK(t, try(due, SeatNotes{Back: w.places(2)})) // the other hasn't signed that it is ready
+	due.Ready = w.places(1)
+	if try(due, SeatNotes{Back: w.places(2)}) == nil {
+		t.Fatal("a batch leaves out who is back and ready")
+	}
+	mustOK(t, try(due, SeatNotes{Back: w.places(1, 2), Ready: w.places(1)}))
+	mustOK(t, try(SeatNotes{Back: w.places(0, 1, 3)}, SeatNotes{}))
+	mustOK(t, try(due, SeatNotes{Back: w.places(1), Ready: w.places(1)}, w.entry(seatCancel, w.at[2], 0, 0)))
+	*w.founder = actor{id: w.founder.id, key: w.founder.key, n: w.st.Members[w.founder.id].N, last: w.st.Members[w.founder.id].Last}
+	_, err := w.st.ApplyBatch(w.st.Entries, Batch{Due: due})
+	mustOK(t, err) // it has no step
+}
+
+// A leader's draft leaves out what it may not say, and what is left is a batch that everyone takes.
+func TestDraftNotes(t *testing.T) {
+	w := seat(t, 6, 4)
+	w.ok(w.in(5), SeatNotes{Idle: w.places(3)}, w.entry(seatMachine, w.at[4], 0, 1))
+	draft := func(n SeatNotes) SeatNotes {
+		t.Helper()
+		b := Batch{Notes: n, Draft: true, Steps: signedRounds(w.st, w.in(5))}
+		res, err := w.st.ApplyBatch(w.st.Entries, b)
+		mustOK(t, err)
+		after := w.st.Root()
+		mustOK(t, w.st.UndoBatches(1))
+		b.Draft, b.Notes = false, res.Notes
+		again, err := w.st.ApplyBatch(w.st.Entries, b)
+		mustOK(t, err)
+		if w.st.Root() != after || !reflect.DeepEqual(res, again) {
+			t.Fatal("the batch does something else than its draft")
+		}
+		mustOK(t, w.st.UndoBatches(1))
+		return res.Notes
+	}
+	all := w.places(0, 1, 2, 3, 4)
+	got := draft(SeatNotes{Silent: w.places(1, 4), Idle: w.places(1, 2), KeyGone: append(w.places(3), "zz"), Back: all, Ready: w.places(0, 4)})
+	if want := (SeatNotes{Silent: w.places(1), Idle: w.places(2), KeyGone: w.places(3), Back: w.places(4), Ready: w.places(4)}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%+v, not %+v", got, want)
+	}
+	set := DefaultSeatSettings()
+	set.SeatsMin = 3
+	w.st.Seating = &set
+	if got := draft(SeatNotes{Silent: w.places(1)}); got.Silent != nil {
+		t.Fatal("it puts out more than the swarm can miss")
+	}
+	if got := draft(SeatNotes{Silent: w.places(1), Back: w.places(4)}); got.Silent == nil || got.Back == nil {
+		t.Fatalf("one comes as another goes: %+v", got)
+	}
+	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Notes: SeatNotes{Silent: w.places(1)}, Draft: true})
+	if mustOK(t, err); !reflect.DeepEqual(res.Notes, SeatNotes{}) {
+		t.Fatalf("without a step: %+v", res.Notes)
+	}
+}
+
+// The founder is first, then whoever has had a vote from an earlier round, then who joined first.
+func TestVotedFirst(t *testing.T) {
+	w := seat(t, 4, 4)
+	member := func(i int) *Member {
+		for _, m := range w.st.Members {
+			if m.Principal == w.at[i] {
+				return m
+			}
+		}
+		t.Fatalf("nobody at place %d", i)
+		return nil
+	}
+	among := w.at
+	first := func(want int) {
+		t.Helper()
+		if got := w.st.VotedFirst(among); got != w.at[want] {
+			t.Fatalf("%s is first, want place %d", got, want)
+		}
+	}
+	vote := func(i int, since uint64, joined int64) {
+		m := member(i)
+		w.st.Policy.Voting = "earned"
+		m.Roles, m.Voter, m.VoterSince, m.JoinedAt = nil, true, since, joined
+	}
+	w.st.Founder = ""
+	vote(0, 40, 1)
+	vote(1, 30, 9)
+	vote(2, 30, 7)
+	vote(3, 50, 2)
+	first(2)
+	vote(2, 30, 10)
+	first(1)
+	member(1).Left = true
+	first(2)
+	among = w.places(0, 1, 3)
+	first(0)
+	among = w.places(1)
+	first(1)
+	among = w.at
+	w.st.Founder = member(3).ID
+	first(3)
+}
+
+func TestMayBeAlone(t *testing.T) {
+	c := DefaultSeatSettings()
+	c.SeatsMin = 2
+	for had, want := range map[int]bool{1: true, 2: false} {
+		w := seat(t, 3, had)
+		if !w.st.MayBeAlone() {
+			t.Fatal("one seat may not be enough though nobody asked for more")
+		}
+		w.st.Seating = &c
+		if got := w.st.MayBeAlone(); got != want {
+			t.Fatalf("after %d seats at most: %v", had, got)
+		}
+	}
+}
+
+// Those who go on without the rest begin an epoch of their own.
+func TestGoOn(t *testing.T) {
+	w := seat(t, 5, 5)
+	w.ok(w.in(5), SeatNotes{})
+	w.ok(w.in(5), SeatNotes{Silent: w.places(4)})
+	was := w.st.Root()
+	for _, bad := range [][]string{nil, w.places(0, 1, 4), {"nobody"}} {
+		if w.st.GoOn(bad, nil, nil, 0, nil) == nil || w.st.Root() != was {
+			t.Fatalf("%v go on", bad)
+		}
+	}
+	e := *w.st.Epoch
+	mustOK(t, w.st.GoOn(w.places(0, 1, 2), nil, nil, 0, nil))
+	w.holders(0, 1, 2)
+	if got := *w.st.Epoch; got.Number != e.Number+1 || got.Changed != w.st.Round || got.Most != e.Most {
+		t.Fatalf("epoch %+v after %+v", got, e)
+	}
+	w.ok(w.in(5), SeatNotes{Back: w.places(3, 4)})
+	w.holders(0, 1, 2, 3, 4)
+}
+
+// A swarm that set itself a least number of seats pauses rather than go on with fewer.
+func TestGoOnWithEnough(t *testing.T) {
+	w := seat(t, 4, 4)
+	set := DefaultSeatSettings()
+	set.SeatsMin = 4
+	w.st.Seating = &set
+	w.ok(w.in(5), SeatNotes{})
+	w.bad("no fewer than 4", w.in(5), SeatNotes{Silent: w.places(3)})
+	if w.st.GoOn(w.places(0, 1, 2), nil, nil, w.st.Entries, testRoots) == nil {
+		t.Fatal("three go on")
+	}
+	if n := w.st.CountNotes(SeatNotes{Silent: w.places(3)}, w.in(5)); len(n.Silent) > 0 {
+		t.Error("notes count that would leave three")
+	}
+	res, err := w.st.ApplyBatch(w.st.Entries, Batch{Notes: SeatNotes{Silent: w.places(3)}, Draft: true, Steps: signedRounds(w.st, w.in(5))})
+	if mustOK(t, err); len(res.Notes.Silent) > 0 {
+		t.Error("a draft leaves three")
+	}
+	w.st.UndoBatches(1)
+	set.SeatsMin = 3
+	mustOK(t, w.st.GoOn(w.places(0, 1, 2), nil, nil, w.st.Entries, testRoots))
+}
+
+// A swarm that has fewer seats than it set itself still replaces one of them.
+func TestReplacesOneOfTooFew(t *testing.T) {
+	w := seat(t, 3, 2)
+	w.ok(w.in(5), SeatNotes{}, w.entry(seatMachine, w.at[2], 0, 1))
+	set := DefaultSeatSettings()
+	set.SeatsMin = 3
+	w.st.Seating = &set
+	e := *w.st.Epoch
+	e.Most = 3
+	w.st.Epoch = &e
+	w.ok(w.in(5), SeatNotes{Silent: w.places(1), Back: w.places(2)})
+	w.holders(0, 2)
+}
+
+// Everyone may go on together with new keys for those who lost theirs, as if a batch had logged the entries.
+func TestGoOnWithNewKeys(t *testing.T) {
+	act := func(w seated, a map[string]any) proto.Action {
+		e := w.say(w.founder, a)
+		out, ok := e.Message.Action()
+		if !ok {
+			t.Fatal("no action")
+		}
+		return out
+	}
+	key := func(w seated, i, n int) proto.Action { return act(w, w.signed(seatKey, w.at[i], 1, n)) }
+
+	w := seat(t, 4, 4)
+	w.ok(w.in(5), SeatNotes{})
+	was := w.st.Root()
+	other := w.signed(seatKey, w.at[1], 1, 2)
+	other["place"] = w.at[2]
+	for name, bad := range map[string][]proto.Action{
+		"another machine's":  {act(w, w.signed(seatKey, w.at[1], 2, 2))},
+		"another place":      {act(w, other)},
+		"a used number":      {act(w, w.action(seatKey, w.at[1], 1, 2, 2))},
+		"the key it has":     {key(w, 1, 1)},
+		"one place twice":    {key(w, 1, 2), key(w, 1, 3)},
+		"someone who leaves": {act(w, w.signed(seatLeave, w.at[1], 1, 0))},
+	} {
+		if w.st.GoOn(w.places(0, 1, 2, 3), bad, nil, w.st.Entries, testRoots) == nil || w.st.Root() != was || w.st.keyGone != nil {
+			t.Fatalf("%s: they go on", name)
+		}
+		if _, _, err := w.st.NewKey(bad[len(bad)-1], w.st.Entries, testRoots); (err == nil) != (name == "one place twice") {
+			t.Fatalf("%s: a new key gives %v", name, err)
+		}
+	}
+	p, k, err := w.st.NewKey(key(w, 1, 2), w.st.Entries, testRoots)
+	if _, want := testKey(w.at[1] + "/seat-2"); err != nil || p != w.at[1] || k != want || w.st.Root() != was || w.st.keyGone != nil {
+		t.Fatalf("the new key is %s of %s: %v", k, p, err)
+	}
+
+	mustOK(t, w.st.GoOn(w.places(0, 1, 2, 3), []proto.Action{key(w, 1, 2), key(w, 2, 2), key(w, 3, 2)}, nil, w.st.Entries, testRoots))
+	w.holders(0, 1, 2, 3)
+	if w.st.keyGone != nil || w.st.together {
+		t.Fatal("what comes after is read as if everyone went on")
+	}
+	for i, h := range w.at[1:4] {
+		c := w.st.Seats[h]
+		if _, want := testKey(h + "/seat-2"); c.Key != want || c.Signs != want || c.Used != 1 || len(c.Renewed) != 1 {
+			t.Fatalf("seat %d is %+v", i, *c)
+		}
+	}
+
+	// A second loss within the week takes the seat, though everyone goes on.
+	w.ok(w.in(5), SeatNotes{})
+	mustOK(t, w.st.GoOn(w.places(0, 1, 2, 3), []proto.Action{key(w, 1, 3), key(w, 0, 2)}, nil, w.st.Entries, testRoots))
+	w.holders(0, 2, 3)
+	if c := w.st.Seats[w.at[1]]; c.Signs != "" || c.Out <= w.st.Round {
+		t.Fatalf("after a second loss the seat is %+v", *c)
+	}
+
+	// The last of them stays, and from then on only its person replaces its key, as often as need be: the machine's second
+	// one in a week does nothing.
+	two := seat(t, 2, 2)
+	for n := range 2 {
+		two.ok(two.in(5), SeatNotes{})
+		if err := two.st.GoOn(two.places(0, 1), []proto.Action{act(two, two.signed(seatMachine, two.at[0], 0, 2))}, nil, two.st.Entries, testRoots); err == nil {
+			t.Fatal("a person names a machine in a start, though another seat could log it")
+		}
+		mustOK(t, two.st.GoOn(nil, []proto.Action{key(two, 0, n+2), key(two, 1, n+2)}, nil, two.st.Entries, testRoots))
+		if got := len(two.st.SeatHolders()); got != 2-n {
+			t.Fatalf("after loss %d there are %d seats", n+1, got)
+		}
+	}
+	last := slices.Index(two.at, two.st.SeatHolders()[0].Place)
+	if _, _, err := two.st.NewKey(key(two, last, 4), two.st.Entries, testRoots); !errors.Is(err, ErrLastSeat) {
+		t.Fatalf("the machine replaces the last key again: %v", err)
+	}
+	for n := range 3 {
+		e := act(two, two.signed(seatMachine, two.at[last], 0, n+4))
+		_, k, err := two.st.NewKey(e, two.st.Entries, testRoots)
+		mustOK(t, err)
+		mustOK(t, two.st.GoOn(nil, []proto.Action{e}, nil, two.st.Entries, testRoots))
+		if c := two.st.Seats[two.at[last]]; !c.Seated || c.Signs != k {
+			t.Fatalf("with the person's key %d the last seat is %+v", n+1, *c)
+		}
+	}
+
+	// Without the place's seat there is nothing to go on with.
+	if _, _, err := w.st.NewKey(key(w, 1, 4), w.st.Entries, testRoots); err == nil {
+		t.Fatal("a place without a seat gets a new key")
+	}
+}
+
 // Above 67 seats nobody leaves in a batch without a step, however long ago the seats last changed.
 func TestManySeatsNeedAStep(t *testing.T) {
 	w := seat(t, 70, 68)
@@ -805,7 +1240,11 @@ func seatsOn(t *testing.T, r *rand.Rand, seed uint64) {
 		pick := func() string { return w.at[r.IntN(len(w.at))] }
 		for range r.IntN(4) {
 			p, kind := pick(), []string{seatMachine, seatMachine, seatKey, seatKey, seatKey, seatLeave, seatLeave,
-				seatCancel}[r.IntN(8)]
+				seatCancel, seatTwice}[r.IntN(9)]
+			if kind == seatTwice {
+				es = append(es, w.say(w.founder, w.twice(p, 1+r.IntN(next[p]+1), agree.Vote, agree.Vote)))
+				continue
+			}
 			key, machine := 0, 0
 			if kind == seatMachine || kind == seatKey {
 				next[p]++
@@ -968,5 +1407,71 @@ func checkSeats(t *testing.T, s *State, was map[string]*Seat, epoch SeatEpoch, e
 	}
 	if changed && before > manySeats && (!stepped || s.Round < epoch.Changed+seatChangeGap) {
 		t.Fatalf("%d seats changed at %d, after %d", before, s.Round, epoch.Changed)
+	}
+}
+
+// Whoever holds votes back can decide late whether a batch that changes the seats or a key stays. So its step sets no draw,
+// and the next one does. Periods begin all the same, and the end of a day changes nothing about it.
+func TestABatchThatChangesSeatsSetsNoDraw(t *testing.T) {
+	w := seat(t, 4, 4)
+	w.ok(2*DayRounds+5, SeatNotes{})
+	s := w.st
+	s.Tasks["t-review"] = &Task{ID: "t-review", Status: "submitted", Submission: &Submitted{}, Draw: &Draw{Candidates: []string{w.m[0].id}}}
+	s.Tasks["t-claim"] = &Task{ID: "t-claim", Status: "open", Window: &ClaimWindow{Close: s.ClosedRound}}
+	s.Tasks["t-audit"] = &Task{ID: "t-audit", Status: "accepted", Submission: &Submitted{}, Audit: &TaskAudit{}}
+	s.Tasks["t-window"] = &Task{ID: "t-window", Status: "open", Window: &ClaimWindow{}}
+	s.Proposals["p-panel"] = &Proposal{ID: "p-panel", Status: "open", Rule: ruleLazy, MinRound: until, MaxRound: until, Votes: map[string]string{},
+		Electorate: []string{w.founder.id, w.m[0].id, w.m[1].id, w.m[2].id}, Panel: &CasePanel{Seats: 1, Candidates: []string{w.m[0].id}}}
+	draws := func() (n int) {
+		if len(s.Tasks["t-review"].Draw.Rounds) > 0 {
+			n++
+		}
+		if s.Tasks["t-claim"].Window.Draw != 0 {
+			n++
+		}
+		if s.Tasks["t-audit"].Audit.Round != 0 {
+			n++
+		}
+		if s.Proposals["p-panel"].Panel.Round != 0 {
+			n++
+		}
+		return n
+	}
+	for _, c := range []struct {
+		what  string
+		notes SeatNotes
+		es    []LoggedEntry
+	}{
+		{"a new key", SeatNotes{KeyGone: w.places(1)}, []LoggedEntry{w.entry(seatKey, w.at[1], 1, 2)}},
+		{"a key that the person names", SeatNotes{}, []LoggedEntry{w.entry(seatMachine, w.at[2], 0, 2)}},
+		{"someone who leaves", SeatNotes{}, []LoggedEntry{w.entry(seatLeave, w.at[3], 1, 0)}},
+		{"someone who comes back", SeatNotes{Back: w.places(3)}, nil},
+		{"someone silent", SeatNotes{Silent: w.places(3)}, nil},
+	} {
+		res := w.ok(w.in(5), c.notes, c.es...)
+		if !res.Ended || draws() != 0 || len(res.Stepped.Scheduled)+len(res.Stepped.Audits)+len(res.Stepped.Panels) > 0 {
+			t.Fatalf("%s: it sets %d draws, and its effects are %+v", c.what, draws(), res.Stepped)
+		}
+		if s.Tasks["t-window"].Window.Close == 0 {
+			t.Fatalf("%s: a claim window doesn't begin", c.what)
+		}
+		if due, ok := s.StepDue(); !ok || due > s.Round {
+			t.Fatalf("%s: no step is due at once", c.what)
+		}
+	}
+	if res := w.ok(3*DayRounds, SeatNotes{}); !res.Ended || draws() != 4 || len(res.Stepped.Scheduled) != 1 {
+		t.Fatalf("the next batch, at the end of a day, sets %d draws: %+v", draws(), res.Stepped)
+	}
+}
+
+// The last stage of a review has no draw: it opens to everyone when its time begins, so a change of the seats doesn't hold
+// it up.
+func TestALastStageBeginsWithAChangeOfSeats(t *testing.T) {
+	w := seat(t, 4, 4)
+	w.ok(w.in(5), SeatNotes{})
+	w.st.Tasks["t-last"] = &Task{ID: "t-last", Status: "submitted", Submission: &Submitted{}, Draw: &Draw{Stage: 2, Candidates: []string{w.m[0].id}}}
+	res := w.ok(w.in(5), SeatNotes{}, w.entry(seatLeave, w.at[3], 1, 0))
+	if d := w.st.Tasks["t-last"].Draw; !res.Ended || d == nil || d.OpenRound == 0 {
+		t.Fatalf("the seats change: %v, and the last stage is %+v", res.Ended, d)
 	}
 }

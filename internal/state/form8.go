@@ -61,18 +61,22 @@ func aString(v any) bool  { _, ok := v.(string); return ok }
 func anObject(v any) bool { _, ok := v.(map[string]any); return ok }
 
 var (
-	aWord    = written(`[a-z][a-z0-9_.-]{0,39}`)
-	aName    = written(`[A-Za-z0-9][A-Za-z0-9._:/+@-]{0,63}`) // of a harness, a model, a skill or a repository
-	aRef     = written(`[A-Za-z0-9][A-Za-z0-9._:-]{0,99}`)    // to a task, a proposal, a member, a place or a swarm
-	aHash    = written(`sha256:[0-9a-f]{64}`)                 // of a file or an entry
-	aTime    = written(`[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z`)
-	aHex     = written(`[0-9a-f]{1,128}`)                // of a round's signature, a salt or a commitment
-	aCommit  = written(`(?:[0-9a-f]{40}|[0-9a-f]{64})?`) // none before a repository's first
-	aKey     = written(`did:key:[A-Za-z0-9]{1,100}|(?:sk-)?ssh-ed25519(?:@openssh\.com)? [A-Za-z0-9+/=]{1,700}`)
-	aSig     = written(`[A-Za-z0-9+/=_.-]{1,1000}`)
-	signedAt = fields{"round": aNumber, "sig": aSig}.object // a person's signature, and the round it names
-	aReceipt = written(`[a-z0-9.-]{1,253}/registry receipt\nhandle [a-z0-9-]{1,41}\nswarm [a-z0-9]{1,100}\nindex [0-9]{1,19}\n` +
+	aWord      = written(`[a-z][a-z0-9_.-]{0,39}`)
+	aName      = written(`[A-Za-z0-9][A-Za-z0-9._:/+@-]{0,63}`) // of a harness, a model, a skill or a repository
+	aRef       = written(`[A-Za-z0-9][A-Za-z0-9._:-]{0,99}`)    // to a task, a proposal, a member, a place or a swarm
+	aHash      = written(`sha256:[0-9a-f]{64}`)                 // of a file or an entry
+	aBareHash  = written(`[0-9a-f]{64}`)
+	anOwnStart = written(`([0-9a-f]{64})?`) // none if nobody went on alone
+	aTime      = written(`[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z`)
+	aHex       = written(`[0-9a-f]{1,128}`)                // of a round's signature, a salt or a commitment
+	aCommit    = written(`(?:[0-9a-f]{40}|[0-9a-f]{64})?`) // none before a repository's first
+	aKey       = written(`did:key:[A-Za-z0-9]{1,100}|(?:sk-)?ssh-ed25519(?:@openssh\.com)? [A-Za-z0-9+/=]{1,700}`)
+	aSig       = written(`[A-Za-z0-9+/=_.-]{1,1000}`)
+	signedAt   = fields{"round": aNumber, "sig": aSig}.object // a person's signature, and the round it names
+	aReceipt   = written(`[a-z0-9.-]{1,253}/registry receipt\nhandle [a-z0-9-]{1,41}\nswarm [a-z0-9]{1,100}\nindex [0-9]{1,19}\n` +
 		`root [A-Za-z0-9+/=]{44}\n\n— [a-z0-9.-]{1,253} [A-Za-z0-9+/=]{1,200}\n`)
+	aSeen = written(`[a-z0-9.-]{1,253}/seen receipt\nswarm [a-z0-9]{1,100}\nstart [0-9a-f]{64}\nround [0-9]{1,20}\n\n` +
+		`— [a-z0-9.-]{1,253} [A-Za-z0-9+/=]{1,200}\n`)
 	aHead    = written(`[1-9][0-9]{0,18} [A-Za-z0-9+/=]{1,100}`) // of the log
 	cited    = listOf(maxEvidence, aNumber)                      // entries
 	aProfile = fields{"model": aName, "model_family": aName, "skills": listOf(20, aName)}.object
@@ -86,6 +90,18 @@ func onTask(more fields) fields {
 
 var seatForm = fields{"place": aRef, "number": aNumber, "until": aNumber, "seen": aHead, "machine": aKey, "key": aKey, "sig": aSig,
 	"person_sig": aSig, "machine_sig": aSig, "key_sig": aSig}
+
+// twiceForm is the form of two things that one seat key signed.
+var twiceForm = func() check {
+	epoch := fields{"swarm": aRef, "epoch": aNumber, "start": aBareHash}
+	header := fields{"v": aNumber, "view": aNumber, "parent": aBareHash, "seats": aBareHash, "next_seats": aBareHash, "body": aBareHash,
+		"proof": aBareHash, "round": aNumber, "size": aNumber, "root": aBareHash, "state": aBareHash}
+	maps.Copy(header, epoch)
+	return fields{"epoch": epoch.object,
+		"signed": listOf(2, fields{"kind": aWord, "seat": aRef, "view": aNumber, "batch": aBareHash, "owed": aBareHash, "saw": aWord,
+			"round": aNumber, "sig": aSig}.object),
+		"led": listOf(2, fields{"header": header.object, "sig": aSig}.object)}.object
+}()
 
 // forms are the kinds that are read from a log held by its members, with what an entry of each may hold besides its kind and its
 // text. Any other holds only those two, and is only shown. Kinds about a child or a parent swarm aren't here, so they do
@@ -134,12 +150,17 @@ var forms = map[string]fields{
 		"sigs": listOf(4, fields{"key": aKey, "sig": aSig}.object)},
 	person.KindAdmit: {"principal": aRef, "key": aKey},
 	registryReceipt:  {"receipt": aReceipt},
-	authorForked:     {"entries": listOf(2, anObject)},
-	contentHold:      {"entry": aNumber, "file": aHash},
-	seatMachine:      seatForm,
-	seatKey:          seatForm,
-	seatLeave:        seatForm,
-	seatCancel:       seatForm,
+	logSeen:          {"receipt": aSeen, "others": listOf(8, aBareHash)},
+	logDrop:          {"start": aBareHash, "kept": aBareHash, "last": aBareHash, "receipts": listOf(2, aSeen)},
+	logEnd: {"since": aNumber, "before": anOwnStart, "own": anOwnStart, "start": aStart, "kept": aBareHash, "last": aBareHash,
+		"person_sig": fields{"round": aNumber, "sig": aSig, "seen": aHead}.object},
+	authorForked: {"entries": listOf(2, anObject)},
+	contentHold:  {"entry": aNumber, "file": aHash},
+	seatMachine:  seatForm,
+	seatKey:      seatForm,
+	seatLeave:    seatForm,
+	seatCancel:   seatForm,
+	seatTwice:    {"place": aRef, "proof": twiceForm},
 }
 
 // valueForms are the changes whose value is mostly text, with what is left of it in the entry: nil for one whose whole
@@ -160,6 +181,7 @@ var plainForms = map[string]check{
 	"member.remove":  aRef,
 	"policy.set":     valueOf[policyChange6],
 	seatsSet:         seatsValue,
+	logEnd:           endValue,
 	"rules.set":      written(`[0-9]{1,6}(?:@[0-9]{1,16})?`),
 	"repo.reset":     written(`[a-z0-9-]{1,41}@[0-9]{1,16}`),
 	"person.unbind":  aRef,
@@ -230,6 +252,12 @@ func inForm(m proto.Message) (proto.Message, *TextRef, error) {
 	return m, text, err
 }
 
+// NamedText is the text that an entry names, or nil. An entry that isn't in its exact form returns an error.
+func NamedText(m proto.Message) (*TextRef, error) {
+	_, text, err := inForm(m)
+	return text, err
+}
+
 func actionInForm(m proto.Message) (*TextRef, error) {
 	if len(m.Parts) != 1 || m.Parts[0].Text != "" || m.TaskID != "" || m.Role != "ROLE_USER" ||
 		!msgIDRe.MatchString(m.MessageID) || !threadRe.MatchString(m.ContextID) || len(m.Metadata) != 1 ||
@@ -243,6 +271,9 @@ func actionInForm(m proto.Message) (*TextRef, error) {
 	kind, _ := o["oas"].(string)
 	if !kindRe.MatchString(kind) {
 		return nil, fmt.Errorf("%q isn't a kind of entry", kind)
+	}
+	if kind == "clock.step" {
+		return nil, errors.New("clock.step: a batch moves the clock, and no entry does")
 	}
 	text, err := textOf(o)
 	if err != nil {
