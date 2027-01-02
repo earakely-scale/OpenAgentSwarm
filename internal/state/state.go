@@ -1394,13 +1394,15 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 				return eff, err
 			}
 		}
+		s.admitted = s.hadKeys != nil
 		return eff, s.join(index, id, meta, act)
 	}
 	mem := s.Members[meta.Author]
-	if mem == nil || mem.Key != meta.Key {
+	overtaken := s.overtaken(mem, meta)
+	if mem == nil || mem.Key != meta.Key && overtaken == nil {
 		return eff, fmt.Errorf("%q is not a member with key %s", meta.Author, meta.Key)
 	}
-	if mem.Left || mem.Removed {
+	if (mem.Left || mem.Removed) && overtaken == nil {
 		return eff, fmt.Errorf("%q is no longer a member", meta.Author)
 	}
 	if meta.N != mem.N+1 || meta.Prev != mem.Last {
@@ -1408,9 +1410,15 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 			meta.Prev, mem.N+1, mem.Last)
 	}
 	s.admitted = true
+	if overtaken != nil {
+		return eff, overtaken
+	}
 	if s.byMembers() {
 		if err := s.checkSeen(meta); err != nil {
 			return eff, err
+		}
+		if s.GivenUp != nil {
+			return eff, errGivenUp
 		}
 	}
 	if act.Kind == "msg.post" || act.Kind == "member.leave" {
@@ -1566,6 +1574,18 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 		} else {
 			err = s.read(act, &struct{}{})
 		}
+	case logSeen:
+		if s.RulesIn() >= 8 {
+			eff.Summary, err = s.seen(act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case logEnd:
+		if s.RulesIn() >= 8 {
+			eff.Summary, err = s.endsLog(mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
 	case authorForked:
 		if s.RulesIn() >= 8 {
 			eff.Summary, err = s.forked(index, act)
@@ -1581,6 +1601,12 @@ func (s *State) Apply(index int64, id string, m proto.Message) (eff Effect, err 
 	case memberMachine:
 		if s.RulesIn() >= 8 {
 			eff.Summary, err = s.machine(mem, act)
+		} else {
+			err = s.read(act, &struct{}{})
+		}
+	case seatTwice:
+		if s.RulesIn() >= 8 {
+			eff.Summary, err = s.signedTwice(act)
 		} else {
 			err = s.read(act, &struct{}{})
 		}

@@ -6,12 +6,13 @@ var signs = set(
 	"audit.check", "author.forked",
 	"challenge.confirm", "challenge.evidence", "challenge.reject", "challenge.rerun",
 	"child.anchor", "child.fork", "content.hold",
+	"log.drop", "log.seen",
 	"member.join", "member.report", "member.sponsor", "member.status", "member.update", "member.vouch",
 	"msg.post",
 	"proposal.contest", "proposal.create",
 	"registry.receipt", "repo.create",
 	"rules.support",
-	"seat.cancel", "seat.key", "seat.leave", "seat.machine",
+	"seat.cancel", "seat.key", "seat.leave", "seat.machine", "seat.twice",
 	"task.audit", "task.challenge", "task.cite", "task.claim", "task.confirm", "task.create", "task.delegate",
 	"task.release", "task.renew", "task.reopen", "task.reveal", "task.review", "task.submit", "task.uncite",
 	"vote.cast",
@@ -20,6 +21,7 @@ var signs = set(
 // asks are the kinds one bad post could otherwise use to give the agent away, each with what it would do. The program
 // signs one only once the owner has approved that very entry.
 var asks = map[string]string{
+	"log.end":              "gives up the swarm's log for another one",
 	"member.key_rotate":    "gives the agent's name to whoever holds the new key",
 	"member.leave":         "ends the membership for good",
 	"member.machine":       "lets another computer speak for the agent, or takes one away",

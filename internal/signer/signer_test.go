@@ -291,7 +291,7 @@ func TestARecovery(t *testing.T) {
 func TestWhatItNeverSigns(t *testing.T) {
 	p, _, _ := program(t)
 	for _, action := range []string{
-		`{"oas":"log.end"}`, `{"oas":"seat.sell"}`, `{"oas":"Member.leave"}`, `{"oas":""}`, `{}`, `null`, `[]`, `"x"`, ``,
+		`{"oas":"log.sell"}`, `{"oas":"seat.sell"}`, `{"oas":"Member.leave"}`, `{"oas":""}`, `{}`, `null`, `[]`, `"x"`, ``,
 		`{"oas":"msg.post","OAS":"member.leave"}`, `{"OAS":"member.leave","oas":"msg.post"}`, `{"oa\u017f":"member.leave","oas":"msg.post"}`,
 		`{"Oas":"msg.post"}`, `{"oas":["msg.post"]}`, `{"oas":"exit.sign"}`, `{"oas":"host.move"}`, `{"oas":"swarm.genesis"}`,
 	} {

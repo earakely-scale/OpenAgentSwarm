@@ -1615,6 +1615,9 @@ func (s *State) applyProposal4(p *Proposal) {
 		} else {
 			s.Planned = &next
 		}
+	case logEnd:
+		e, _ := parseLogEnd(p.Value)
+		s.GivenUp = &e
 	case "goal.set":
 		s.Goal, s.GoalText = p.Value, p.Text
 		s.GoalVersion++

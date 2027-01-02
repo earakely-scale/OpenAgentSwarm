@@ -167,7 +167,7 @@ func agentRole(t *testing.T) {
 		refused(t, second(c.Rotate(ctx, alice, agentUser)))
 		refused(t, second(c.Sign(ctx, entry(`{"oas":"member.key_rotate","key":"`+didOf(proto.NewKey())+`"}`))))
 		refused(t, second(c.Sign(ctx, leave)))
-		refused(t, second(c.Sign(ctx, entry(`{"oas":"log.end"}`))))
+		refused(t, second(c.Sign(ctx, entry(`{"oas":"log.sell"}`))))
 	case "approved":
 		other := leave
 		other.Action = json.RawMessage(`{"oas":"member.leave","more":1}`)
