@@ -102,10 +102,16 @@ type Config struct {
 	AutoResubmit *bool `json:"auto_resubmit,omitempty"`
 	// Rotation is a key rotation started with oas rotate-key and not finished yet: the new key is in agent.key.next.
 	Rotation *Rotation `json:"rotation,omitempty"`
+	// Signer is the socket of the signing program that holds this membership's key, once GiveKey gave it to it; empty
+	// keeps the key in agent.key.
+	Signer string `json:"signer,omitempty"`
 	// FastStart is whether a bridge with an empty replica starts from a witnessed snapshot of the state at a rules-4
 	// tick and replays the history before it in the background (fast.go): "on" whenever the swarm has one, "off"
 	// never, and empty once the log is longer than DefaultFastStartAfter entries.
 	FastStart string `json:"fast_start,omitempty"`
+	// ServeLog is the loopback address, an IP and a port, where this bridge serves its copy of the log for reading
+	// (LogHandler); empty serves it nowhere.
+	ServeLog string `json:"serve_log,omitempty"`
 	// ParentURL is a rules-6 child's parent's swarm URL, whose public record of this swarm the bridge reads
 	// (parent-anchor.json): it raises ANCHOR for an anchor its entries contradict, and signs no exit below the newest.
 	ParentURL string `json:"parent_url,omitempty"`
@@ -283,6 +289,7 @@ type Bridge struct {
 	key    ed25519.PrivateKey // the key the log holds for this member, as agent.key has it; guarded by mu
 	next   ed25519.PrivateKey // agent.key.next while a rotation to it is pending; guarded by mu
 	prev   ed25519.PrivateKey // agent.key.prev, the key the last switch replaced (keys.go); guarded by mu
+	prog   *program           // the signing program that holds the keys in their place (program.go), or nil
 	lock   *os.File           // bridge.lock, held for the bridge's life: one bridge per membership folder
 	client *http.Client
 	stream *http.Client // client without its timeout, for the event stream and snapshots
@@ -530,9 +537,11 @@ type Bridge struct {
 	sharedAt chan struct{}
 	sharedN  int64
 
-	sendMu       sync.Mutex
-	catchMu      sync.Mutex
-	rotMu        sync.Mutex    // one key rotation step at a time
+	sendMu  sync.Mutex
+	catchMu sync.Mutex
+	rotMu   sync.Mutex // one key rotation step at a time
+	// unapproved are the recovered keys, by their file, that wait for the owner of this agent's signing program; under rotMu.
+	unapproved   map[string]string
 	rotateKick   chan struct{} // wakes keyLoop for a rotation RotateKey left pending
 	keyRotatedAt int64         // the last entry that rotated this member's key, and its author
 	keyRotatedBy string
@@ -614,6 +623,7 @@ type Bridge struct {
 	// is the swarm's (catching.go); verified is how the background replay of a fast start ended.
 	catching  *catchingUp
 	rebuilt   chan struct{} // closed once the rebuild of the replica under way is done, nil without one (catching.go)
+	rebuilds  int64         // how many rebuilds of the replica began, so a read can tell that one began during it
 	verified  *verifiedHistory
 	keepTicks int // how many tick maps the replica keeps to serve as snapshots (KeepTicks)
 	// FastStartAfter overrides DefaultFastStartAfter, for tests.
@@ -670,6 +680,9 @@ func Home() string {
 // membership yet.
 func LoadKey(dir string, create bool) (ed25519.PrivateKey, error) {
 	path := filepath.Join(dir, "agent.key")
+	if cfg, err := ReadConfig(dir); err == nil && cfg.Signer != "" {
+		return nil, fmt.Errorf("the signing program at %s holds the key of %s", cfg.Signer, dir)
+	}
 	if !create {
 		return keyfile.Read(path)
 	}
@@ -708,12 +721,18 @@ func Open(dir string) (*Bridge, error) {
 	if err != nil {
 		return nil, err
 	}
-	key, err := LoadKey(dir, false)
+	var key, next, prev ed25519.PrivateKey
+	var nextErr error
+	var prog *program
+	if cfg.Signer != "" {
+		prog, err = openProgram(cfg)
+	} else if key, err = LoadKey(dir, false); err == nil {
+		next, nextErr = readKeyFile(filepath.Join(dir, nextKeyFile))
+		prev, _ = readKeyFile(filepath.Join(dir, prevKeyFile))
+	}
 	if err != nil {
 		return nil, err
 	}
-	next, nextErr := readKeyFile(filepath.Join(dir, nextKeyFile))
-	prev, _ := readKeyFile(filepath.Join(dir, prevKeyFile))
 	lock, err := lockDir(dir)
 	if err != nil {
 		return nil, err
@@ -726,10 +745,10 @@ func Open(dir string) (*Bridge, error) {
 		lock.Close()
 		return nil, err
 	}
-	b := &Bridge{Dir: dir, cfg: cfg, key: key, next: next, prev: prev, lock: lock,
+	b := &Bridge{Dir: dir, cfg: cfg, key: key, next: next, prev: prev, prog: prog, lock: lock,
 		client: &http.Client{Timeout: callWait}, stream: &http.Client{},
 		entries: entryFile{path: filepath.Join(dir, "entries.jsonl")}, readIdx: -1, supports: int(rulesSupported.Load()),
-		changed: make(chan struct{}), rotateKick: make(chan struct{}, 1),
+		changed: make(chan struct{}), rotateKick: make(chan struct{}, 1), unapproved: map[string]string{},
 		log: log.New(io.MultiWriter(lf, os.Stderr), "bridge "+cfg.Agent+" ", log.LstdFlags)}
 	b.st = b.newState()
 	if nextErr != nil {
@@ -2604,11 +2623,9 @@ func (b *Bridge) sign(ctx context.Context, kind string, action map[string]any, t
 			return Result{}, err
 		}
 	}
-	m, err := proto.NewMessage(thread, action, text)
+	m, err := key.message(ctx, thread, action, text,
+		proto.Meta{Swarm: swarm, Author: b.cfg.Agent, N: n, Prev: prev, To: to, Seen: seen})
 	if err != nil {
-		return Result{}, err
-	}
-	if err := proto.Sign(&m, proto.Meta{Swarm: swarm, Author: b.cfg.Agent, N: n, Prev: prev, To: to, Seen: seen}, key); err != nil {
 		return Result{}, err
 	}
 	if signed != nil {
@@ -2723,9 +2740,9 @@ func (b *Bridge) Status() map[string]any {
 			"contributors": contrib}, "workspace": b.cfg.Workspace}
 	if me != nil {
 		out["accepted"], out["sent_back"], out["reviews"] = me.Accepted, me.SentBack, me.Reviews
-		out["key"] = didOf(b.key)
-		out["fingerprint"] = proto.Fingerprint(didOf(b.key)) // what this member reads to someone vouching for it
-		out["principal"] = me.Principal                      // what its person binds a person key to
+		out["key"] = b.didLocked()
+		out["fingerprint"] = proto.Fingerprint(b.didLocked()) // what this member reads to someone vouching for it
+		out["principal"] = me.Principal                       // what its person binds a person key to
 		if me.Left {
 			out["left"] = true // its leave is logged: oas leave run again needs to post nothing
 		}
@@ -2740,6 +2757,9 @@ func (b *Bridge) Status() map[string]any {
 		out["key_rotation"] = map[string]any{"key": r.Key, "sent": r.N > 0, "note": "oas rotate-key started " +
 			"replacing this member's key with " + r.Key + " (kept in " + nextKeyFile + "); the bridge sends the " +
 			"rotation until the log takes it, then switches agent.key"}
+	} else if to := b.rotationLocked(); to != "" {
+		out["key_rotation"] = map[string]any{"key": to, "sent": false, "note": "the signing program made " + to +
+			" to replace this member's key; the bridge sends the rotation until the log takes it"}
 	}
 	if p := b.pausedLocked(); p != nil {
 		out["paused"] = p
@@ -3744,11 +3764,21 @@ func (b *Bridge) Serve(ctx context.Context) error {
 	if err := os.Chmod(sock, 0o600); err != nil {
 		return err
 	}
+	logLn, err := b.listenLog()
+	if err != nil {
+		b.log.Printf("the copy of the log isn't served: %v", err) // the agent goes on without it
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait() // return only once nothing this started can still write to the bridge's folder
 	defer cancel()  // first stop them, whatever ended the server
-	b.noteUse()     // whoever started the bridge, its person or the agent's MCP server, is about to use it
+	if logLn != nil {
+		b.KeepTicks(state.KeptTicks) // the newest may be past the checkpoint a reader starts from
+		logSrv := &http.Server{Handler: b.LogHandler(), ReadHeaderTimeout: 10 * time.Second}
+		defer logSrv.Close()
+		go logSrv.Serve(logLn)
+	}
+	b.noteUse() // whoever started the bridge, its person or the agent's MCP server, is about to use it
 	for _, loop := range []func(context.Context){b.Follow, b.renewLoop, b.checkRepos, b.standbyLoop, b.resubmitLoop,
 		b.keyLoop, b.parentLoop} {
 		wg.Add(1)

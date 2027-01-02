@@ -85,8 +85,21 @@ const update = (page: Page) => page.evaluate(() => navigator.serviceWorker.getRe
 async function deploy(page: Page) {
   await page.evaluate(() => ((window as { __was?: unknown }).__was = navigator.serviceWorker.controller));
   await update(page);
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== (window as { __was?: unknown }).__was, null, { timeout: 30_000 });
+  try {
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== (window as { __was?: unknown }).__was, null, { timeout: 30_000 });
+  } catch (err) {
+    throw new Error(`the deploy's worker never took charge: ${JSON.stringify(await workers(page))}`, { cause: err });
+  }
 }
+
+/** Where the registration's workers are and which caches exist: whether a deploy's worker failed to install (none
+ * installing or waiting, no cache of its build), installed and never activated (one waiting) or is still installing. */
+const workers = (page: Page) =>
+  page.evaluate(async () => {
+    const r = await navigator.serviceWorker.getRegistration();
+    const say = (w: ServiceWorker | null | undefined) => w && (w === navigator.serviceWorker.controller ? `${w.state}, the page's controller` : w.state);
+    return { installing: say(r?.installing), waiting: say(r?.waiting), active: say(r?.active), caches: await caches.keys() };
+  });
 
 /**
  * The site behind a proxy of the test's own, on an origin of its own, which can change what /sw.js and the pages say:

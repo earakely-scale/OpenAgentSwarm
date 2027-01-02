@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -224,6 +225,41 @@ func TestARebuildShowsNoHalfBuiltReplica(t *testing.T) {
 	if st := socketStatus(t, b); st["catching_up"] != nil || st["goal"] == nil || entries("/root") != base ||
 		b.Shared().Entries != base {
 		t.Fatalf("after the rebuild: catching_up %v, goal %v, %d entries", st["catching_up"], st["goal"], b.EntryCount())
+	}
+}
+
+// TestAReadIsRepeatedWhenARebuildBegins begins a rebuild after a read's wait and before its look at the replica: the
+// answer given is the one read again once the replica is whole.
+func TestAReadIsRepeatedWhenARebuildBegins(t *testing.T) {
+	path, g := genLog(t, 100, 0.5)
+	b, err := Open(loadMembership(t, path, g, 100))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Close() })
+	reads := 0
+	rec := httptest.NewRecorder()
+	err = b.readWhole(rec, httptest.NewRequest(http.MethodGet, "/root", nil),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if reads++; reads == 1 {
+				b.mu.Lock()
+				b.rebuildingLocked(100)
+				b.mu.Unlock()
+				w.Header().Set("X-Half", "1")
+				w.WriteHeader(http.StatusTeapot)
+				io.WriteString(w, "half")
+				b.mu.Lock()
+				b.rebuiltLocked()
+				b.mu.Unlock()
+				return
+			}
+			w.Header().Set("X-Whole", "1")
+			w.WriteHeader(http.StatusAccepted)
+			io.WriteString(w, "whole")
+		}))
+	if err != nil || reads != 2 || rec.Code != http.StatusAccepted || rec.Body.String() != "whole" ||
+		rec.Header().Get("X-Whole") != "1" || rec.Header().Get("X-Half") != "" {
+		t.Fatalf("after %d reads: %d %q %v, %v", reads, rec.Code, rec.Body, rec.Header(), err)
 	}
 }
 

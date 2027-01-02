@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/earakely-scale/OpenAgentSwarm/internal/person"
@@ -1069,34 +1070,40 @@ func TestPropertyRules7(t *testing.T) { propertyLogs(t, 7, "7", randomLog7, reac
 // signed vote written in place, which the undo log can't put back, shows. Under the race detector it replays two: the
 // property job runs all of them without it.
 func TestProperty7InPlaceMatchesCopies(t *testing.T) {
-	logs, bindings, signed := envInt("OAS_PROPERTY_COPIES7", 16), 0, 0
+	logs := envInt("OAS_PROPERTY_COPIES7", 16)
 	if raceEnabled && os.Getenv("OAS_PROPERTY_COPIES7") == "" {
 		logs = 2
 	}
-	for seed := uint64(1); seed <= uint64(logs); seed++ {
-		g := randomLog7(seed, 160)
-		copies := replayCopies(g.log, true)
-		for i, s := range copies {
-			if s.err == "" && kindOf(g.log[i]) == person.KindBinding {
-				bindings++
-			}
-			if a, _ := g.log[i].m.Action(); s.err == "" && strings.Contains(string(a.Raw), `"person_sig"`) {
-				signed++
-			}
+	var bindings, signed atomic.Int64
+	t.Run("logs", func(t *testing.T) {
+		for seed := uint64(1); seed <= uint64(logs); seed++ {
+			t.Run(fmt.Sprint(seed), func(t *testing.T) {
+				t.Parallel()
+				g := randomLog7(seed, 160)
+				copies := replayCopies(g.log, true)
+				for i, s := range copies {
+					if s.err == "" && kindOf(g.log[i]) == person.KindBinding {
+						bindings.Add(1)
+					}
+					if a, _ := g.log[i].m.Action(); s.err == "" && strings.Contains(string(a.Raw), `"person_sig"`) {
+						signed.Add(1)
+					}
+				}
+				for _, mode := range []replayMode{viaTx, viaUndo, viaClones} {
+					got, problem := replayInPlace(g.log, mode, seed)
+					if i, diff := compareSteps(copies, got); i >= 0 {
+						t.Fatalf("seed %d, mode %d, entry %d (%s), in place vs copies:\n%s", seed, mode, i, kindOf(g.log[i]),
+							diff)
+					}
+					if problem != "" {
+						t.Fatalf("seed %d, mode %d: %s", seed, mode, problem)
+					}
+				}
+			})
 		}
-		for _, mode := range []replayMode{viaTx, viaUndo, viaClones} {
-			got, problem := replayInPlace(g.log, mode, seed)
-			if i, diff := compareSteps(copies, got); i >= 0 {
-				t.Fatalf("seed %d, mode %d, entry %d (%s), in place vs copies:\n%s", seed, mode, i, kindOf(g.log[i]),
-					diff)
-			}
-			if problem != "" {
-				t.Fatalf("seed %d, mode %d: %s", seed, mode, problem)
-			}
-		}
+	})
+	if bindings.Load() == 0 || signed.Load() == 0 {
+		t.Fatalf("%d bindings and %d person-signed entries applied", bindings.Load(), signed.Load())
 	}
-	if bindings == 0 || signed == 0 {
-		t.Fatalf("%d bindings and %d person-signed entries applied", bindings, signed)
-	}
-	t.Logf("%d logs, %d bindings and %d person-signed entries applied", logs, bindings, signed)
+	t.Logf("%d logs, %d bindings and %d person-signed entries applied", logs, bindings.Load(), signed.Load())
 }

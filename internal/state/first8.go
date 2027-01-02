@@ -143,6 +143,14 @@ var (
 	operatorRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9 .,&()'-]{0,62}[A-Za-z0-9.)])?$`)
 )
 
+// CheckOperator refuses an operator a first entry's directory may not name: who runs it, in at most 64 plain characters.
+func CheckOperator(s string) error {
+	if !operatorRe.MatchString(s) {
+		return errors.New("operator is who runs it, in at most 64 plain characters")
+	}
+	return nil
+}
+
 // CheckFirst reads a rules-8 swarm's first entry. It needs no state, and works whatever rules this build applies.
 func CheckFirst(m proto.Message) (First, error) {
 	g, _, err := readFirst(m)
@@ -426,8 +434,8 @@ func checkDirectories(r *Registry, ds []Directory) error {
 		if err := checkNoteKey(d.Name, d.VKey); err != nil {
 			return fmt.Errorf("directory %q: %w", d.Name, err)
 		}
-		if !operatorRe.MatchString(d.Operator) {
-			return fmt.Errorf("directory %q: operator is who runs it, in at most 64 plain characters", d.Name)
+		if err := CheckOperator(d.Operator); err != nil {
+			return fmt.Errorf("directory %q: %w", d.Name, err)
 		}
 		_, key, _ := strings.Cut(d.VKey, "+")
 		_, key, _ = strings.Cut(key, "+")
