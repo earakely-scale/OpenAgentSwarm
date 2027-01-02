@@ -93,8 +93,13 @@ jobs:
       - name: internal/state under the race detector
         if: contains(matrix.run, 'race-state')
         # Split in two by the order go test lists its tests, a leg each: whole, it neared its 600 s and went past it once.
+        # The tests on random logs are the longest, so they are listed first, or most fall into one half: it went past
+        # 900 s on macOS. Nothing in them depends on the system, so only Linux runs them.
         run: |
-          tests=$(go test -list . ./internal/state/ | grep -E '^(Test|Fuzz|Example)' | awk -v s=${{ matrix.part == 'race-state-2' && 1 || 0 }} 'NR % 2 == s' | paste -sd'|' -)
+          all=$(go test -list . ./internal/state/ | grep -E '^(Test|Fuzz|Example)')
+          long=$(grep OnRandomLogs <<< "$all")
+          [ "$RUNNER_OS" = macOS ] && long=
+          tests=$({ [ -z "$long" ] || echo "$long"; grep -v OnRandomLogs <<< "$all"; } | awk -v s=${{ matrix.part == 'race-state-2' && 1 || 0 }} 'NR % 2 == s' | paste -sd'|' -)
           go test -race -timeout 900s $([ "$RUNNER_OS" = macOS ] && echo -short) -run "^(${tests})\$" ./internal/state/
       - name: the members' agreement and its simulations
         # The simulations run whole swarms on a clock of their own, one program at a time, so the race detector would
